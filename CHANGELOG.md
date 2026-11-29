@@ -12,6 +12,23 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
+## [0.13.0](https://github.com/bshk-app/ContainerStack/compare/v0.12.0...v0.13.0) (2026-11-29)
+
+
+### Added
+
+* **doctor:** report Kubernetes cluster health and node memory ([0f0e0c8](https://github.com/bshk-app/ContainerStack/commit/0f0e0c8d04fa468f4c988103e8a29fe1b3284805))
+* Kubernetes core wrapper and cstack cluster (S3, F-201 to F-206) ([e94f5f5](https://github.com/bshk-app/ContainerStack/commit/e94f5f5df259312fba68430d5e4ef99a95c52694))
+* Kubernetes section, cluster lifecycle and pins ([6507059](https://github.com/bshk-app/ContainerStack/commit/650705944c25b8b9f8414008fc52e1b33f50ce5b))
+* **runtime:** show cluster impact before and after restart ([27aa681](https://github.com/bshk-app/ContainerStack/commit/27aa681f5c3d56c8eb77e354f5e61b0300bf3dac))
+
+
+### Fixed
+
+* **cstack:** explain Local Network failures after cluster start ([0b2e58c](https://github.com/bshk-app/ContainerStack/commit/0b2e58c23c67d99323b4cd19a36cf07c78d92f44))
+* **doctor:** explain Local Network failures within the report limit ([5bd75f8](https://github.com/bshk-app/ContainerStack/commit/5bd75f8ae08a0d582a8ace6e882eb11720845bd6))
+* **runtime:** skip unavailable cluster inventory during restart ([279ef0f](https://github.com/bshk-app/ContainerStack/commit/279ef0fda5fd1635d0ae5f343bc69058b7e00c38))
+
 ## [0.12.0](https://github.com/bshk-app/ContainerStack/compare/v0.11.0...v0.12.0) (2026-11-23)
 
 Fixes for data loss in named volumes, in names that differ only in upper and lower case, and in `docker rename`. Update the app and the container runtime: `brew upgrade --cask containerstack` and `brew upgrade bshk-app/tap/container@1.7.1` (Apple Container 1.7.1-bshk.2). An app update through the app itself does not update the runtime.

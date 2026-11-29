@@ -147,7 +147,7 @@ struct KubernetesRow: View {
                         Text(row.id).font(.system(size: 13, weight: .medium)).lineLimit(1)
                         Text(row.state.label).font(.caption).foregroundStyle(stateColor)
                     }
-                    Text(summary).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(row.summary).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     if let error = row.error {
                         Text(error).font(.caption).foregroundStyle(
                             prominence == .increased ? .white.opacity(0.9) : theme.destructive
@@ -159,7 +159,7 @@ struct KubernetesRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    if !row.hasContext {
+                    if !row.hasContext && !row.state.isCreating {
                         Text("No kubeconfig context").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -180,12 +180,6 @@ struct KubernetesRow: View {
                 }
             }
         }
-    }
-
-    private var summary: String {
-        let nodes = KubernetesCluster.nodeCountLabel(row.cluster.nodes.count)
-        return
-            "\(row.cluster.kubernetesVersion) · \(nodes) · \(row.cluster.apiEndpoint?.absoluteString ?? "No API endpoint")"
     }
 
     private var stateColor: Color {

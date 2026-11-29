@@ -1,11 +1,113 @@
-import ContainerStackCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import ContainerStackApp
+@testable import ContainerStackCore
 
 @MainActor
 struct KubernetesModelTests {
+    @Test(arguments: [false, true])
+    func failedRestartLeavesNoManualStopRecord(hadManualStop: Bool) async throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let isRunning = Mutex(true)
+        let commands = ClusterCommands(
+            containerPath: "/fake/container", home: home, environment: [:],
+            spawn: { launch in
+                switch Array(launch.arguments.prefix(2)) {
+                case ["cluster", "list"]:
+                    let state = isRunning.withLock { $0 } ? "running" : "stopped"
+                    return .init(
+                        status: 0,
+                        output: """
+                            [{"configuration":{"name":"dev","creationDate":"2026-11-01T00:00:00Z",
+                            "kubernetesVersion":"v1","remove":false,"sharedImageStore":false,
+                            "nodes":[{"name":"dev","roles":["control-plane"]}]},
+                            "status":{"state":"\(state)","nodes":[{"name":"dev","status":"\(state)"}]}}]
+                            """)
+                case ["cluster", "stop"] where launch.arguments.last != "--help":
+                    isRunning.withLock { $0 = false }
+                case ["cluster", "start"] where launch.arguments.last != "--help":
+                    return .init(status: 1, output: "", errorOutput: "start failed")
+                default: break
+                }
+                if launch.arguments.last == "--help" {
+                    return .init(status: 0, output: "USAGE: cluster \(launch.arguments[1])")
+                }
+                return .init(status: 0, output: "fake version")
+            }, capabilityCache: .init(), lock: .init())
+        try commands.prepareKubeconfig()
+        try "contexts:\n- name: dev\n".write(to: commands.managedKubeconfig, atomically: true, encoding: .utf8)
+        if hadManualStop {
+            try await commands.stop(name: "dev")
+            #expect(commands.userStops.read()["dev"] != nil)
+            isRunning.withLock { $0 = true }
+        }
+        let docker = GatedDockerTransport(answers: [
+            "/containers/json": #"[{"Id":"dev","Names":["/dev"],"State":"exited"}]"#
+        ])
+        let client = DockerAPIClient(transport: docker)
+        let runtime = RuntimeViewModel(startsRuntime: false, client: client)
+        runtime.applyState(socketResponds: true)
+        let model = runtime.makeClusterSection(commands: commands)
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+        await model.perform(.restart, name: "dev")
+        #expect(model.rows.first?.state == .startFailed("start failed"))
+        #expect(commands.userStops.read()["dev"] == nil)
+        let check = await ClusterDiagnostics(commands: commands, client: client).run()
+        #expect(check.verdict == .warning)
+        #expect(check.detail?.contains("cstack cluster start dev") == true)
+    }
+
+    @Test func newExternalClusterAllowsOnlyDeleteUntilTheCreationWindowExpires() async throws {
+        let fake = ClusterFake()
+        let cluster = try clusterFixture()
+        fake.cluster = cluster
+        fake.api = .notReady
+        fake.wallTime = cluster.creationDate.addingTimeInterval(15)
+        let model = fake.model()
+        await model.refresh()
+
+        #expect(model.rows.first?.state.label == "Creating…")
+        #expect(model.rows.first?.state.actions == [.delete])
+        #expect(!model.canWrite(name: cluster.name))
+        await model.perform(.restart, name: cluster.name)
+        await model.perform(.delete, name: cluster.name)
+        #expect(fake.calls == [.delete])
+
+        fake.wallTime = cluster.creationDate.addingTimeInterval(60)
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+        #expect(model.rows.first?.state.actions.contains(.restart) == true)
+        #expect(model.canWrite(name: cluster.name))
+    }
+
+    @Test func managedContextOrPriorReadinessEndsTheCreationState() async throws {
+        let fake = ClusterFake()
+        let cluster = try clusterFixture()
+        fake.cluster = cluster
+        fake.api = .notReady
+        fake.wallTime = cluster.creationDate.addingTimeInterval(15)
+        let model = fake.model()
+        await model.refresh()
+        #expect(model.rows.first?.state.label == "Creating…")
+
+        fake.contexts = [cluster.name]
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+
+        fake.api = .ready
+        await model.refresh()
+        #expect(model.rows.first?.state == .running)
+
+        fake.contexts = []
+        fake.api = .notReady
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+    }
+
     @Test func missingWorkerWinsOverDegradedAndStartFailure() async throws {
         let fake = ClusterFake()
         fake.cluster = try clusterFixture(state: "degraded", worker: "stopped")
@@ -202,6 +304,7 @@ struct KubernetesModelTests {
                 },
                 checkAPI: { _ in .notReady },
                 run: { _, _ in Issue.record("Unexpected mutation") },
+                stopForRestart: { _ in Issue.record("Unexpected mutation") },
                 canReachRuntime: { false }
             ))
         await model.refresh()
@@ -286,19 +389,19 @@ final class ClusterListGate {
 }
 
 func clusterFixture(
-    state: String = "running", worker: String = "running", controlPlane: String = "running",
-    ip: String = "192.168.64.3"
+    name: String = "dev", state: String = "running", worker: String = "running", controlPlane: String = "running",
+    ip: String = "192.168.64.3", apiPort: Int = 6445
 ) throws -> KubernetesCluster {
     let list = try KubernetesCluster.decodeList(
         Data(
             """
             [{
-              "configuration": {"name":"dev","kubernetesVersion":"v1.35.5","remove":false,"sharedImageStore":false,
+              "configuration": {"name":"\(name)","kubernetesVersion":"v1.35.5","remove":false,"sharedImageStore":false,
                 "creationDate":"2026-11-23T17:23:33Z","nodes":[
-                  {"name":"dev","roles":["control-plane"]},{"name":"dev-worker-1","roles":["worker"]}]},
+                  {"name":"\(name)","roles":["control-plane"]},{"name":"\(name)-worker-1","roles":["worker"]}]},
               "status":{"state":"\(state)","nodes":[
-                {"name":"dev","status":"\(controlPlane)","addresses":["\(ip)"],"ports":["6445->6443"]},
-                {"name":"dev-worker-1","status":"\(worker)"}]}
+                {"name":"\(name)","status":"\(controlPlane)","addresses":["\(ip)"],"ports":["\(apiPort)->6443"]},
+                {"name":"\(name)-worker-1","status":"\(worker)"}]}
             }]
             """.utf8))
     return try #require(list.first)
@@ -319,6 +422,7 @@ final class ClusterFake {
     var createCluster: () throws -> Void = {}
     var mutateCluster: (ClusterAction) -> Void = { _ in }
     var seconds = 0
+    var wallTime = Date(timeIntervalSince1970: 1_800_000_000)
 
     func model(inspect: @escaping (String) async -> DockerContainerDetail? = { _ in nil }) -> ClusterSectionModel {
         ClusterSectionModel(
@@ -334,17 +438,21 @@ final class ClusterFake {
                     return snapshot
                 },
                 checkAPI: { _ in self.api },
-                run: { action, _ in
-                    self.calls.append(action)
-                    if self.failure == action {
-                        let command = action.rawValue.lowercased()
-                        throw ClusterCommandError.failed(command: command, status: 1, message: "\(command) stderr")
-                    }
-                    self.mutateCluster(action)
-                },
+                run: { action, _ in try self.run(action) },
+                stopForRestart: { _ in try self.run(.stop) },
                 create: { _, _ in try self.createCluster() },
                 inspect: inspect,
-                now: { .seconds(self.seconds) }
+                now: { .seconds(self.seconds) },
+                wallNow: { self.wallTime }
             ))
+    }
+
+    private func run(_ action: ClusterAction) throws {
+        calls.append(action)
+        if failure == action {
+            let command = action.rawValue.lowercased()
+            throw ClusterCommandError.failed(command: command, status: 1, message: "\(command) stderr")
+        }
+        mutateCluster(action)
     }
 }

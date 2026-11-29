@@ -113,7 +113,7 @@ struct ClusterCommandsTests {
         try await commands.delete(name: "dev")
         try await commands.writeConfig(name: "dev")
 
-        #expect(recorder.launches.count == 6)
+        #expect(recorder.launches.count == 8)
         for launch in recorder.launches {
             #expect(launch.environment["KUBECONFIG"] == home.managed.path)
             #expect(launch.environment["HOME"] == home.url.path)
@@ -228,16 +228,19 @@ struct ClusterCommandsTests {
                 ["cluster", "list", "--format", "json"],
                 ["cluster", "create", "--name", "dev", "--cpus", "4"],
                 ["cluster", "start", "--name", "dev"],
+                ["cluster", "list", "--format", "json"],
                 ["cluster", "stop", "--name", "dev"],
+                ["cluster", "list", "--format", "json"],
                 ["cluster", "delete", "--name", "dev"],
                 ["cluster", "write-config", "--name", "dev"],
             ])
         #expect(
             launches.map(\.timeout) == [
-                .seconds(20), .seconds(15 * 60), .seconds(10 * 60), .seconds(2 * 60), .seconds(5 * 60), .seconds(30),
+                .seconds(20), .seconds(15 * 60), .seconds(10 * 60), .seconds(20), .seconds(2 * 60),
+                .seconds(20), .seconds(5 * 60), .seconds(30),
             ])
-        #expect(launches.first?.output == .captureSeparately)
-        #expect(launches.dropFirst().allSatisfy { $0.output == .inherit })
+        #expect(launches.filter { $0.arguments.contains("list") }.allSatisfy { $0.output == .captureSeparately })
+        #expect(launches.filter { !$0.arguments.contains("list") }.allSatisfy { $0.output == .inherit })
     }
 
     @Test("a failed list carries the runtime's error text")

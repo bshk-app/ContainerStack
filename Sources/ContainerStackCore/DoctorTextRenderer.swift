@@ -32,10 +32,13 @@ public enum DoctorTextRenderer {
             .map(\.element)
     }
 
-    /// A skipped check is silence: F-003 has the foreign bridge skip what it makes meaningless,
-    /// and the reason a check was skipped describes whichever check decided, not this one.
+    /// F-003 omits checks skipped by the runtime gate. An unsupported Kubernetes check
+    /// still reports the capability result.
     private static func lines(of check: DiagnosticCheck) -> [String] {
-        guard check.verdict != .skipped else { return [] }
+        if check.verdict == .skipped {
+            return check.id == .clusters && check.summary == ClusterDiagnostics.unsupportedSummary
+                ? [check.summary] : []
+        }
         let detail = check.detail
         var lines = [check.summary]
         if let detail { lines.append(contentsOf: detail.components(separatedBy: "\n")) }

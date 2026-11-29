@@ -7,6 +7,53 @@ import Testing
 
 @MainActor
 struct RuntimeControlTests {
+    @Test func failedSystemStopLeavesNoManualIntentAndDoctorWarns() async throws {
+        let fake = FakeRuntimeControl()
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let isStopped = Mutex(false)
+        let commands = ClusterCommands(
+            containerPath: fake.configuration.containerPath, home: home, environment: [:],
+            spawn: { launch in
+                if launch.arguments.last == "--help" {
+                    return .init(status: 0, output: "USAGE: cluster \(launch.arguments[1])")
+                }
+                switch Array(launch.arguments.prefix(2)) {
+                case ["cluster", "list"]:
+                    let state = isStopped.withLock { $0 } ? "stopped" : "running"
+                    return .init(
+                        status: 0,
+                        output: """
+                            [{"configuration":{"name":"dev","creationDate":"2026-11-01T00:00:00Z",
+                            "kubernetesVersion":"v1","remove":false,"sharedImageStore":false,
+                            "nodes":[{"name":"dev","roles":["control-plane"]}]},
+                            "status":{"state":"\(state)","nodes":[{"name":"dev","status":"\(state)"}]}}]
+                            """)
+                case ["cluster", "stop"]: return .init(status: 1, output: "")
+                default: return .init(status: 0, output: "")
+                }
+            }, capabilityCache: .init(), lock: .init())
+        try commands.prepareKubeconfig()
+        try "contexts:\n- name: dev\n".write(to: commands.managedKubeconfig, atomically: true, encoding: .utf8)
+        fake.clusters = ClusterRuntimeLifecycle(commands: commands)
+        fake.systemStop = {
+            isStopped.withLock { $0 = true }
+            return "system stop failed"
+        }
+        let invocation = CStackInvocation(arguments: ["runtime", "restart", "--yes"])
+        await #expect(throws: (any Error).self) {
+            try await fake.cli.run(invocation, configuration: fake.configuration)
+        }
+        #expect(fake.events.contains("dev: left to system stop\n"))
+        #expect(fake.events.contains("system stop"))
+        #expect(commands.userStops.read().isEmpty)
+        let diagnosis = await ClusterDiagnostics(
+            commands: commands, client: DockerAPIClient(transport: StoppedClusterNodes())
+        ).run()
+        #expect(diagnosis.verdict == .warning)
+        #expect(diagnosis.detail?.contains("cstack cluster start dev") == true)
+    }
+
     @Test(arguments: ["stopped", "failed", "timed out", "unsupported"], [true, false])
     func unavailableClusterInventoryDoesNotBlockRuntimeRestart(kind: String, terminal: Bool) async throws {
         let fake = FakeRuntimeControl()
@@ -89,6 +136,7 @@ private final class FakeRuntimeControl {
     let configuration = RuntimeProcessConfiguration(containerPath: "/fake/\(UUID())", socktainerPath: "/fake/bridge")
     var events: [String] = []
     var clusters: ClusterRuntimeLifecycle?
+    var systemStop: () -> String? = { nil }
 
     var cli: RuntimeCLI {
         RuntimeCLI(
@@ -105,7 +153,9 @@ private final class FakeRuntimeControl {
             runStep: { step in
                 switch step {
                 case .stopClusters: Issue.record("The cluster step is advisory")
-                case .run(_, let arguments): self.events.append(arguments.joined(separator: " "))
+                case .run(_, let arguments):
+                    self.events.append(arguments.joined(separator: " "))
+                    if arguments == ["system", "stop"] { return self.systemStop() }
                 case .stopBridge: self.events.append("bridge stop")
                 case .startBridge: self.events.append("bridge start")
                 case .kickstartAgent: Issue.record("The fake has no agent")
@@ -120,5 +170,12 @@ private final class FakeRuntimeControl {
             writeError: { self.events.append($0) },
             readConfirmation: nil
         )
+    }
+}
+
+private struct StoppedClusterNodes: DockerAPITransport {
+    func send(request: Data) async throws -> Data {
+        let body = #"[{"Id":"dev","Names":["/dev"],"State":"exited"}]"#
+        return Data("HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
     }
 }

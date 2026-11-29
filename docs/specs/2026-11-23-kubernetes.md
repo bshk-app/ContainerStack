@@ -567,19 +567,19 @@ Runtime `Sources/ContainerCommands/DefaultCommand.swift:36-38,69-84`].
   "Kubernetes: N clusters, M running", with one detail line per cluster. Each line has the name,
   runtime state, version, node count, and whether the managed kubeconfig has a context.
   For a stopped cluster, the same line lists missing nodes when applicable, or gives
-  the start hint when ContainerStack recorded that the runtime stopped the cluster.
+  the start hint when there is no matching record of a manual stop.
   For other clusters, the line shows API readiness. An empty list shows "Kubernetes: no clusters".
   A runtime without cluster commands shows "Kubernetes: not supported by this runtime" with a
-  neutral verdict. The check warns for a recorded runtime stop, Degraded,
+  neutral verdict. The check warns for a stopped cluster without a manual stop record, Degraded,
   API not ready (with the likely-cause line of the F-205 Local Network rule when it matches), Node
   missing, or no context in the app kubeconfig. The check fails when the list does not decode.
-  The app and CLI share `~/.containerstack/cluster-runtime-stops.json`. The lifecycle records
-  successful ordered stops. Before a native system stop, it takes a bounded inventory snapshot
-  and records its active clusters only when that stop succeeds. Bridge-only stops leave clusters
-  running. Successful cluster create, start, manual stop, and delete through the app or
-  `cstack` clear the record for that name. Doctor matches both the name and the cluster's
-  creation date as its identity. An absent or replaced cluster does not match a record.
-  Raw `container` commands bypass this record.
+  The app and CLI share `~/.containerstack/cluster-user-stops.json`. A manual stop reads
+  the cluster identity before the command and records it after a successful stop. If the
+  identity is unavailable, the stop can proceed without a new record. Successful
+  create, start, and delete through the app or `cstack` clear the record for that name.
+  Doctor matches both the name and the cluster's creation date. A replaced cluster, missing
+  file, or invalid file does not match. The runtime lifecycle and raw `container` commands
+  do not write this file.
   The memory check adds the limits
   of running nodes from the label-filtered list (`DiagnosticRunner+Memory.swift:6-35`).
 - **[F-215] Docs.** `docs/kubernetes.md`: create; the app kubeconfig and the two lines; adding to

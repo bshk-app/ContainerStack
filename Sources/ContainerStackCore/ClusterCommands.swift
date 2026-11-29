@@ -79,7 +79,7 @@ public struct ClusterCommands: Sendable {
         home.appending(path: ".kube/config")
     }
 
-    var runtimeStops: ClusterRuntimeStops { ClusterRuntimeStops(home: home) }
+    var userStops: ClusterUserStops { ClusterUserStops(home: home) }
 
     public func list() async throws -> String {
         try await list(budget: nil)
@@ -100,21 +100,30 @@ public struct ClusterCommands: Sendable {
     }
 
     public func stop(name: String) async throws {
-        try await run(["stop", "--name", name], timeout: .seconds(2 * 60))
+        try await lock.run {
+            let listing = try? await list()
+            let clusters = listing.flatMap { try? KubernetesCluster.decodeList(Data($0.utf8)) }
+            let cluster = clusters?.first { $0.name == name }
+            try Task.checkCancellation()
+            let result = try await launch(
+                ["cluster", "stop", "--name", name], timeout: .seconds(2 * 60), output: mutationOutput)
+            _ = try checkedOutput(result, subcommand: "stop")
+            clearStartEvidence(for: name)
+            if let cluster { userStops.record(cluster) }
+        }
     }
 
-    func stopForRuntime(_ cluster: KubernetesCluster, budget: ClusterCommandBudget) async throws {
+    func stop(name: String, budget: ClusterCommandBudget) async throws {
         let timeout = budget.timeoutError(containerPath)
         try await lock.run(before: budget.latestStart, timeout: timeout) {
             let result = try await invoke(timeout: .seconds(120), output: .captureSeparately, budget: budget) {
                 remaining in
                 let grace = min(30, remaining.components.seconds / 3)
                 guard grace >= 1 else { throw timeout }
-                return ["cluster", "stop", "--name", cluster.name, "--time", String(grace)]
+                return ["cluster", "stop", "--name", name, "--time", String(grace)]
             }
             _ = try checkedOutput(result, subcommand: "stop")
-            clearStartEvidence(for: cluster.name)
-            runtimeStops.record([cluster])
+            clearStartEvidence(for: name)
         }
     }
 
@@ -167,10 +176,10 @@ public struct ClusterCommands: Sendable {
         switch action {
         case "create", "start":
             Self.successfulStarts.withLock { $0[key] = Date() }
-            runtimeStops.clear(name)
-        case "stop", "delete":
+            userStops.clear(name)
+        case "delete":
             Self.successfulStarts.withLock { $0[key] = nil }
-            runtimeStops.clear(name)
+            userStops.clear(name)
         default: break
         }
     }

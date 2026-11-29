@@ -64,7 +64,7 @@ private enum RuntimeControlError: Error, CustomStringConvertible {
 struct RuntimeCLI {
     let preflight: () async -> ClusterRuntimeLifecycle.Preflight
     let stopClusters: (ClusterRuntimeLifecycle.Preflight) async -> [String]
-    let runStep: (RuntimeControlStep) async throws -> String?
+    let runStep: (RuntimeControlStep) throws -> String?
     let agentRegistered: () -> Bool
     let write: (String) -> Void
     let writeError: (String) -> Void
@@ -110,7 +110,7 @@ struct RuntimeCLI {
             defer { step.clearClusterStartEvidenceAfterStep() }
             if case .stopClusters = step {
                 for line in await stopClusters(preflight) { write(line + "\n") }
-            } else if try await runStep(step) != nil {
+            } else if try runStep(step) != nil {
                 failed += 1
             }
         }
@@ -128,15 +128,7 @@ extension CStackCLI {
         let cli = RuntimeCLI(
             preflight: { await clusters.preflight() },
             stopClusters: { preparation in await clusters.stopClusters(preflight: preparation) ?? [] },
-            runStep: { step in
-                if step.stopsAppleContainer {
-                    let stopped = try await clusters.stopSystem {
-                        try perform(step, configuration: configuration) == nil
-                    }
-                    return stopped ? nil : "system stop"
-                }
-                return try perform(step, configuration: configuration)
-            },
+            runStep: { try perform($0, configuration: configuration) },
             agentRegistered: agentRegistered,
             write: writeRuntimeOutput,
             writeError: { FileHandle.standardError.write(Data($0.utf8)) },

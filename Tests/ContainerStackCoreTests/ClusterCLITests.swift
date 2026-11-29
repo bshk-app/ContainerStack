@@ -145,8 +145,10 @@ struct ClusterCLITests {
         let (status, _, _) = try await run(arguments, recorder)
 
         #expect(status == 0)
+        let list = ["cluster", "list", "--format", "json"]
         #expect(
-            clusterLaunches(recorder) == [expected] + (startsCluster ? [["cluster", "list", "--format", "json"]] : []))
+            clusterLaunches(recorder) == (arguments[0] == "stop" ? [list] : [])
+                + [expected] + (startsCluster ? [list] : []))
     }
 
     @Test("the shell's KUBECONFIG is not passed")

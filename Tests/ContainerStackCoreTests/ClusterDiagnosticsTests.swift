@@ -28,7 +28,8 @@ struct ClusterDiagnosticsTests {
         let lines = check.detail?.split(separator: "\n") ?? []
         #expect(
             lines.filter { $0.hasPrefix("stopped:") } == [
-                "stopped: Stopped · v1 · 1 node · kubeconfig context no"
+                "stopped: Stopped · v1 · 1 node · kubeconfig context no. "
+                    + "Start it in Kubernetes or with `cstack cluster start stopped`."
             ])
         #expect(check.detail?.contains("degraded: Degraded") == true)
         #expect(check.detail?.contains("broken: API not ready") == true)
@@ -48,34 +49,54 @@ struct ClusterDiagnosticsTests {
         #expect(detail.hasPrefix("sandbox: Stopped · v1 · 1 node · kubeconfig context yes"))
     }
 
-    @Test(arguments: ["user", "lifecycle", "system", "failed system", "start", "stop", "delete", "recreated"])
-    @MainActor func stoppedClusterWarningRequiresRuntimeStop(cause: String) async throws {
+    @Test(arguments: [
+        "manual", "restart", "failed system", "failed stop", "start", "create", "delete",
+        "failed start", "failed delete", "recreated", "absent", "corrupt", "manual then lifecycle",
+    ])
+    @MainActor func doctorUsesManualStopIntent(cause: String) async throws {
         let home = try TemporaryHome()
-        let running = clusterCommands(home, inventory: "[\(clusterJSON("sandbox", state: "running"))]")
+        let runningJSON = "[\(clusterJSON("sandbox", state: "running"))]"
+        let failedCommand = cause.hasPrefix("failed ") ? String(cause.dropFirst("failed ".count)) : nil
+        let running = clusterCommands(home, inventory: runningJSON, failedCommand: failedCommand)
         let lifecycle = ClusterRuntimeLifecycle(commands: running)
-        switch cause {
-        case "user":
-            try await running.stop(name: "sandbox")
-        case "system", "failed system":
-            _ = await lifecycle.stopSystem { cause == "system" }
-        default:
+        let file = home.url.appending(path: ".containerstack/cluster-user-stops.json")
+        try home.write("contexts:\n- name: sandbox\n", to: home.managed)
+        let cluster = try #require(KubernetesCluster.decodeList(Data(runningJSON.utf8)).first)
+        if ["start", "create", "delete", "failed start", "failed delete", "recreated"].contains(cause) {
             _ = await lifecycle.stopClusters()
-            switch cause {
-            case "start": try await running.start(name: "sandbox")
-            case "stop": try await running.stop(name: "sandbox")
-            case "delete": try await running.delete(name: "sandbox")
-            default: break
-            }
+            try JSONEncoder().encode(["sandbox": cluster.creationDate]).write(to: file)
         }
+
+        switch cause {
+        case "manual": try await running.stop(name: "sandbox")
+        case "manual then lifecycle":
+            try await running.stop(name: "sandbox")
+            // The lifecycle still has a running inventory when its stop command reaches this name.
+            _ = await lifecycle.stopClusters()
+        case "restart": _ = await lifecycle.stopClusters()
+        case "failed system":
+            let result = try await running.launch(["system", "stop"], timeout: .seconds(1))
+            #expect(result.status == 1)
+        case "failed stop":
+            await #expect(throws: ClusterCommandError.self) { try await running.stop(name: "sandbox") }
+        case "start": try await running.start(name: "sandbox")
+        case "create": try await running.create(name: "sandbox", options: [])
+        case "delete": try await running.delete(name: "sandbox")
+        case "failed start":
+            await #expect(throws: ClusterCommandError.self) { try await running.start(name: "sandbox") }
+        case "failed delete":
+            await #expect(throws: ClusterCommandError.self) { try await running.delete(name: "sandbox") }
+        case "corrupt": try Data("broken".utf8).write(to: file)
+        default: break
+        }
+        let normal = ["manual", "manual then lifecycle", "failed start", "failed delete"].contains(cause)
+        try expectUserStopRecord(at: file, cause: cause, normal: normal, creationDate: cluster.creationDate)
+
         let stopped = clusterJSON("sandbox", state: "stopped")
         let inventory =
             cause == "recreated"
             ? stopped.replacingOccurrences(of: "2026-11-01", with: "2026-11-02") : stopped
         let commands = clusterCommands(home, inventory: "[\(inventory)]")
-        let kubeconfig = commands.managedKubeconfig
-        try FileManager.default.createDirectory(
-            at: kubeconfig.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "contexts:\n- name: sandbox\n".write(to: kubeconfig, atomically: true, encoding: .utf8)
         let check = await ClusterDiagnostics(
             commands: commands, client: DockerAPIClient(transport: nodeTransport(present: ["sandbox"])),
             probe: { _, _, _ in
@@ -83,17 +104,24 @@ struct ClusterDiagnosticsTests {
                 return .notReady
             }
         ).run()
-        let warned = cause == "lifecycle" || cause == "system"
-        if warned {
-            let file = home.url.appending(path: ".containerstack/cluster-runtime-stops.json")
-            let records = try JSONDecoder().decode([String: Date].self, from: Data(contentsOf: file))
-            #expect(records.keys.sorted() == ["sandbox"])
-        }
-        #expect(check.verdict == (warned ? .warning : .ok))
+        #expect(check.verdict == (normal ? .ok : .warning))
         let report = DiagnosticReport(checks: [check], ranAt: .distantPast)
         let line = "sandbox: Stopped · v1 · 1 node · kubeconfig context yes"
-        let hint = warned ? ". Start it in Kubernetes or with `cstack cluster start sandbox`." : ""
+        let hint = normal ? "" : ". Start it in Kubernetes or with `cstack cluster start sandbox`."
         #expect(DoctorTextRenderer.render(report) == "Kubernetes: 1 cluster, 0 running\n\(line)\(hint)")
+    }
+
+    private func expectUserStopRecord(at file: URL, cause: String, normal: Bool, creationDate: Date) throws {
+        if normal {
+            let records = try? JSONDecoder().decode([String: Date].self, from: Data(contentsOf: file))
+            #expect(records == ["sandbox": creationDate])
+        } else if ["start", "create", "delete"].contains(cause) {
+            let records = try JSONDecoder().decode([String: Date].self, from: Data(contentsOf: file))
+            #expect(records.isEmpty)
+        } else if cause != "recreated" && cause != "corrupt" {
+            let state = try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path)
+            #expect(!state.contains { $0.hasSuffix(".json") })
+        }
     }
 
     @Test(arguments: [true, false])
@@ -295,14 +323,18 @@ struct ClusterDiagnosticsTests {
     }
 
     private func clusterCommands(
-        _ home: borrowing TemporaryHome, inventory: String, supported: Bool = true
+        _ home: borrowing TemporaryHome, inventory: String, supported: Bool = true, failedCommand: String? = nil
     ) -> ClusterCommands {
         let recorder = ClusterSpawnRecorder { launch in
             if launch.arguments.last == "json" { return .init(status: 0, output: inventory) }
             if launch.arguments.last == "--help" {
                 return .init(status: 0, output: supported ? "USAGE: cluster \(launch.arguments[1])" : "USAGE: cluster")
             }
-            return .init(status: 0, output: "fake version")
+            if launch.arguments == ["system", "stop"], failedCommand == "system" {
+                return .init(status: 1, output: "")
+            }
+            let failed = launch.arguments.first == "cluster" && launch.arguments.dropFirst().first == failedCommand
+            return .init(status: failed ? 1 : 0, output: "fake version")
         }
         return ClusterCommands(
             containerPath: "/fake/container", home: home.url, environment: [:],

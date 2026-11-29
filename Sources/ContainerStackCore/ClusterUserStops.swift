@@ -1,21 +1,18 @@
 import Darwin
 import Foundation
 
-struct ClusterRuntimeStops: Sendable {
+struct ClusterUserStops: Sendable {
     let home: URL
 
-    private var file: URL { home.appending(path: ".containerstack/cluster-runtime-stops.json") }
+    private var file: URL { home.appending(path: ".containerstack/cluster-user-stops.json") }
 
     func read() -> [String: Date] {
         guard let data = try? Data(contentsOf: file) else { return [:] }
         return (try? JSONDecoder().decode([String: Date].self, from: data)) ?? [:]
     }
 
-    func record(_ clusters: [KubernetesCluster]) {
-        guard !clusters.isEmpty else { return }
-        update { records in
-            for cluster in clusters { records[cluster.name] = cluster.creationDate }
-        }
+    func record(_ cluster: KubernetesCluster) {
+        update { $0[cluster.name] = cluster.creationDate }
     }
 
     func clear(_ name: String) {

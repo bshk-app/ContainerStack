@@ -16,7 +16,7 @@ struct KubernetesPresentationTests {
         let stopped = try clusterFixture(
             name: "sandbox", state: "stopped", worker: "stopped", controlPlane: "stopped", apiPort: 6446)
         let stoppedByRestart = try clusterFixture(
-            name: "workspace", state: "stopped", worker: "stopped", controlPlane: "stopped", apiPort: 6447)
+            name: "vm", state: "stopped", worker: "stopped", controlPlane: "stopped", apiPort: 6447)
         let inventory = ClusterInventory(
             clusters: [running, stopped], nodes: Set((running.nodes + stopped.nodes).map(\.name)),
             contexts: [running.name, stopped.name])
@@ -39,9 +39,9 @@ struct KubernetesPresentationTests {
         await runtime.clusters.refresh()
 
         let details = [
-            ClusterDiagnostics.clusterDetail(stopped, status: .notReady, hasContext: true),
+            ClusterDiagnostics.clusterDetail(stopped, status: .notReady, hasContext: true, stoppedByUser: true),
             ClusterDiagnostics.clusterDetail(
-                stoppedByRestart, status: .notReady, hasContext: true, stoppedByRuntime: true),
+                stoppedByRestart, status: .notReady, hasContext: true),
         ]
         let doctor = DoctorViewModel {
             DiagnosticReport(

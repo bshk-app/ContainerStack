@@ -79,6 +79,8 @@ public struct ClusterCommands: Sendable {
         home.appending(path: ".kube/config")
     }
 
+    var runtimeStops: ClusterRuntimeStops { ClusterRuntimeStops(home: home) }
+
     public func list() async throws -> String {
         try await list(budget: nil)
     }
@@ -101,17 +103,18 @@ public struct ClusterCommands: Sendable {
         try await run(["stop", "--name", name], timeout: .seconds(2 * 60))
     }
 
-    func stop(name: String, budget: ClusterCommandBudget) async throws {
+    func stopForRuntime(_ cluster: KubernetesCluster, budget: ClusterCommandBudget) async throws {
         let timeout = budget.timeoutError(containerPath)
         try await lock.run(before: budget.latestStart, timeout: timeout) {
             let result = try await invoke(timeout: .seconds(120), output: .captureSeparately, budget: budget) {
                 remaining in
                 let grace = min(30, remaining.components.seconds / 3)
                 guard grace >= 1 else { throw timeout }
-                return ["cluster", "stop", "--name", name, "--time", String(grace)]
+                return ["cluster", "stop", "--name", cluster.name, "--time", String(grace)]
             }
             _ = try checkedOutput(result, subcommand: "stop")
-            recordClusterAction("stop", name: name)
+            clearStartEvidence(for: cluster.name)
+            runtimeStops.record([cluster])
         }
     }
 
@@ -162,8 +165,12 @@ public struct ClusterCommands: Sendable {
     private func recordClusterAction(_ action: String, name: String) {
         let key = ClusterIdentity(containerPath: containerPath, home: home, name: name)
         switch action {
-        case "create", "start": Self.successfulStarts.withLock { $0[key] = Date() }
-        case "stop", "delete": Self.successfulStarts.withLock { $0[key] = nil }
+        case "create", "start":
+            Self.successfulStarts.withLock { $0[key] = Date() }
+            runtimeStops.clear(name)
+        case "stop", "delete":
+            Self.successfulStarts.withLock { $0[key] = nil }
+            runtimeStops.clear(name)
         default: break
         }
     }

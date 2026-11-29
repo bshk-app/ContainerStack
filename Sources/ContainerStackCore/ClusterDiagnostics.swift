@@ -70,11 +70,13 @@ public struct ClusterDiagnostics: Sendable {
         let kubeconfig = commands.managedKubeconfig
         let text = (try? String(contentsOf: kubeconfig, encoding: .utf8)) ?? ""
         let contexts = Set(KubeconfigCA.entries(of: "contexts", in: text).compactMap { $0["name"] })
+        let runtimeStops = commands.runtimeStops.read()
         let results = await withTaskGroup(of: Observation?.self) { group in
             for cluster in clusters {
                 group.addTask {
                     await observe(
-                        cluster, nodes: presentNodes, hasContext: contexts.contains(cluster.name), deadline: deadline)
+                        cluster, nodes: presentNodes, hasContext: contexts.contains(cluster.name),
+                        stoppedByRuntime: runtimeStops[cluster.name] == cluster.creationDate, deadline: deadline)
                 }
             }
             var observations: [Observation] = []
@@ -105,7 +107,8 @@ public struct ClusterDiagnostics: Sendable {
     }
 
     private func observe(
-        _ cluster: KubernetesCluster, nodes: Set<String>?, hasContext: Bool, deadline: ContinuousClock.Instant
+        _ cluster: KubernetesCluster, nodes: Set<String>?, hasContext: Bool,
+        stoppedByRuntime: Bool, deadline: ContinuousClock.Instant
     ) async -> Observation? {
         let name = cluster.name
         var issues: [String] = []
@@ -122,9 +125,12 @@ public struct ClusterDiagnostics: Sendable {
             connectionFailed ? status : .notReady,
             for: .init(endpoint: cluster.apiEndpoint, context: name, kubeconfig: commands.managedKubeconfig),
             at: observedAt)
-        let detail = Self.clusterDetail(cluster, status: status, hasContext: hasContext, missingNodes: missing)
+        let detail = Self.clusterDetail(
+            cluster, status: status, hasContext: hasContext, missingNodes: missing, stoppedByRuntime: stoppedByRuntime)
         if cluster.state == .stopped {
-            return Observation(name: name, detail: detail, issues: [], hasWarning: true)
+            return Observation(
+                name: name, detail: detail, issues: [],
+                hasWarning: stoppedByRuntime || !missing.isEmpty || !hasContext)
         }
         if !missing.isEmpty {
             issues.append("\(name): Node missing: \(missing.joined(separator: ", "))")
@@ -143,18 +149,20 @@ public struct ClusterDiagnostics: Sendable {
     }
 
     static func clusterDetail(
-        _ cluster: KubernetesCluster, status: ClusterAPIReady.Result, hasContext: Bool, missingNodes: [String] = []
+        _ cluster: KubernetesCluster, status: ClusterAPIReady.Result, hasContext: Bool, missingNodes: [String] = [],
+        stoppedByRuntime: Bool = false
     ) -> String {
         let nameAndState = "\(cluster.name): \(cluster.state.rawValue.capitalized)"
         let nodes = KubernetesCluster.nodeCountLabel(cluster.nodes.count)
         let context = hasContext ? "yes" : "no"
         let fields = "\(cluster.kubernetesVersion) · \(nodes) · kubeconfig context \(context)"
         if cluster.state == .stopped {
-            let hint =
-                missingNodes.isEmpty
-                ? "Start it in Kubernetes or with `cstack cluster start \(cluster.name)`."
-                : "Node missing: \(missingNodes.joined(separator: ", "))."
-            return "\(nameAndState) · \(fields). \(hint)"
+            let detail = "\(nameAndState) · \(fields)"
+            if !missingNodes.isEmpty { return "\(detail). Node missing: \(missingNodes.joined(separator: ", "))." }
+            if stoppedByRuntime {
+                return "\(detail). Start it in Kubernetes or with `cstack cluster start \(cluster.name)`."
+            }
+            return detail
         }
         let readiness = status == .ready ? "API ready" : "API not ready"
         return "\(nameAndState) · \(readiness) · \(fields)"

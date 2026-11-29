@@ -65,6 +65,23 @@ public struct ClusterRuntimeLifecycle: Sendable {
     }
 
     @MainActor
+    public func stopSystem(_ stop: () async throws -> Bool) async rethrows -> Bool {
+        let budget = ClusterCommandBudget(end: now() + .seconds(15), now: now)
+        let active: [KubernetesCluster]
+        if (try? await commands.clusterCommandCapability(budget: budget)) == .capable,
+            let list = try? await commands.list(budget: budget),
+            let clusters = try? KubernetesCluster.decodeList(Data(list.utf8))
+        {
+            active = clusters.filter { $0.state != .stopped }
+        } else {
+            active = []
+        }
+        guard try await stop() else { return false }
+        commands.runtimeStops.record(active)
+        return true
+    }
+
+    @MainActor
     public func stopClusters(
         preflight: Preflight = .inspect(question: nil),
         isCurrent: () -> Bool = { true },
@@ -181,7 +198,7 @@ public struct ClusterRuntimeLifecycle: Sendable {
     @MainActor
     private func stop(_ entry: Entry, budget: ClusterCommandBudget, isCurrent: () -> Bool) async -> StopOutcome {
         do {
-            try await commands.stop(name: entry.cluster.name, budget: budget)
+            try await commands.stopForRuntime(entry.cluster, budget: budget)
         } catch {
             return .leftToSystemStop
         }

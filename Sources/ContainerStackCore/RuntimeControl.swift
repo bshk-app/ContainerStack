@@ -131,8 +131,13 @@ public enum RuntimeControlStep: Equatable, Sendable {
         ["stop", "--all", "--time", String(graceSeconds)]
     }
 
+    public var stopsAppleContainer: Bool {
+        if case .run(_, let arguments) = self { return arguments == ["system", "stop"] }
+        return false
+    }
+
     public func clearClusterStartEvidenceAfterStep() {
-        if case .run(let executablePath, let arguments) = self, arguments == ["system", "stop"] {
+        if case .run(let executablePath, _) = self, stopsAppleContainer {
             ClusterCommands.clearRuntimeStartEvidence(containerPath: executablePath)
         }
     }

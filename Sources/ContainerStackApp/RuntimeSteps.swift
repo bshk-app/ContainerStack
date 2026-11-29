@@ -40,7 +40,17 @@ struct RuntimeSteps {
 
     static func live(client: DockerAPIClient) -> RuntimeSteps {
         RuntimeSteps(
-            control: { try await RuntimeShell.perform($0) },
+            control: { step in
+                if case .run(let containerPath, _) = step, step.stopsAppleContainer {
+                    let lifecycle = clusterLifecycle(containerPath: containerPath, client: client)
+                    _ = try await lifecycle.stopSystem {
+                        try await RuntimeShell.perform(step)
+                        return true
+                    }
+                } else {
+                    try await RuntimeShell.perform(step)
+                }
+            },
             ping: { try await client.ping() },
             launchComplaint: { configuration in
                 let helper = RuntimeLaunchPlan(appBundleURL: Bundle.main.bundleURL).executablePath
@@ -84,10 +94,11 @@ struct RuntimeSteps {
                 await Task.detached { RuntimeShell.agentRegistered() }.value
             },
             clusterPreflight: { configuration, isCurrent in
-                await clusterLifecycle(configuration, client: client).preflight(isCurrent: isCurrent)
+                await clusterLifecycle(containerPath: configuration.containerPath, client: client)
+                    .preflight(isCurrent: isCurrent)
             },
             stopClusters: { configuration, preflight, isCurrent, progress in
-                await clusterLifecycle(configuration, client: client).stopClusters(
+                await clusterLifecycle(containerPath: configuration.containerPath, client: client).stopClusters(
                     preflight: preflight, isCurrent: isCurrent, progress: progress)
             },
             confirmClusterRestart: { question in
@@ -106,11 +117,9 @@ struct RuntimeSteps {
         )
     }
 
-    private static func clusterLifecycle(
-        _ configuration: RuntimeProcessConfiguration, client: DockerAPIClient
-    ) -> ClusterRuntimeLifecycle {
+    private static func clusterLifecycle(containerPath: String, client: DockerAPIClient) -> ClusterRuntimeLifecycle {
         ClusterRuntimeLifecycle(
-            containerPath: configuration.containerPath, client: client,
+            containerPath: containerPath, client: client,
             home: FileManager.default.homeDirectoryForCurrentUser, environment: ProcessInfo.processInfo.environment)
     }
 

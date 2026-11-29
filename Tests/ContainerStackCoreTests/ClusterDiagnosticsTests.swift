@@ -28,8 +28,7 @@ struct ClusterDiagnosticsTests {
         let lines = check.detail?.split(separator: "\n") ?? []
         #expect(
             lines.filter { $0.hasPrefix("stopped:") } == [
-                "stopped: Stopped · v1 · 1 node · kubeconfig context no. "
-                    + "Start it in Kubernetes or with `cstack cluster start stopped`."
+                "stopped: Stopped · v1 · 1 node · kubeconfig context no"
             ])
         #expect(check.detail?.contains("degraded: Degraded") == true)
         #expect(check.detail?.contains("broken: API not ready") == true)
@@ -49,9 +48,30 @@ struct ClusterDiagnosticsTests {
         #expect(detail.hasPrefix("sandbox: Stopped · v1 · 1 node · kubeconfig context yes"))
     }
 
-    @Test func stoppedClusterIsOneWarningLineInTheCLI() async throws {
+    @Test(arguments: ["user", "lifecycle", "system", "failed system", "start", "stop", "delete", "recreated"])
+    @MainActor func stoppedClusterWarningRequiresRuntimeStop(cause: String) async throws {
         let home = try TemporaryHome()
-        let commands = clusterCommands(home, inventory: "[\(clusterJSON("sandbox", state: "stopped"))]")
+        let running = clusterCommands(home, inventory: "[\(clusterJSON("sandbox", state: "running"))]")
+        let lifecycle = ClusterRuntimeLifecycle(commands: running)
+        switch cause {
+        case "user":
+            try await running.stop(name: "sandbox")
+        case "system", "failed system":
+            _ = await lifecycle.stopSystem { cause == "system" }
+        default:
+            _ = await lifecycle.stopClusters()
+            switch cause {
+            case "start": try await running.start(name: "sandbox")
+            case "stop": try await running.stop(name: "sandbox")
+            case "delete": try await running.delete(name: "sandbox")
+            default: break
+            }
+        }
+        let stopped = clusterJSON("sandbox", state: "stopped")
+        let inventory =
+            cause == "recreated"
+            ? stopped.replacingOccurrences(of: "2026-11-01", with: "2026-11-02") : stopped
+        let commands = clusterCommands(home, inventory: "[\(inventory)]")
         let kubeconfig = commands.managedKubeconfig
         try FileManager.default.createDirectory(
             at: kubeconfig.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -63,14 +83,17 @@ struct ClusterDiagnosticsTests {
                 return .notReady
             }
         ).run()
-        #expect(check.verdict == .warning)
+        let warned = cause == "lifecycle" || cause == "system"
+        if warned {
+            let file = home.url.appending(path: ".containerstack/cluster-runtime-stops.json")
+            let records = try JSONDecoder().decode([String: Date].self, from: Data(contentsOf: file))
+            #expect(records.keys.sorted() == ["sandbox"])
+        }
+        #expect(check.verdict == (warned ? .warning : .ok))
         let report = DiagnosticReport(checks: [check], ranAt: .distantPast)
-        #expect(
-            DoctorTextRenderer.render(report) == """
-                Kubernetes: 1 cluster, 0 running
-                sandbox: Stopped · v1 · 1 node · kubeconfig context yes. \
-                Start it in Kubernetes or with `cstack cluster start sandbox`.
-                """)
+        let line = "sandbox: Stopped · v1 · 1 node · kubeconfig context yes"
+        let hint = warned ? ". Start it in Kubernetes or with `cstack cluster start sandbox`." : ""
+        #expect(DoctorTextRenderer.render(report) == "Kubernetes: 1 cluster, 0 running\n\(line)\(hint)")
     }
 
     @Test(arguments: [true, false])

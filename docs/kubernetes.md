@@ -142,11 +142,13 @@ In the terminal, use `cstack cluster stop dev` followed by `cstack cluster start
 to do the same as the row's **Restart** action.
 
 Open **Doctor** or run `cstack doctor` to see the Kubernetes count and each cluster's
-state, version, node count, and managed kubeconfig context status. For a stopped
-cluster, the detail line gives the start hint or names the missing nodes. For other
-clusters, it shows API readiness.
-The check reports warnings for stopped or degraded clusters, missing nodes, APIs
-that are not ready, and missing contexts. If the list is empty, it shows
+state, version, node count, and managed kubeconfig context status. A cluster that
+you stop normally has no start hint. If ContainerStack recorded a stop during a
+runtime restart or an Apple Container system stop, Doctor warns and shows how to
+start the cluster. Start, Stop, and Delete in ContainerStack or `cstack cluster`
+clear that record. For other clusters, the detail line shows API readiness.
+The check also warns about degraded clusters, missing nodes, APIs that are not
+ready, and missing contexts. If the list is empty, it shows
 **Kubernetes: no clusters**. If the runtime lacks cluster commands, it shows
 **Kubernetes: not supported by this runtime**. The memory check includes the
 limits of running nodes.

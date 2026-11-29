@@ -37,7 +37,7 @@ struct ClusterOverviewTests {
         let model = ClusterSectionModel(
             services: ClusterSectionServices(
                 capability: { capability }, list: { inventory }, checkAPI: { _ in .notReady },
-                run: { _, _ in }))
+                run: { _, _ in }, stopForRestart: { _ in }))
         #expect(model.overview == nil)
         await model.refresh()
         #expect(model.overview?.count == "0 / 0")

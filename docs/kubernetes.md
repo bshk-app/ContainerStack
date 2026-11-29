@@ -146,7 +146,8 @@ state, version, node count, and managed kubeconfig context status. A successful
 stop through the app or `cstack cluster stop` records your intent for the listed
 cluster. Doctor shows a start hint and warning for a stopped cluster without a
 matching record. A successful start, create, or delete through the app or
-`cstack cluster` clears the record. Raw `container` commands leave the record
+`cstack cluster` clears the record. The app also clears it before the stop step
+of a cluster restart. Raw `container` commands leave the record
 alone. For clusters that are running or degraded, the detail line shows API
 readiness.
 The check also warns about degraded clusters, missing nodes, APIs that are not

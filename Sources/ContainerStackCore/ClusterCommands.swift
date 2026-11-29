@@ -101,16 +101,35 @@ public struct ClusterCommands: Sendable {
 
     public func stop(name: String) async throws {
         try await lock.run {
-            let listing = try? await list()
-            let clusters = listing.flatMap { try? KubernetesCluster.decodeList(Data($0.utf8)) }
-            let cluster = clusters?.first { $0.name == name }
+            var cluster = await listedCluster(named: name)
             try Task.checkCancellation()
-            let result = try await launch(
-                ["cluster", "stop", "--name", name], timeout: .seconds(2 * 60), output: mutationOutput)
-            _ = try checkedOutput(result, subcommand: "stop")
-            clearStartEvidence(for: name)
+            try await stopCluster(name: name)
+            if cluster == nil, let stopped = await listedCluster(named: name), stopped.state == .stopped {
+                cluster = stopped
+            }
             if let cluster { userStops.record(cluster) }
         }
+    }
+
+    public func stopForRestart(name: String) async throws {
+        try await lock.run {
+            userStops.clear(name)
+            try await stopCluster(name: name)
+        }
+    }
+
+    private func listedCluster(named name: String) async -> KubernetesCluster? {
+        guard let listing = try? await list(),
+            let clusters = try? KubernetesCluster.decodeList(Data(listing.utf8))
+        else { return nil }
+        return clusters.first { $0.name == name }
+    }
+
+    private func stopCluster(name: String) async throws {
+        let result = try await launch(
+            ["cluster", "stop", "--name", name], timeout: .seconds(2 * 60), output: mutationOutput)
+        _ = try checkedOutput(result, subcommand: "stop")
+        clearStartEvidence(for: name)
     }
 
     func stop(name: String, budget: ClusterCommandBudget) async throws {

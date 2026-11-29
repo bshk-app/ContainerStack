@@ -14,6 +14,7 @@ struct ClusterSectionServices {
     var list: () async throws -> ClusterInventory
     var checkAPI: @MainActor @Sendable (KubernetesCluster) async -> ClusterAPIReady.Result
     var run: (ClusterAction, String) async throws -> Void
+    var stopForRestart: (String) async throws -> Void
     var create: (String, [String]) async throws -> Void = { _, _ in }
     var checkAdd: (String) throws -> Void = { _ in }
     var write: (String, ClusterCommands.Kubeconfig) async throws -> Void = { _, _ in }
@@ -256,7 +257,7 @@ final class ClusterSectionModel {
         var didStart = false
         do {
             if action == .restart {
-                try await services.run(.stop, name)
+                try await services.stopForRestart(name)
                 startFailures.removeValue(forKey: name)
                 guard services.canMutate() else {
                     activity = nil

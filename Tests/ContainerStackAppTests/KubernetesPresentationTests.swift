@@ -35,7 +35,8 @@ struct KubernetesPresentationTests {
         runtime.applyState(socketResponds: true)
         runtime.clusters = ClusterSectionModel(
             services: ClusterSectionServices(
-                capability: { .capable }, list: { inventory }, checkAPI: { _ in .ready }, run: { _, _ in }))
+                capability: { .capable }, list: { inventory }, checkAPI: { _ in .ready },
+                run: { _, _ in }, stopForRestart: { _ in }))
         await runtime.clusters.refresh()
 
         let details = [

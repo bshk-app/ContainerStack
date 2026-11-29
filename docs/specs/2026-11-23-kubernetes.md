@@ -575,7 +575,9 @@ Runtime `Sources/ContainerCommands/DefaultCommand.swift:36-38,69-84`].
   missing, or no context in the app kubeconfig. The check fails when the list does not decode.
   The app and CLI share `~/.containerstack/cluster-user-stops.json`. A manual stop reads
   the cluster identity before the command and records it after a successful stop. If the
-  identity is unavailable, the stop can proceed without a new record. Successful
+  first read fails, a successful manual stop retries the inventory once. If the identity
+  is still unavailable, the stop succeeds without a new record. The app's cluster Restart
+  clears this record before the stop step. That step creates no manual stop record. Successful
   create, start, and delete through the app or `cstack` clear the record for that name.
   Doctor matches both the name and the cluster's creation date. A replaced cluster, missing
   file, or invalid file does not match. The runtime lifecycle and raw `container` commands

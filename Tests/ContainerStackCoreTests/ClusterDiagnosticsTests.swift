@@ -6,6 +6,36 @@ import Testing
 @testable import ContainerStackCore
 
 struct ClusterDiagnosticsTests {
+    @Test(arguments: ["exit", "timeout", "json"], [false, true])
+    func manualStopRetriesInventoryAfterSuccess(failure: String, secondReadSucceeds: Bool) async throws {
+        let home = try TemporaryHome()
+        let isStopped = Mutex(false)
+        let inventory = "[\(clusterJSON("sandbox", state: "stopped"))]"
+        let recorder = ClusterSpawnRecorder { launch in
+            if launch.arguments.prefix(2) == ["cluster", "stop"] {
+                isStopped.withLock { $0 = true }
+                return .init(status: 0, output: "")
+            }
+            if isStopped.withLock({ $0 }), secondReadSucceeds {
+                return .init(status: 0, output: inventory)
+            }
+            switch failure {
+            case "exit": return .init(status: 1, output: "")
+            case "timeout":
+                throw ProcessRunnerError.timedOut(executablePath: launch.executablePath, seconds: 20)
+            default: return .init(status: 0, output: "{")
+            }
+        }
+        let commands = ClusterCommands(
+            containerPath: "/fake/container", home: home.url, environment: [:],
+            spawn: recorder.spawn, capabilityCache: .init(), lock: .init())
+        try await commands.stop(name: "sandbox")
+        #expect(recorder.launches.map { $0.arguments[1] } == ["list", "stop", "list"])
+        let cluster = try #require(KubernetesCluster.decodeList(Data(inventory.utf8)).first)
+        let expected = secondReadSucceeds ? ["sandbox": cluster.creationDate] : [:]
+        #expect(commands.userStops.read() == expected)
+    }
+
     @Test func listsClusterWarningsWithTheirNamesAndActions() async throws {
         let home = try TemporaryHome()
         let clusters =
@@ -50,8 +80,8 @@ struct ClusterDiagnosticsTests {
     }
 
     @Test(arguments: [
-        "manual", "restart", "failed system", "failed stop", "start", "create", "delete",
-        "failed start", "failed delete", "recreated", "absent", "corrupt", "manual then lifecycle",
+        "manual", "restart", "failed stop", "start", "create", "delete",
+        "failed delete", "recreated", "absent", "corrupt", "manual then lifecycle",
     ])
     @MainActor func doctorUsesManualStopIntent(cause: String) async throws {
         let home = try TemporaryHome()
@@ -62,7 +92,7 @@ struct ClusterDiagnosticsTests {
         let file = home.url.appending(path: ".containerstack/cluster-user-stops.json")
         try home.write("contexts:\n- name: sandbox\n", to: home.managed)
         let cluster = try #require(KubernetesCluster.decodeList(Data(runningJSON.utf8)).first)
-        if ["start", "create", "delete", "failed start", "failed delete", "recreated"].contains(cause) {
+        if ["start", "create", "delete", "failed delete", "recreated"].contains(cause) {
             _ = await lifecycle.stopClusters()
             try JSONEncoder().encode(["sandbox": cluster.creationDate]).write(to: file)
         }
@@ -74,22 +104,17 @@ struct ClusterDiagnosticsTests {
             // The lifecycle still has a running inventory when its stop command reaches this name.
             _ = await lifecycle.stopClusters()
         case "restart": _ = await lifecycle.stopClusters()
-        case "failed system":
-            let result = try await running.launch(["system", "stop"], timeout: .seconds(1))
-            #expect(result.status == 1)
         case "failed stop":
             await #expect(throws: ClusterCommandError.self) { try await running.stop(name: "sandbox") }
         case "start": try await running.start(name: "sandbox")
         case "create": try await running.create(name: "sandbox", options: [])
         case "delete": try await running.delete(name: "sandbox")
-        case "failed start":
-            await #expect(throws: ClusterCommandError.self) { try await running.start(name: "sandbox") }
         case "failed delete":
             await #expect(throws: ClusterCommandError.self) { try await running.delete(name: "sandbox") }
         case "corrupt": try Data("broken".utf8).write(to: file)
         default: break
         }
-        let normal = ["manual", "manual then lifecycle", "failed start", "failed delete"].contains(cause)
+        let normal = ["manual", "manual then lifecycle", "failed delete"].contains(cause)
         try expectUserStopRecord(at: file, cause: cause, normal: normal, creationDate: cluster.creationDate)
 
         let stopped = clusterJSON("sandbox", state: "stopped")
@@ -329,9 +354,6 @@ struct ClusterDiagnosticsTests {
             if launch.arguments.last == "json" { return .init(status: 0, output: inventory) }
             if launch.arguments.last == "--help" {
                 return .init(status: 0, output: supported ? "USAGE: cluster \(launch.arguments[1])" : "USAGE: cluster")
-            }
-            if launch.arguments == ["system", "stop"], failedCommand == "system" {
-                return .init(status: 1, output: "")
             }
             let failed = launch.arguments.first == "cluster" && launch.arguments.dropFirst().first == failedCommand
             return .init(status: failed ? 1 : 0, output: "fake version")

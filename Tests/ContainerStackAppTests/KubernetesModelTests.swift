@@ -1,11 +1,66 @@
-import ContainerStackCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import ContainerStackApp
+@testable import ContainerStackCore
 
 @MainActor
 struct KubernetesModelTests {
+    @Test(arguments: [false, true])
+    func failedRestartLeavesNoManualStopRecord(hadManualStop: Bool) async throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let isRunning = Mutex(true)
+        let commands = ClusterCommands(
+            containerPath: "/fake/container", home: home, environment: [:],
+            spawn: { launch in
+                switch Array(launch.arguments.prefix(2)) {
+                case ["cluster", "list"]:
+                    let state = isRunning.withLock { $0 } ? "running" : "stopped"
+                    return .init(
+                        status: 0,
+                        output: """
+                            [{"configuration":{"name":"dev","creationDate":"2026-11-01T00:00:00Z",
+                            "kubernetesVersion":"v1","remove":false,"sharedImageStore":false,
+                            "nodes":[{"name":"dev","roles":["control-plane"]}]},
+                            "status":{"state":"\(state)","nodes":[{"name":"dev","status":"\(state)"}]}}]
+                            """)
+                case ["cluster", "stop"] where launch.arguments.last != "--help":
+                    isRunning.withLock { $0 = false }
+                case ["cluster", "start"] where launch.arguments.last != "--help":
+                    return .init(status: 1, output: "", errorOutput: "start failed")
+                default: break
+                }
+                if launch.arguments.last == "--help" {
+                    return .init(status: 0, output: "USAGE: cluster \(launch.arguments[1])")
+                }
+                return .init(status: 0, output: "fake version")
+            }, capabilityCache: .init(), lock: .init())
+        try commands.prepareKubeconfig()
+        try "contexts:\n- name: dev\n".write(to: commands.managedKubeconfig, atomically: true, encoding: .utf8)
+        if hadManualStop {
+            try await commands.stop(name: "dev")
+            #expect(commands.userStops.read()["dev"] != nil)
+            isRunning.withLock { $0 = true }
+        }
+        let docker = GatedDockerTransport(answers: [
+            "/containers/json": #"[{"Id":"dev","Names":["/dev"],"State":"exited"}]"#
+        ])
+        let client = DockerAPIClient(transport: docker)
+        let runtime = RuntimeViewModel(startsRuntime: false, client: client)
+        runtime.applyState(socketResponds: true)
+        let model = runtime.makeClusterSection(commands: commands)
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+        await model.perform(.restart, name: "dev")
+        #expect(model.rows.first?.state == .startFailed("start failed"))
+        #expect(commands.userStops.read()["dev"] == nil)
+        let check = await ClusterDiagnostics(commands: commands, client: client).run()
+        #expect(check.verdict == .warning)
+        #expect(check.detail?.contains("cstack cluster start dev") == true)
+    }
+
     @Test func newExternalClusterAllowsOnlyDeleteUntilTheCreationWindowExpires() async throws {
         let fake = ClusterFake()
         let cluster = try clusterFixture()
@@ -249,6 +304,7 @@ struct KubernetesModelTests {
                 },
                 checkAPI: { _ in .notReady },
                 run: { _, _ in Issue.record("Unexpected mutation") },
+                stopForRestart: { _ in Issue.record("Unexpected mutation") },
                 canReachRuntime: { false }
             ))
         await model.refresh()
@@ -382,18 +438,21 @@ final class ClusterFake {
                     return snapshot
                 },
                 checkAPI: { _ in self.api },
-                run: { action, _ in
-                    self.calls.append(action)
-                    if self.failure == action {
-                        let command = action.rawValue.lowercased()
-                        throw ClusterCommandError.failed(command: command, status: 1, message: "\(command) stderr")
-                    }
-                    self.mutateCluster(action)
-                },
+                run: { action, _ in try self.run(action) },
+                stopForRestart: { _ in try self.run(.stop) },
                 create: { _, _ in try self.createCluster() },
                 inspect: inspect,
                 now: { .seconds(self.seconds) },
                 wallNow: { self.wallTime }
             ))
+    }
+
+    private func run(_ action: ClusterAction) throws {
+        calls.append(action)
+        if failure == action {
+            let command = action.rawValue.lowercased()
+            throw ClusterCommandError.failed(command: command, status: 1, message: "\(command) stderr")
+        }
+        mutateCluster(action)
     }
 }

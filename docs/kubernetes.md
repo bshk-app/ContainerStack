@@ -112,7 +112,9 @@ and volume data. There are two exceptions to plan for before a stop:
 On a runtime that supports clusters, the **Clusters** tile on **Overview** shows the
 running count and the total count.
 Click it to open **Kubernetes**. When clusters exist, the **Kubernetes** card shows each
-cluster's state, version, node count, and API address.
+cluster's state, version, node count, and API address. If the app cannot read the
+cluster list, the tile shows **–** and the card gives way to the same error shown
+in **Kubernetes**.
 
 | Row state | What to do |
 | --- | --- |
@@ -127,8 +129,9 @@ cluster's state, version, node count, and API address.
 When you create a cluster in a terminal, the row can show **Creating…** in the first
 minute after the runtime records it. This applies when the runtime reports it as
 running, the app has yet to see its API ready, and the managed kubeconfig has no
-context for it. **Write Kubeconfig** and **Restart** are unavailable during this
-period. If the API is still unavailable after that, the row shows **API not ready**.
+context for it. **Delete** is available during this period. If the API is still
+unavailable after the minute, the row shows **API not ready** and offers
+**Write Kubeconfig** and **Restart**.
 
 The Local Network message reads:
 
@@ -139,7 +142,9 @@ In the terminal, use `cstack cluster stop dev` followed by `cstack cluster start
 to do the same as the row's **Restart** action.
 
 Open **Doctor** or run `cstack doctor` to see the Kubernetes count and each cluster's
-state, API readiness, version, node count, and managed kubeconfig context status.
+state, version, node count, and managed kubeconfig context status. For a stopped
+cluster, the detail line gives the start hint or names the missing nodes. For other
+clusters, it shows API readiness.
 The check reports warnings for stopped or degraded clusters, missing nodes, APIs
 that are not ready, and missing contexts. If the list is empty, it shows
 **Kubernetes: no clusters**. If the runtime lacks cluster commands, it shows

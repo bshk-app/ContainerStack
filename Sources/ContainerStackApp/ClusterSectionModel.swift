@@ -45,7 +45,7 @@ struct ClusterRow: Identifiable {
 
     var canWriteKubeconfig: Bool {
         if case .operating = state { return false }
-        guard missing.isEmpty else { return false }
+        guard state != .creatingExternally, missing.isEmpty else { return false }
         guard let node = cluster.nodes.first(where: { $0.roles.contains("control-plane") }) else { return false }
         return !missing.contains(node.name)
             && cluster.nodeStatuses.contains { $0.name == node.name && $0.status == "running" }
@@ -353,6 +353,7 @@ final class ClusterSectionModel {
 extension ClusterSectionModel {
     var overview: (count: String, rows: [ClusterRow])? {
         guard availability == .capable else { return nil }
+        if inventoryError != nil { return ("–", []) }
         let rows = rows
         let running = rows.count { $0.cluster.state == .running }
         return ("\(running) / \(rows.count)", rows)

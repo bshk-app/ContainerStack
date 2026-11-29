@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct KubernetesModelTests {
-    @Test func newExternalClusterHidesActionsUntilTheCreationWindowExpires() async throws {
+    @Test func newExternalClusterAllowsOnlyDeleteUntilTheCreationWindowExpires() async throws {
         let fake = ClusterFake()
         let cluster = try clusterFixture()
         fake.cluster = cluster
@@ -16,8 +16,11 @@ struct KubernetesModelTests {
         await model.refresh()
 
         #expect(model.rows.first?.state.label == "Creating…")
-        #expect(model.rows.first?.state.actions.isEmpty == true)
+        #expect(model.rows.first?.state.actions == [.delete])
         #expect(!model.canWrite(name: cluster.name))
+        await model.perform(.restart, name: cluster.name)
+        await model.perform(.delete, name: cluster.name)
+        #expect(fake.calls == [.delete])
 
         fake.wallTime = cluster.creationDate.addingTimeInterval(60)
         await model.refresh()
@@ -34,7 +37,7 @@ struct KubernetesModelTests {
         fake.wallTime = cluster.creationDate.addingTimeInterval(15)
         let model = fake.model()
         await model.refresh()
-        #expect(model.rows.first?.state == .operating(.creating))
+        #expect(model.rows.first?.state.label == "Creating…")
 
         fake.contexts = [cluster.name]
         await model.refresh()

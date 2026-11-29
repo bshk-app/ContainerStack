@@ -85,12 +85,13 @@ public struct ClusterDiagnostics: Sendable {
         }
         guard now() < deadline else { return timedOut(started) }
         var issues = results.flatMap(\.issues)
+        let hasWarning = results.contains(where: \.hasWarning)
         let verdict: Verdict
         if presentNodes == nil {
-            verdict = issues.isEmpty ? .indeterminate : .warning
+            verdict = hasWarning ? .warning : .indeterminate
             issues.append("Cluster nodes could not be listed through the Docker bridge.")
         } else {
-            verdict = issues.isEmpty ? .ok : .warning
+            verdict = hasWarning ? .warning : .ok
         }
         let detail = (results.map(\.detail) + issues).joined(separator: "\n")
         return check(verdict, summary: summary, detail: detail, started: started)
@@ -100,6 +101,7 @@ public struct ClusterDiagnostics: Sendable {
         let name: String
         let detail: String
         let issues: [String]
+        let hasWarning: Bool
     }
 
     private func observe(
@@ -120,36 +122,42 @@ public struct ClusterDiagnostics: Sendable {
             connectionFailed ? status : .notReady,
             for: .init(endpoint: cluster.apiEndpoint, context: name, kubeconfig: commands.managedKubeconfig),
             at: observedAt)
+        let detail = Self.clusterDetail(cluster, status: status, hasContext: hasContext, missingNodes: missing)
+        if cluster.state == .stopped {
+            return Observation(name: name, detail: detail, issues: [], hasWarning: true)
+        }
         if !missing.isEmpty {
             issues.append("\(name): Node missing: \(missing.joined(separator: ", "))")
+        } else if cluster.state == .degraded {
+            issues.append("\(name): Degraded")
         } else {
-            switch cluster.state {
-            case .stopped:
-                issues.append("\(name): Stopped. Start it in Kubernetes or with `cstack cluster start \(name)`.")
-            case .degraded:
-                issues.append("\(name): Degraded")
-            case .running:
-                if status != .ready { issues.append("\(name): API not ready") }
-                if connectionFailed {
-                    issues.append(
-                        persistent || commands.sawSuccessfulStart(of: cluster)
-                            ? ClusterAPIReady.localNetworkHint : Self.localNetworkPossibleCause)
-                }
+            if status != .ready { issues.append("\(name): API not ready") }
+            if connectionFailed {
+                issues.append(
+                    persistent || commands.sawSuccessfulStart(of: cluster)
+                        ? ClusterAPIReady.localNetworkHint : Self.localNetworkPossibleCause)
             }
         }
         if !hasContext { issues.append("\(name): no context in the app kubeconfig") }
-        return Observation(
-            name: name, detail: Self.clusterDetail(cluster, status: status, hasContext: hasContext), issues: issues)
+        return Observation(name: name, detail: detail, issues: issues, hasWarning: !issues.isEmpty)
     }
 
     static func clusterDetail(
-        _ cluster: KubernetesCluster, status: ClusterAPIReady.Result, hasContext: Bool
+        _ cluster: KubernetesCluster, status: ClusterAPIReady.Result, hasContext: Bool, missingNodes: [String] = []
     ) -> String {
-        let readiness = status == .ready ? "API ready" : "API not ready"
+        let nameAndState = "\(cluster.name): \(cluster.state.rawValue.capitalized)"
         let nodes = KubernetesCluster.nodeCountLabel(cluster.nodes.count)
         let context = hasContext ? "yes" : "no"
-        return "\(cluster.name): \(cluster.state.rawValue.capitalized) · \(readiness) · \(cluster.kubernetesVersion)"
-            + " · \(nodes) · kubeconfig context \(context)"
+        let fields = "\(cluster.kubernetesVersion) · \(nodes) · kubeconfig context \(context)"
+        if cluster.state == .stopped {
+            let hint =
+                missingNodes.isEmpty
+                ? "Start it in Kubernetes or with `cstack cluster start \(cluster.name)`."
+                : "Node missing: \(missingNodes.joined(separator: ", "))."
+            return "\(nameAndState) · \(fields). \(hint)"
+        }
+        let readiness = status == .ready ? "API ready" : "API not ready"
+        return "\(nameAndState) · \(readiness) · \(fields)"
     }
 
     private static let localNetworkPossibleCause =

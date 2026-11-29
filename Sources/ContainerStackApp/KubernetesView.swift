@@ -159,7 +159,7 @@ struct KubernetesRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    if !row.hasContext && row.state != .operating(.creating) {
+                    if !row.hasContext && !row.state.isCreating {
                         Text("No kubeconfig context").font(.caption).foregroundStyle(.secondary)
                     }
                 }

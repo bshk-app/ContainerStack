@@ -436,9 +436,10 @@ Runtime `Sources/ContainerCommands/DefaultCommand.swift:36-38,69-84`].
   share one inventory poll that refreshes every 5 s while either section shows. If the runtime
   supports clusters, the Clusters tile shows running and total counts and opens Kubernetes.
   When clusters exist, the Kubernetes card shows each name, row state, version, node count,
-  and API address. The card has no actions. Node IPs change at every start (§2.5): the app and
-  `cstack` show the IP from the latest list and store no node IP. Files: `KubernetesView.swift`,
-  `RuntimeViewModel+Clusters.swift`, `DashboardView.swift`.
+  and API address. The card has no actions. If the inventory read fails, the tile shows "–"
+  and Overview shows the same error as Kubernetes in place of the card. Node IPs change at
+  every start (§2.5). The app and `cstack` show the IP from the latest list and store no node IP.
+  Files: `KubernetesView.swift`, `RuntimeViewModel+Clusters.swift`, `DashboardView.swift`.
 - **[F-209] Create form.** Name (lowercase letters, digits and `-`, 1 to 63 characters, the first
   a lowercase letter or digit as the Runtime requires, `ClusterResource.swift:46-54`, and the last a
   lowercase letter or digit too: without an FQDN the fork gives kubeadm `<name>:6443` as the
@@ -456,7 +457,7 @@ Runtime `Sources/ContainerCommands/DefaultCommand.swift:36-38,69-84`].
   | Creating, Starting, Stopping, Deleting | this process runs that command for the cluster | none |
   | Node missing: <names> | a node of the record is not in the bridge list filtered on the plugin label (`GET /containers/json?all=1&filters={"label":["com.apple.container.plugin=cluster"]}`) | Delete |
   | Start failed: <stderr> | a create, start or Restart that this process ran for the cluster failed, and no later start or stop by this process succeeded | Restart, Stop, Delete |
-  | Creating… | state `running`, F-205 is not `ok`, there is no managed context, this app has yet to see the API ready for this record, and its `creationDate` is less than 60 s old | none |
+  | Creating… | state `running`, F-205 is not `ok`, there is no managed context, this app has yet to see the API ready for this record, and its `creationDate` is less than 60 s old | Delete |
   | API not ready | state `running` and F-205 is not `ok`; when the Local Network rule of F-205 matches, the row adds its likely-cause line | Restart, Delete |
   | Running | state `running` and F-205 is `ok` | Stop, Delete |
   | Degraded: k of n nodes run | state `degraded` | Start, Stop, Delete |
@@ -564,9 +565,11 @@ Runtime `Sources/ContainerCommands/DefaultCommand.swift:36-38,69-84`].
 
 - **[F-214] Doctor check `clusters`,** in the CLI and UI sets (`DiagnosticReport.swift:5-19`):
   "Kubernetes: N clusters, M running", with one detail line per cluster. Each line has the name,
-  runtime state, API readiness, version, node count, and whether the managed kubeconfig has a
-  context. An empty list shows "Kubernetes: no clusters". A runtime without cluster commands
-  shows "Kubernetes: not supported by this runtime" with a neutral verdict. The check gives a
+  runtime state, version, node count, and whether the managed kubeconfig has a context.
+  For a stopped cluster, the same line gives the start hint or lists missing nodes.
+  For other clusters, the line shows API readiness. An empty list shows "Kubernetes: no clusters".
+  A runtime without cluster commands shows "Kubernetes: not supported by this runtime" with a
+  neutral verdict. The check gives a
   warning for Stopped ("start it in Kubernetes or with `cstack
   cluster start <name>`"; this names the clusters that a runtime restart left stopped), Degraded,
   API not ready (with the likely-cause line of the F-205 Local Network rule when it matches), Node

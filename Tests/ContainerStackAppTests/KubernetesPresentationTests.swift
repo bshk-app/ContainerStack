@@ -39,7 +39,6 @@ struct KubernetesPresentationTests {
         let details = [
             ClusterDiagnostics.clusterDetail(running, status: .ready, hasContext: true),
             ClusterDiagnostics.clusterDetail(stopped, status: .notReady, hasContext: true),
-            "sandbox: Stopped. Start it in Kubernetes or with `cstack cluster start sandbox`.",
         ]
         let doctor = DoctorViewModel {
             DiagnosticReport(

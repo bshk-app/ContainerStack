@@ -17,6 +17,7 @@ enum ClusterAction: String, Equatable, Sendable, CaseIterable {
 
 enum ClusterRowState: Equatable, Sendable {
     case operating(ClusterOperation)
+    case creatingExternally
     case missing([String])
     case startFailed(String)
     case apiNotReady
@@ -35,7 +36,7 @@ enum ClusterRowState: Equatable, Sendable {
         switch runtimeState {
         case .running:
             if apiReady { return .running }
-            return awaitingCreation ? .operating(.creating) : .apiNotReady
+            return awaitingCreation ? .creatingExternally : .apiNotReady
         case .degraded: return .degraded(runningNodes, totalNodes)
         case .stopped: return .stopped
         }
@@ -44,7 +45,7 @@ enum ClusterRowState: Equatable, Sendable {
     var actions: [ClusterAction] {
         switch self {
         case .operating: []
-        case .missing: [.delete]
+        case .creatingExternally, .missing: [.delete]
         case .startFailed: [.restart, .stop, .delete]
         case .apiNotReady: [.restart, .delete]
         case .running: [.stop, .delete]
@@ -56,6 +57,7 @@ enum ClusterRowState: Equatable, Sendable {
     var label: String {
         switch self {
         case .operating(let operation): "\(operation.rawValue)…"
+        case .creatingExternally: "\(ClusterOperation.creating.rawValue)…"
         case .missing(let names): "Node missing: \(names.joined(separator: ", "))"
         case .startFailed: "Start failed"
         case .apiNotReady: "API not ready"
@@ -65,4 +67,6 @@ enum ClusterRowState: Equatable, Sendable {
         case .stopped: "Stopped"
         }
     }
+
+    var isCreating: Bool { self == .operating(.creating) || self == .creatingExternally }
 }

@@ -25,16 +25,52 @@ struct ClusterDiagnosticsTests {
         #expect(check.id == .clusters)
         #expect(check.verdict == .warning)
         #expect(check.summary == "Kubernetes: 4 clusters, 1 running")
+        let lines = check.detail?.split(separator: "\n") ?? []
         #expect(
-            check.detail?.contains("stopped: Stopped · API not ready · v1 · 1 node · kubeconfig context no") == true)
-        #expect(
-            check.detail?.contains("stopped: Stopped. Start it in Kubernetes or with `cstack cluster start stopped`.")
-                == true)
+            lines.filter { $0.hasPrefix("stopped:") } == [
+                "stopped: Stopped · v1 · 1 node · kubeconfig context no. "
+                    + "Start it in Kubernetes or with `cstack cluster start stopped`."
+            ])
         #expect(check.detail?.contains("degraded: Degraded") == true)
         #expect(check.detail?.contains("broken: API not ready") == true)
-        #expect(check.detail?.contains("missing: Node missing: missing") == true)
+        #expect(
+            lines.filter { $0.hasPrefix("missing:") } == [
+                "missing: Stopped · v1 · 1 node · kubeconfig context no. Node missing: missing."
+            ])
         #expect(check.detail?.contains("broken: no context in the app kubeconfig") == true)
         #expect(check.detail?.contains("Likely cause:") == false)
+    }
+
+    @Test func stoppedClusterDetailOmitsAPIReadiness() throws {
+        let cluster = try #require(
+            KubernetesCluster.decodeList(Data("[\(clusterJSON("sandbox", state: "stopped"))]".utf8)).first)
+        let detail = ClusterDiagnostics.clusterDetail(cluster, status: .notReady, hasContext: true)
+        #expect(!detail.contains("API not ready"))
+        #expect(detail.hasPrefix("sandbox: Stopped · v1 · 1 node · kubeconfig context yes"))
+    }
+
+    @Test func stoppedClusterIsOneWarningLineInTheCLI() async throws {
+        let home = try TemporaryHome()
+        let commands = clusterCommands(home, inventory: "[\(clusterJSON("sandbox", state: "stopped"))]")
+        let kubeconfig = commands.managedKubeconfig
+        try FileManager.default.createDirectory(
+            at: kubeconfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "contexts:\n- name: sandbox\n".write(to: kubeconfig, atomically: true, encoding: .utf8)
+        let check = await ClusterDiagnostics(
+            commands: commands, client: DockerAPIClient(transport: nodeTransport(present: ["sandbox"])),
+            probe: { _, _, _ in
+                Issue.record("Stopped clusters should not be probed")
+                return .notReady
+            }
+        ).run()
+        #expect(check.verdict == .warning)
+        let report = DiagnosticReport(checks: [check], ranAt: .distantPast)
+        #expect(
+            DoctorTextRenderer.render(report) == """
+                Kubernetes: 1 cluster, 0 running
+                sandbox: Stopped · v1 · 1 node · kubeconfig context yes. \
+                Start it in Kubernetes or with `cstack cluster start sandbox`.
+                """)
     }
 
     @Test(arguments: [true, false])

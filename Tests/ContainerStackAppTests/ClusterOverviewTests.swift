@@ -5,6 +5,29 @@ import Testing
 
 @MainActor
 struct ClusterOverviewTests {
+    @Test func failedInventoryShowsAnUnknownCountAndHidesRows() async throws {
+        let fake = ClusterFake()
+        fake.listFails = true
+        let model = fake.model()
+        await model.refresh()
+        #expect(model.overview?.count == "–")
+        #expect(model.overview?.rows.isEmpty == true)
+        #expect(model.inventoryError == "cluster list: missing key status.state")
+
+        fake.cluster = try clusterFixture()
+        fake.listFails = false
+        await model.refresh()
+        #expect(model.overview?.count == "1 / 1")
+        #expect(model.overview?.rows.count == 1)
+        #expect(model.inventoryError == nil)
+
+        fake.listFails = true
+        await model.refresh()
+        #expect(model.overview?.count == "–")
+        #expect(model.overview?.rows.isEmpty == true)
+        #expect(model.inventoryError == "cluster list: missing key status.state")
+    }
+
     @Test func summaryUsesTheSharedInventoryAndHidesWhenUnsupported() async throws {
         let running = try clusterFixture()
         let stopped = try clusterFixture(

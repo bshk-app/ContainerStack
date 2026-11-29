@@ -365,7 +365,9 @@ struct OverviewView: View {
                 RuntimeHero(model: model)
                 ResourceSummary(model: model, clusterCount: clusters?.count, open: open)
 
-                if let rows = clusters?.rows, !rows.isEmpty {
+                if let error = model.clusters.inventoryError {
+                    MessageCard(title: error, icon: .info, tint: .secondary)
+                } else if let rows = clusters?.rows, !rows.isEmpty {
                     ClusterOverviewCard(rows: rows)
                 }
 

@@ -109,6 +109,11 @@ and volume data. There are two exceptions to plan for before a stop:
 
 ## Row states and Doctor
 
+On a runtime that supports clusters, the **Clusters** tile on **Overview** shows the
+running count and the total count.
+Click it to open **Kubernetes**. When clusters exist, the **Kubernetes** card shows each
+cluster's state, version, node count, and API address.
+
 | Row state | What to do |
 | --- | --- |
 | **Running** | The API is ready. Use `kubectl`, or click **Stop** when you finish. |
@@ -119,6 +124,12 @@ and volume data. There are two exceptions to plan for before a stop:
 | **Start failed** | Read the error on the row. Click **Restart** to stop and then start the cluster. |
 | **Creating…**, **Starting…**, **Stopping…**, **Deleting…**, **Writing Kubeconfig…** | Wait for the operation to finish. |
 
+When you create a cluster in a terminal, the row can show **Creating…** in the first
+minute after the runtime records it. This applies when the runtime reports it as
+running, the app has yet to see its API ready, and the managed kubeconfig has no
+context for it. **Write Kubeconfig** and **Restart** are unavailable during this
+period. If the API is still unavailable after that, the row shows **API not ready**.
+
 The Local Network message reads:
 
 > Likely cause: the runtime has no Local Network permission. Allow container-runtime-linux
@@ -127,9 +138,13 @@ The Local Network message reads:
 In the terminal, use `cstack cluster stop dev` followed by `cstack cluster start dev`
 to do the same as the row's **Restart** action.
 
-Open **Doctor** or run `cstack doctor` to check the cluster count and see warnings
-for stopped or degraded clusters, missing nodes, API readiness, or missing kubeconfig
-contexts. The memory check includes the limits of running nodes.
+Open **Doctor** or run `cstack doctor` to see the Kubernetes count and each cluster's
+state, API readiness, version, node count, and managed kubeconfig context status.
+The check reports warnings for stopped or degraded clusters, missing nodes, APIs
+that are not ready, and missing contexts. If the list is empty, it shows
+**Kubernetes: no clusters**. If the runtime lacks cluster commands, it shows
+**Kubernetes: not supported by this runtime**. The memory check includes the
+limits of running nodes.
 
 Run one cluster change at a time. The app and separate terminal commands can write the
 same kubeconfig at the same time and lose a context. Wait for each change to finish

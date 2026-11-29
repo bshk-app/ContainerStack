@@ -236,7 +236,9 @@ final class DoctorViewModel {
         self.report = report
         if CheckID.uiSet.allSatisfy({ id in
             let verdict = report.check(id)?.verdict
-            return verdict == .ok || (id == .sharedRuntimes && (verdict == .skipped || verdict == .indeterminate))
+            return verdict == .ok
+                || (id == .clusters && verdict == .skipped)
+                || (id == .sharedRuntimes && (verdict == .skipped || verdict == .indeterminate))
         }) {
 
             repairFailure = nil

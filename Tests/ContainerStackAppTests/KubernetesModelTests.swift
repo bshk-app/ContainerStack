@@ -6,6 +6,50 @@ import Testing
 
 @MainActor
 struct KubernetesModelTests {
+    @Test func newExternalClusterHidesActionsUntilTheCreationWindowExpires() async throws {
+        let fake = ClusterFake()
+        let cluster = try clusterFixture()
+        fake.cluster = cluster
+        fake.api = .notReady
+        fake.wallTime = cluster.creationDate.addingTimeInterval(15)
+        let model = fake.model()
+        await model.refresh()
+
+        #expect(model.rows.first?.state.label == "Creating…")
+        #expect(model.rows.first?.state.actions.isEmpty == true)
+        #expect(!model.canWrite(name: cluster.name))
+
+        fake.wallTime = cluster.creationDate.addingTimeInterval(60)
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+        #expect(model.rows.first?.state.actions.contains(.restart) == true)
+        #expect(model.canWrite(name: cluster.name))
+    }
+
+    @Test func managedContextOrPriorReadinessEndsTheCreationState() async throws {
+        let fake = ClusterFake()
+        let cluster = try clusterFixture()
+        fake.cluster = cluster
+        fake.api = .notReady
+        fake.wallTime = cluster.creationDate.addingTimeInterval(15)
+        let model = fake.model()
+        await model.refresh()
+        #expect(model.rows.first?.state == .operating(.creating))
+
+        fake.contexts = [cluster.name]
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+
+        fake.api = .ready
+        await model.refresh()
+        #expect(model.rows.first?.state == .running)
+
+        fake.contexts = []
+        fake.api = .notReady
+        await model.refresh()
+        #expect(model.rows.first?.state == .apiNotReady)
+    }
+
     @Test func missingWorkerWinsOverDegradedAndStartFailure() async throws {
         let fake = ClusterFake()
         fake.cluster = try clusterFixture(state: "degraded", worker: "stopped")
@@ -286,19 +330,19 @@ final class ClusterListGate {
 }
 
 func clusterFixture(
-    state: String = "running", worker: String = "running", controlPlane: String = "running",
-    ip: String = "192.168.64.3"
+    name: String = "dev", state: String = "running", worker: String = "running", controlPlane: String = "running",
+    ip: String = "192.168.64.3", apiPort: Int = 6445
 ) throws -> KubernetesCluster {
     let list = try KubernetesCluster.decodeList(
         Data(
             """
             [{
-              "configuration": {"name":"dev","kubernetesVersion":"v1.35.5","remove":false,"sharedImageStore":false,
+              "configuration": {"name":"\(name)","kubernetesVersion":"v1.35.5","remove":false,"sharedImageStore":false,
                 "creationDate":"2026-11-23T17:23:33Z","nodes":[
-                  {"name":"dev","roles":["control-plane"]},{"name":"dev-worker-1","roles":["worker"]}]},
+                  {"name":"\(name)","roles":["control-plane"]},{"name":"\(name)-worker-1","roles":["worker"]}]},
               "status":{"state":"\(state)","nodes":[
-                {"name":"dev","status":"\(controlPlane)","addresses":["\(ip)"],"ports":["6445->6443"]},
-                {"name":"dev-worker-1","status":"\(worker)"}]}
+                {"name":"\(name)","status":"\(controlPlane)","addresses":["\(ip)"],"ports":["\(apiPort)->6443"]},
+                {"name":"\(name)-worker-1","status":"\(worker)"}]}
             }]
             """.utf8))
     return try #require(list.first)
@@ -319,6 +363,7 @@ final class ClusterFake {
     var createCluster: () throws -> Void = {}
     var mutateCluster: (ClusterAction) -> Void = { _ in }
     var seconds = 0
+    var wallTime = Date(timeIntervalSince1970: 1_800_000_000)
 
     func model(inspect: @escaping (String) async -> DockerContainerDetail? = { _ in nil }) -> ClusterSectionModel {
         ClusterSectionModel(
@@ -344,7 +389,8 @@ final class ClusterFake {
                 },
                 create: { _, _ in try self.createCluster() },
                 inspect: inspect,
-                now: { .seconds(self.seconds) }
+                now: { .seconds(self.seconds) },
+                wallNow: { self.wallTime }
             ))
     }
 }

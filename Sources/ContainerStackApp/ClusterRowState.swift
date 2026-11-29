@@ -26,13 +26,16 @@ enum ClusterRowState: Equatable, Sendable {
 
     static func resolve(
         operation: ClusterOperation?, missing: [String], startFailure: String?,
-        runtimeState: KubernetesCluster.State, runningNodes: Int, totalNodes: Int, apiReady: Bool
+        runtimeState: KubernetesCluster.State, runningNodes: Int, totalNodes: Int, apiReady: Bool,
+        awaitingCreation: Bool = false
     ) -> Self {
         if let operation { return .operating(operation) }
         if !missing.isEmpty { return .missing(missing) }
         if let startFailure { return .startFailed(startFailure) }
         switch runtimeState {
-        case .running: return apiReady ? .running : .apiNotReady
+        case .running:
+            if apiReady { return .running }
+            return awaitingCreation ? .operating(.creating) : .apiNotReady
         case .degraded: return .degraded(runningNodes, totalNodes)
         case .stopped: return .stopped
         }

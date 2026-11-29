@@ -24,6 +24,9 @@ struct ClusterDiagnosticsTests {
         ).run()
         #expect(check.id == .clusters)
         #expect(check.verdict == .warning)
+        #expect(check.summary == "Kubernetes: 4 clusters, 1 running")
+        #expect(
+            check.detail?.contains("stopped: Stopped · API not ready · v1 · 1 node · kubeconfig context no") == true)
         #expect(
             check.detail?.contains("stopped: Stopped. Start it in Kubernetes or with `cstack cluster start stopped`.")
                 == true)
@@ -35,14 +38,20 @@ struct ClusterDiagnosticsTests {
     }
 
     @Test(arguments: [true, false])
-    func undecodableListAndUnsupportedRuntimeAreFailures(supported: Bool) async throws {
+    func undecodableListFailsAndUnsupportedRuntimeIsNeutral(supported: Bool) async throws {
         let home = try TemporaryHome()
         let check = await ClusterDiagnostics(
             commands: clusterCommands(home, inventory: "[{}]", supported: supported),
             client: DockerAPIClient(transport: nodeTransport(present: []))
         ).run()
-        #expect(check.verdict == .failure)
-        #expect(check.detail?.contains(supported ? "configuration" : "no cluster start") == true)
+        if supported {
+            #expect(check.verdict == .failure)
+            #expect(check.detail?.contains("configuration") == true)
+        } else {
+            #expect(check.verdict == .skipped)
+            let report = DiagnosticReport(checks: [check], ranAt: .distantPast)
+            #expect(DoctorTextRenderer.render(report) == "Kubernetes: not supported by this runtime")
+        }
     }
 
     @Test func clustersAreIncludedInBothDoctorReports() async throws {
@@ -61,7 +70,7 @@ struct ClusterDiagnosticsTests {
         #expect(CheckID.uiSet.contains(.clusters))
         #expect(CheckID.cliSet.contains(.clusters))
         #expect(report.check(.clusters)?.verdict == .ok)
-        #expect(DoctorTextRenderer.render(report) == "0 clusters, 0 running")
+        #expect(DoctorTextRenderer.render(report) == "Kubernetes: no clusters")
     }
 
     @Test(arguments: [0, 1, 2])
@@ -74,7 +83,32 @@ struct ClusterDiagnosticsTests {
             client: DockerAPIClient(transport: nodeTransport(present: names)),
             probe: { _, _, _ in .ready }
         ).run()
-        #expect(check.summary == ["0 clusters, 0 running", "1 cluster, 1 running", "2 clusters, 2 running"][count])
+        #expect(
+            check.summary
+                == [
+                    "Kubernetes: no clusters", "Kubernetes: 1 cluster, 1 running",
+                    "Kubernetes: 2 clusters, 2 running",
+                ][count])
+    }
+
+    @Test func readyClusterWithManagedContextHasADetailLineWithoutWarnings() async throws {
+        let home = try TemporaryHome()
+        let commands = clusterCommands(home, inventory: "[\(clusterJSON("dev", state: "running"))]")
+        let kubeconfig = commands.managedKubeconfig
+        try FileManager.default.createDirectory(
+            at: kubeconfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "contexts:\n- name: dev\n".write(to: kubeconfig, atomically: true, encoding: .utf8)
+        let check = await ClusterDiagnostics(
+            commands: commands, client: DockerAPIClient(transport: nodeTransport(present: ["dev"])),
+            probe: { _, _, _ in .ready }
+        ).run()
+        #expect(check.verdict == .ok)
+        let report = DiagnosticReport(checks: [check], ranAt: .distantPast)
+        #expect(
+            DoctorTextRenderer.render(report) == """
+                Kubernetes: 1 cluster, 1 running
+                dev: Running · API ready · v1 · 1 node · kubeconfig context yes
+                """)
     }
 
     @Test func memoryIncludesRunningNodesOnlyFoundThroughTheLabelFilter() async throws {

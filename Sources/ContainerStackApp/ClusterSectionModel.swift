@@ -22,6 +22,7 @@ struct ClusterSectionServices {
     var canReachRuntime: () -> Bool = { true }
     var canMutate: () -> Bool = { true }
     var now: () -> Duration = { ClusterSectionModel.clockOrigin.duration(to: .now) }
+    var wallNow: () -> Date = Date.init
 }
 
 struct ClusterRow: Identifiable {
@@ -34,7 +35,16 @@ struct ClusterRow: Identifiable {
 
     var id: String { cluster.name }
 
+    var summary: String {
+        let nodes = KubernetesCluster.nodeCountLabel(cluster.nodes.count)
+        let endpoint = cluster.apiEndpoint?.absoluteString ?? "No API endpoint"
+        return "\(cluster.kubernetesVersion) · \(nodes) · \(endpoint)"
+    }
+
+    var overviewDetail: String { "\(state.label) · \(summary)" }
+
     var canWriteKubeconfig: Bool {
+        if case .operating = state { return false }
         guard missing.isEmpty else { return false }
         guard let node = cluster.nodes.first(where: { $0.roles.contains("control-plane") }) else { return false }
         return !missing.contains(node.name)
@@ -55,9 +65,11 @@ final class ClusterSectionModel {
     }
 
     static let clockOrigin = ContinuousClock.now
+    private static let creationWindow: TimeInterval = 60
     private let services: ClusterSectionServices
     private var inventory = ClusterInventory()
     private var readiness: [String: ClusterAPIReady.Result] = [:]
+    private var readyCreationDates: [String: Date] = [:]
     private var refusals: [String: Refusals] = [:]
     private var startFailures: [String: String] = [:]
     private var errors: [String: String] = [:]
@@ -79,18 +91,25 @@ final class ClusterSectionModel {
     var names: Set<String> { Set(inventory.clusters.map(\.name)) }
 
     var rows: [ClusterRow] {
-        inventory.clusters.map { cluster in
+        let now = services.wallNow()
+        return inventory.clusters.map { cluster in
             let name = cluster.name
             let missing = cluster.nodes.map(\.name).filter { !inventory.nodes.contains($0) }
             let running = cluster.nodeStatuses.count { $0.status == "running" }
+            let hasContext = inventory.contexts.contains(name)
+            let age = now.timeIntervalSince(cluster.creationDate)
+            let awaitingCreation =
+                !hasContext && readyCreationDates[name] != cluster.creationDate
+                && (0..<Self.creationWindow).contains(age)
             let state = ClusterRowState.resolve(
                 operation: activity?.name == name ? activity?.operation : nil,
                 missing: missing, startFailure: startFailures[name], runtimeState: cluster.state,
-                runningNodes: running, totalNodes: cluster.nodes.count, apiReady: readiness[name] == .ready)
+                runningNodes: running, totalNodes: cluster.nodes.count, apiReady: readiness[name] == .ready,
+                awaitingCreation: awaitingCreation)
             let hint = state == .apiNotReady && refusals[name, default: Refusals(count: 0, last: .zero)].count >= 6
             let error = if case .startFailed(let message) = state { message } else { errors[name] }
             return ClusterRow(
-                cluster: cluster, state: state, missing: missing, hasContext: inventory.contexts.contains(name),
+                cluster: cluster, state: state, missing: missing, hasContext: hasContext,
                 localNetworkHint: hint, error: error)
         }
     }
@@ -189,8 +208,12 @@ final class ClusterSectionModel {
         }
         inventory = next
         readiness = results
+        for cluster in next.clusters where results[cluster.name] == .ready {
+            readyCreationDates[cluster.name] = cluster.creationDate
+        }
         updateRefusals(afterStart: afterStart)
         let retained = names.union(activity.map { [$0.name] } ?? [])
+        readyCreationDates = readyCreationDates.filter { retained.contains($0.key) }
         startFailures = startFailures.filter { retained.contains($0.key) }
         errors = errors.filter { retained.contains($0.key) }
         availability = .capable
@@ -324,5 +347,14 @@ final class ClusterSectionModel {
         if case ClusterCommandError.failed(_, _, let stderr) = error, !stderr.isEmpty { return stderr }
         if let localized = error as? LocalizedError, let description = localized.errorDescription { return description }
         return String(describing: error)
+    }
+}
+
+extension ClusterSectionModel {
+    var overview: (count: String, rows: [ClusterRow])? {
+        guard availability == .capable else { return nil }
+        let rows = rows
+        let running = rows.count { $0.cluster.state == .running }
+        return ("\(running) / \(rows.count)", rows)
     }
 }

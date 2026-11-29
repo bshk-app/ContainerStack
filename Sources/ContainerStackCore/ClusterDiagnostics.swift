@@ -2,6 +2,7 @@ import Foundation
 
 public struct ClusterDiagnostics: Sendable {
     typealias Probe = @Sendable (KubernetesCluster, URL, Duration) async -> ClusterAPIReady.Result
+    static let unsupportedSummary = "Kubernetes: not supported by this runtime"
 
     private let commands: ClusterCommands
     private let client: DockerAPIClient
@@ -34,10 +35,13 @@ public struct ClusterDiagnostics: Sendable {
         do {
             let capability = try await commands.capability()
             guard now() < deadline else { return timedOut(started) }
-            if capability != .capable {
-                return check(
-                    capability == .noClusterStart ? .failure : .skipped,
-                    summary: "Kubernetes clusters", detail: capability.description, started: started)
+            switch capability {
+            case .noClusterStart:
+                return check(.skipped, summary: Self.unsupportedSummary, detail: nil, started: started)
+            case .runtimeNotRunning:
+                return check(.skipped, summary: "Kubernetes: runtime is not running", detail: nil, started: started)
+            case .capable:
+                break
             }
             let list = try await commands.list()
             let clusters = try KubernetesCluster.decodeList(Data(list.utf8))
@@ -46,7 +50,7 @@ public struct ClusterDiagnostics: Sendable {
         } catch {
             guard now() < deadline else { return timedOut(started) }
             return check(
-                .failure, summary: "Kubernetes clusters: could not read inventory",
+                .failure, summary: "Kubernetes: could not read inventory",
                 detail: String(describing: error), started: started)
         }
     }
@@ -54,9 +58,11 @@ public struct ClusterDiagnostics: Sendable {
     private func measure(
         _ clusters: [KubernetesCluster], started: ContinuousClock.Instant, deadline: ContinuousClock.Instant
     ) async -> DiagnosticCheck {
-        let summary =
-            "\(KubernetesCluster.countLabel(clusters.count)), \(clusters.filter { $0.state == .running }.count) running"
-        guard !clusters.isEmpty else { return check(.ok, summary: summary, detail: nil, started: started) }
+        guard !clusters.isEmpty else {
+            return check(.ok, summary: "Kubernetes: no clusters", detail: nil, started: started)
+        }
+        let running = clusters.count { $0.state == .running }
+        let summary = "Kubernetes: \(KubernetesCluster.countLabel(clusters.count)), \(running) running"
 
         let remaining = now().duration(to: deadline)
         guard remaining > .zero else { return timedOut(started) }
@@ -64,17 +70,21 @@ public struct ClusterDiagnostics: Sendable {
         let kubeconfig = commands.managedKubeconfig
         let text = (try? String(contentsOf: kubeconfig, encoding: .utf8)) ?? ""
         let contexts = Set(KubeconfigCA.entries(of: "contexts", in: text).compactMap { $0["name"] })
-        var issues = await withTaskGroup(of: [String].self) { group in
+        let results = await withTaskGroup(of: Observation?.self) { group in
             for cluster in clusters {
                 group.addTask {
-                    await warnings(for: cluster, nodes: presentNodes, contexts: contexts, deadline: deadline)
+                    await observe(
+                        cluster, nodes: presentNodes, hasContext: contexts.contains(cluster.name), deadline: deadline)
                 }
             }
-            var details: [[String]] = []
-            for await warnings in group where !warnings.isEmpty { details.append(warnings) }
-            return details.sorted { ($0.first ?? "") < ($1.first ?? "") }.flatMap { $0 }
+            var observations: [Observation] = []
+            for await observation in group {
+                if let observation { observations.append(observation) }
+            }
+            return observations.sorted { $0.name < $1.name }
         }
         guard now() < deadline else { return timedOut(started) }
+        var issues = results.flatMap(\.issues)
         let verdict: Verdict
         if presentNodes == nil {
             verdict = issues.isEmpty ? .indeterminate : .warning
@@ -82,24 +92,29 @@ public struct ClusterDiagnostics: Sendable {
         } else {
             verdict = issues.isEmpty ? .ok : .warning
         }
-        return check(
-            verdict, summary: summary, detail: issues.isEmpty ? nil : issues.joined(separator: "\n"),
-            started: started)
+        let detail = (results.map(\.detail) + issues).joined(separator: "\n")
+        return check(verdict, summary: summary, detail: detail, started: started)
     }
 
-    private func warnings(
-        for cluster: KubernetesCluster, nodes: Set<String>?, contexts: Set<String>, deadline: ContinuousClock.Instant
-    ) async -> [String] {
+    private struct Observation {
+        let name: String
+        let detail: String
+        let issues: [String]
+    }
+
+    private func observe(
+        _ cluster: KubernetesCluster, nodes: Set<String>?, hasContext: Bool, deadline: ContinuousClock.Instant
+    ) async -> Observation? {
         let name = cluster.name
         var issues: [String] = []
         let missing = nodes.map { present in cluster.nodes.map(\.name).filter { !present.contains($0) } } ?? []
         let remaining = now().duration(to: deadline)
-        guard remaining > .zero else { return [] }
+        guard remaining > .zero else { return nil }
         let status =
             cluster.state == .running
             ? await probe(cluster, commands.managedKubeconfig, min(.seconds(3), remaining)) : .notReady
         let observedAt = now()
-        guard observedAt < deadline else { return [] }
+        guard observedAt < deadline else { return nil }
         let connectionFailed = status == .connectionFailed && missing.isEmpty && cluster.allNodesRunning
         let persistent = history.record(
             connectionFailed ? status : .notReady,
@@ -122,8 +137,19 @@ public struct ClusterDiagnostics: Sendable {
                 }
             }
         }
-        if !contexts.contains(name) { issues.append("\(name): no context in the app kubeconfig") }
-        return issues
+        if !hasContext { issues.append("\(name): no context in the app kubeconfig") }
+        return Observation(
+            name: name, detail: Self.clusterDetail(cluster, status: status, hasContext: hasContext), issues: issues)
+    }
+
+    static func clusterDetail(
+        _ cluster: KubernetesCluster, status: ClusterAPIReady.Result, hasContext: Bool
+    ) -> String {
+        let readiness = status == .ready ? "API ready" : "API not ready"
+        let nodes = KubernetesCluster.nodeCountLabel(cluster.nodes.count)
+        let context = hasContext ? "yes" : "no"
+        return "\(cluster.name): \(cluster.state.rawValue.capitalized) · \(readiness) · \(cluster.kubernetesVersion)"
+            + " · \(nodes) · kubeconfig context \(context)"
     }
 
     private static let localNetworkPossibleCause =
@@ -132,7 +158,7 @@ public struct ClusterDiagnostics: Sendable {
 
     private func timedOut(_ started: ContinuousClock.Instant) -> DiagnosticCheck {
         check(
-            .indeterminate, summary: "Kubernetes clusters: could not check",
+            .indeterminate, summary: "Kubernetes: could not check",
             detail: DiagnosticRunner.budgetExpired, started: started)
     }
 

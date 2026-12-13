@@ -196,14 +196,22 @@ struct ClusterAPIReadyTests {
         let fixture = try TLSFixture()
         let silent = try loopbackReadinessSocket()
         defer { close(silent.descriptor) }
-        let started = ContinuousClock.now
+        let kubeconfig = try fixture.kubeconfig()
+        let endpoint = URL(string: "https://127.0.0.1:\(silent.port)")
+        let timeout = Duration.milliseconds(500)
 
-        let ready = await ClusterAPIReady.isReady(
-            endpoint: URL(string: "https://127.0.0.1:\(silent.port)"), context: "dev",
-            kubeconfig: try fixture.kubeconfig(), timeout: .milliseconds(500))
+        let (ready, elapsed) = await withTaskExecutorPreference(TimingTestExecutor()) {
+            let started = ContinuousClock.now
+            let ready = await ClusterAPIReady.isReady(
+                endpoint: endpoint, context: "dev", kubeconfig: kubeconfig, timeout: timeout)
+            return (ready, started.duration(to: .now))
+        }
 
         #expect(!ready)
-        #expect(started.duration(to: .now) < .seconds(3))
+        // URLSession uses real time. Allow for setup and delivery while still rejecting the
+        // default three-second timeout. An immediate failure does not exercise the timeout.
+        #expect(elapsed >= timeout / 2)
+        #expect(elapsed < timeout * 4)
     }
 
     @Test("no context in the file is API not ready")

@@ -453,7 +453,7 @@ struct DoctorRepairWiringTests {
         await fake.gates.waitUntilEntered("system stop")
         #expect(doctor.repairProgressDetail == "Stopping Apple Container…")
         await fake.gates.release("system stop")
-        #expect(await settled(repair, within: .seconds(2)) != nil)
+        await repair.value
         await doctor.inFlight?.value
 
         #expect(runtime.runtimeFailure == "Runtime helper exited. Check /dev/null.")

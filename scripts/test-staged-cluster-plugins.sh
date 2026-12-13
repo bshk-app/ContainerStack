@@ -64,6 +64,9 @@ expect_failure cluster/resources/cluster-shim
 
 printf 'Passed 14 staging cases (1 valid, 8 missing, 4 non-executable, 1 invalid shim).\n'
 
+# The entitlement cases require the macOS linker and codesign.
+[[ "$(uname -s)" == "Darwin" ]] || exit 0
+
 # Use ad-hoc fixture signatures to exercise the entitlement check in isolation.
 entitlements="$root/../Packaging/container-runtime.entitlements"
 check_entitlements() {

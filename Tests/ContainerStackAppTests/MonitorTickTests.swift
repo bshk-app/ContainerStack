@@ -137,9 +137,9 @@ struct MonitorTickTests {
         await gate.release(1)
         try await gate.waitUntilStarted(3)
         await gate.release(3)
-        await adoption.value
+        try #require(await settled(adoption) != nil)
         await gate.release(2)
-        _ = await tick.value
+        try #require(await settled(tick) != nil)
         return (adoptions.value, repairs.value)
     }
 

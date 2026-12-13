@@ -433,7 +433,7 @@ struct DoctorRepairTests {
 @Suite("The production Doctor repairs through the app")
 struct DoctorRepairWiringTests {
     @Test("a failed runtime restart releases Doctor and produces a fresh report")
-    func failedRuntimeRestartSettlesDoctor() async {
+    func failedRuntimeRestartSettlesDoctor() async throws {
         let runtime = RuntimeViewModel(
             socketPath: "/tmp/containerstack-doctor-\(UUID().uuidString).sock", startsRuntime: false)
         let fake = FakeRuntime()
@@ -446,15 +446,19 @@ struct DoctorRepairWiringTests {
         await runs.open()
         let doctor = watchedModel(of: runtime, runs: runs)
         doctor.appeared()
-        await doctor.inFlight?.value
+        if let report = doctor.inFlight {
+            try #require(await settled(report) != nil)
+        }
 
         await fake.gates.hold("system stop")
         let repair = Task { await doctor.perform(.restartRuntime) }
         await fake.gates.waitUntilEntered("system stop")
         #expect(doctor.repairProgressDetail == "Stopping Apple Container…")
         await fake.gates.release("system stop")
-        await repair.value
-        await doctor.inFlight?.value
+        try #require(await settled(repair) != nil)
+        if let report = doctor.inFlight {
+            try #require(await settled(report) != nil)
+        }
 
         #expect(runtime.runtimeFailure == "Runtime helper exited. Check /dev/null.")
         #expect(!runtime.isRestarting)

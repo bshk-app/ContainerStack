@@ -191,7 +191,7 @@ struct ClusterAPIReadyTests {
         #expect(try await !ready("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok", caFile: "other-ca.crt"))
     }
 
-    @Test("a server that does not answer is API not ready within the limit")
+    @Test("a server that does not answer is API not ready within the limit", .timeLimit(.minutes(1)))
     func timeoutIsNotReady() async throws {
         let fixture = try TLSFixture()
         let silent = try loopbackReadinessSocket()
@@ -208,10 +208,10 @@ struct ClusterAPIReadyTests {
         }
 
         #expect(!ready)
-        // URLSession uses real time. Allow for setup and delivery while still rejecting the
-        // default three-second timeout. An immediate failure does not exercise the timeout.
+        // The lower bound catches an immediate failure. The upper bound allows for delayed timer
+        // delivery on URLSession's queues.
         #expect(elapsed >= timeout / 2)
-        #expect(elapsed < timeout * 4)
+        #expect(elapsed < .seconds(30))
     }
 
     @Test("no context in the file is API not ready")

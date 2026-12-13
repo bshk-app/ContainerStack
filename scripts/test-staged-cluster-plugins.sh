@@ -63,3 +63,38 @@ printf 'not an ELF\n' > "$shim"
 expect_failure cluster/resources/cluster-shim
 
 printf 'Passed 14 staging cases (1 valid, 8 missing, 4 non-executable, 1 invalid shim).\n'
+
+# Use ad-hoc fixture signatures to exercise the entitlement check in isolation.
+entitlements="$root/../Packaging/container-runtime.entitlements"
+check_entitlements() {
+    python3 "$root/runtime-entitlements.py" check "$bundle"
+}
+expect_entitlement_failure() {
+    local message="$1" output
+    if output="$(check_entitlements 2>&1)" || [[ "$output" != *"$message"* ]]; then
+        printf 'Expected an entitlement error containing %s. Output: %s\n' "$message" "$output" >&2
+        exit 1
+    fi
+}
+
+printf 'int main(void) { return 0; }\n' | clang -x c - -o "$work/macho"
+for name in container-runtime-linux container-network-vmnet; do
+    binary="$plugins/$name/bin/$name"
+    mkdir -p "$(dirname "$binary")"
+    cp "$work/macho" "$binary"
+    codesign --force --sign - --entitlements "$entitlements" "$binary" 2>/dev/null
+done
+unexpected="$plugins/cluster/bin/new-helper"
+cp "$work/macho" "$unexpected"
+check_entitlements
+
+codesign --force --sign - --entitlements "$entitlements" "$unexpected" 2>/dev/null
+expect_entitlement_failure 'new-helper'
+mv "$unexpected" "$work/new-helper"
+
+codesign --force --sign - "$binary" 2>/dev/null
+expect_entitlement_failure 'expected entitlements'
+mv "$binary" "$work/missing-vmnet"
+expect_entitlement_failure 'Missing Mach-O for entitlement rule'
+
+printf 'Passed 4 entitlement cases (valid, unexpected, missing entitlement, missing binary).\n'

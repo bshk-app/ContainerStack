@@ -133,14 +133,20 @@ extension RuntimeViewModel {
     /// neither can "is our binary running", since the bridge takes a `--socket`
     /// argument and ours may be serving a different path.
     func currentForeignBridge() -> ForeignBridge? {
-        BridgeOwnership.foreignBridge(
-            socketPath: socketPath,
-            holder: BridgeOwnership.holder(
+        // The socket can disappear between a health check and this lookup. There is no
+        // pathname for lsof to resolve then, and an unknown holder cannot match the process list.
+        guard FileManager.default.fileExists(atPath: socketPath),
+            let holder = BridgeOwnership.holder(
                 lsofOutput: RuntimeShell.output(
                     executablePath: "/usr/sbin/lsof",
                     arguments: ["-Fpcn", "--", socketPath]
                 )
-            ),
+            )
+        else { return ForeignBridge(socketPath: socketPath) }
+
+        return BridgeOwnership.foreignBridge(
+            socketPath: socketPath,
+            holder: holder,
             ourBridgePath: RuntimeLaunchPlan(appBundleURL: Bundle.main.bundleURL).bridgePath,
             listing: RuntimeShell.output(
                 executablePath: "/bin/ps",

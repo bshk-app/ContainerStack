@@ -29,8 +29,8 @@ struct KubernetesPresentationTests {
         ])
         let runtime = RuntimeViewModel(
             socketPath: "/tmp/containerstack-render/docker.sock", client: DockerAPIClient(transport: docker))
-        _ = await runtime.appRootAdvisory.freshAsync { nil }
-        _ = runtime.bridgeOwnerAdvisory.fresh { nil }
+        _ = await runtime.appRootAdvisory.fresh { nil }
+        _ = await runtime.bridgeOwnerAdvisory.fresh { nil }
         await runtime.refresh()
         runtime.applyState(socketResponds: true)
         runtime.clusters = ClusterSectionModel(

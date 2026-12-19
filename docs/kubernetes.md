@@ -109,6 +109,13 @@ and volume data. There are two exceptions to plan for before a stop:
 
 ## Row states and Doctor
 
+On a runtime that supports clusters, the **Clusters** tile on **Overview** shows the
+running count and the total count.
+Click it to open **Kubernetes**. When clusters exist, the **Kubernetes** card shows each
+cluster's state, version, node count, and API address. If the app cannot read the
+cluster list, the tile shows **–** and the card gives way to the same error shown
+in **Kubernetes**.
+
 | Row state | What to do |
 | --- | --- |
 | **Running** | The API is ready. Use `kubectl`, or click **Stop** when you finish. |
@@ -119,6 +126,13 @@ and volume data. There are two exceptions to plan for before a stop:
 | **Start failed** | Read the error on the row. Click **Restart** to stop and then start the cluster. |
 | **Creating…**, **Starting…**, **Stopping…**, **Deleting…**, **Writing Kubeconfig…** | Wait for the operation to finish. |
 
+When you create a cluster in a terminal, the row can show **Creating…** in the first
+minute after the runtime records it. This applies when the runtime reports it as
+running, the app has yet to see its API ready, and the managed kubeconfig has no
+context for it. **Delete** is available during this period. If the API is still
+unavailable after the minute, the row shows **API not ready** and offers
+**Write Kubeconfig** and **Restart**.
+
 The Local Network message reads:
 
 > Likely cause: the runtime has no Local Network permission. Allow container-runtime-linux
@@ -127,9 +141,20 @@ The Local Network message reads:
 In the terminal, use `cstack cluster stop dev` followed by `cstack cluster start dev`
 to do the same as the row's **Restart** action.
 
-Open **Doctor** or run `cstack doctor` to check the cluster count and see warnings
-for stopped or degraded clusters, missing nodes, API readiness, or missing kubeconfig
-contexts. The memory check includes the limits of running nodes.
+Open **Doctor** or run `cstack doctor` to see the Kubernetes count and each cluster's
+state, version, node count, and managed kubeconfig context status. A successful
+stop through the app or `cstack cluster stop` records your intent for the listed
+cluster. Doctor shows a start hint and warning for a stopped cluster without a
+matching record. A successful start, create, or delete through the app or
+`cstack cluster` clears the record. The app also clears it before the stop step
+of a cluster restart. Raw `container` commands leave the record
+alone. For clusters that are running or degraded, the detail line shows API
+readiness.
+The check also warns about degraded clusters, missing nodes, APIs that are not
+ready, and missing contexts. If the list is empty, it shows
+**Kubernetes: no clusters**. If the runtime lacks cluster commands, it shows
+**Kubernetes: not supported by this runtime**. The memory check includes the
+limits of running nodes.
 
 Run one cluster change at a time. The app and separate terminal commands can write the
 same kubeconfig at the same time and lose a context. Wait for each change to finish

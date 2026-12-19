@@ -4,13 +4,15 @@ import Foundation
 extension RuntimeViewModel {
     var clusterRuntimeReachable: Bool { isHealthy && !isRestarting && !isStopping }
 
-    func makeClusterSection() -> ClusterSectionModel {
-        let commands = ClusterCommands(
-            containerPath: runtimeConfiguration().containerPath,
-            home: FileManager.default.homeDirectoryForCurrentUser,
-            environment: ProcessInfo.processInfo.environment,
-            mutationOutput: .captureSeparately
-        )
+    func makeClusterSection(commands suppliedCommands: ClusterCommands? = nil) -> ClusterSectionModel {
+        let commands =
+            suppliedCommands
+            ?? ClusterCommands(
+                containerPath: runtimeConfiguration().containerPath,
+                home: FileManager.default.homeDirectoryForCurrentUser,
+                environment: ProcessInfo.processInfo.environment,
+                mutationOutput: .captureSeparately
+            )
         let config = ClusterKubeconfig(commands: commands)
         let client = client
         return ClusterSectionModel(
@@ -35,6 +37,7 @@ extension RuntimeViewModel {
                     case .restart: preconditionFailure("Restart uses Stop and Start.")
                     }
                 },
+                stopForRestart: { try await commands.stopForRestart(name: $0) },
                 create: { try await commands.create(name: $0, options: $1) },
                 checkAdd: { try config.checkAdd(name: $0) },
                 write: { name, target in

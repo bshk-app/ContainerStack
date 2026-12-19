@@ -1,12 +1,92 @@
 import AppKit
-import ContainerStackCore
 import SwiftUI
 import Testing
 
 @testable import ContainerStackApp
+@testable import ContainerStackCore
 
 @MainActor @Suite(.serialized)
 struct KubernetesPresentationTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KUBERNETES_OVERVIEW_RENDER_DIR"] != nil))
+    func rendersOverviewAndDoctorWithRunningAndStoppedClusters() async throws {
+        let output = try #require(ProcessInfo.processInfo.environment["KUBERNETES_OVERVIEW_RENDER_DIR"])
+        let root = URL(filePath: output, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let running = try clusterFixture(name: "demo")
+        let stopped = try clusterFixture(
+            name: "sandbox", state: "stopped", worker: "stopped", controlPlane: "stopped", apiPort: 6446)
+        let stoppedByRestart = try clusterFixture(
+            name: "vm", state: "stopped", worker: "stopped", controlPlane: "stopped", apiPort: 6447)
+        let inventory = ClusterInventory(
+            clusters: [running, stopped], nodes: Set((running.nodes + stopped.nodes).map(\.name)),
+            contexts: [running.name, stopped.name])
+        let docker = GatedDockerTransport(answers: [
+            "/_ping": "OK",
+            "/version": #"{"Version":"1.7.1","ApiVersion":"1.51"}"#,
+            "/info": #"{"Architecture":"arm64","Containers":0,"Images":0}"#,
+            "/images/json": "[]", "/containers/json": "[]", "/volumes": "[]", "/networks": "[]",
+            "/system/df": #"{"LayersSize":0}"#,
+        ])
+        let runtime = RuntimeViewModel(
+            socketPath: "/tmp/containerstack-render/docker.sock", client: DockerAPIClient(transport: docker))
+        _ = await runtime.appRootAdvisory.freshAsync { nil }
+        _ = runtime.bridgeOwnerAdvisory.fresh { nil }
+        await runtime.refresh()
+        runtime.applyState(socketResponds: true)
+        runtime.clusters = ClusterSectionModel(
+            services: ClusterSectionServices(
+                capability: { .capable }, list: { inventory }, checkAPI: { _ in .ready },
+                run: { _, _ in }, stopForRestart: { _ in }))
+        await runtime.clusters.refresh()
+
+        let details = [
+            ClusterDiagnostics.clusterDetail(stopped, status: .notReady, hasContext: true, stoppedByUser: true),
+            ClusterDiagnostics.clusterDetail(
+                stoppedByRestart, status: .notReady, hasContext: true),
+        ]
+        let doctor = DoctorViewModel {
+            DiagnosticReport(
+                checks: [
+                    DiagnosticCheck(
+                        id: .socket, verdict: .ok, summary: "Docker socket: healthy",
+                        detail: nil, remedy: nil, duration: .zero),
+                    DiagnosticCheck(
+                        id: .versions, verdict: .ok, summary: "API version: 1.51",
+                        detail: "Engine: 1.7.1\nContainers: 0\nImages: 0", remedy: nil, duration: .zero),
+                    DiagnosticCheck(
+                        id: .clusters, verdict: .warning, summary: "Kubernetes: 2 clusters, 0 running",
+                        detail: details.joined(separator: "\n"), remedy: nil, duration: .zero),
+                ],
+                ranAt: Date(timeIntervalSince1970: 1_795_956_000))
+        }
+        doctor.appeared()
+        await doctor.inFlight?.value
+
+        _ = NSApplication.shared
+        try capture(OverviewView(model: runtime) { _ in }, to: root.appending(path: "overview.png"))
+        try capture(DoctorView(doctor: doctor), to: root.appending(path: "doctor.png"))
+    }
+
+    private func capture(_ view: some View, to output: URL) throws {
+        let theme = AppTheme.resolve(.light)
+        let host = NSHostingView(
+            rootView:
+                view
+                .environment(\.colorScheme, .light)
+                .environment(\.appTheme, theme)
+                .background(theme.windowBackground))
+        host.appearance = NSAppearance(named: .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: 830, height: 720)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        #expect(bitmap.pixelsWide >= 830)
+        #expect(bitmap.pixelsHigh >= 720)
+        #expect(png.count > 5_000)
+        try png.write(to: output)
+    }
+
     @Test func restartResultDoesNotResizeSplitViewFooter() {
         let model = RuntimeViewModel(startsRuntime: false)
         let footer = SidebarRuntimePanel(model: model)

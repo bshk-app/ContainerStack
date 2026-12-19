@@ -130,13 +130,19 @@ struct DoctorRepairTests {
 
     @Test(
         "a fresh report clears the old repair failure only when every UI check passed",
-        arguments: [Verdict.ok, .warning, .failure, .skipped, .indeterminate, nil] as [Verdict?]
+        arguments: [Verdict.ok, .warning, .failure, .skipped, .indeterminate, nil] as [Verdict?],
+        [Verdict.ok, .skipped]
     )
-    func freshReportResolvesPastRepairFailure(socketVerdict: Verdict?) async {
+    func freshReportResolvesPastRepairFailure(socketVerdict: Verdict?, clusterVerdict: Verdict) async {
         await repairGate.open()
         app.restartSucceeds = false
         let checks = CheckID.uiSet.compactMap { id -> DiagnosticCheck? in
-            let verdict = id == .socket ? socketVerdict : .ok
+            let verdict: Verdict? =
+                switch id {
+                case .socket: socketVerdict
+                case .clusters: clusterVerdict
+                default: .ok
+                }
             guard let verdict else { return nil }
             return DiagnosticCheck(
                 id: id, verdict: verdict, summary: id.title, detail: nil, remedy: nil, duration: .zero)

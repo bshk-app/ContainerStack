@@ -525,6 +525,20 @@ struct DoctorTextRendererTests {
         #expect(DoctorTextRenderer.render(report) == "Docker socket: healthy")
     }
 
+    @Test func rendersUnsupportedKubernetesAndOmitsChecksSkippedByTheRuntimeGate() {
+        let report = DiagnosticReport(
+            checks: [
+                DiagnosticCheck(
+                    id: .routes, verdict: .skipped, summary: "Container routes: skipped",
+                    detail: nil, remedy: nil, duration: .zero),
+                DiagnosticCheck(
+                    id: .clusters, verdict: .skipped, summary: "Kubernetes: not supported by this runtime",
+                    detail: nil, remedy: nil, duration: .zero),
+            ],
+            ranAt: diagnosticClockDate)
+        #expect(DoctorTextRenderer.render(report) == "Kubernetes: not supported by this runtime")
+    }
+
     @Test("the report's stamp never reaches the rendered text")
     func theStampIsNeverRendered() async {
         let text = await rendered(transport: quietRuntime())

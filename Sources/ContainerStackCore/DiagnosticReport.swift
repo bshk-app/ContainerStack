@@ -29,7 +29,7 @@ extension CheckID {
         case .dockerContext: "Docker context"
         case .sharedRuntimes: "Shared runtimes"
         case .memoryCommitment: "Container memory limits"
-        case .clusters: "Kubernetes clusters"
+        case .clusters: "Kubernetes"
         }
     }
 }

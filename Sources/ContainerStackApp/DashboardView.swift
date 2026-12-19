@@ -93,7 +93,7 @@ struct DashboardView: View {
                 Group {
                     switch navigation.selection {
                     case .overview:
-                        OverviewView(model: model) { navigation.open(.containers) }
+                        OverviewView(model: model) { navigation.open($0) }
                     case .containers:
                         ContainersView(
                             model: model,
@@ -132,7 +132,6 @@ struct DashboardView: View {
                             model: model.clusters, searchText: navigation.searchText,
                             selection: $resources.clusterName
                         )
-                        .task(id: model.clusterRuntimeReachable) { await model.clusters.poll() }
                     case .doctor:
                         DoctorView(doctor: doctor)
                     }
@@ -186,6 +185,9 @@ struct DashboardView: View {
                 }
             }
             .columnChrome()
+            .task(id: clusterPollKey) {
+                if clusterPollKey != nil { await model.clusters.poll() }
+            }
         }
         // Only on the split view does the inspector get its own part of the toolbar.
         .inspector(isPresented: inspectorPresented) {
@@ -262,6 +264,14 @@ struct DashboardView: View {
             ContainerLogsSheet(model: model)
         }
         .frame(minWidth: 1040, minHeight: 680)
+    }
+
+    // Keep the same poll when moving between the two views of the inventory.
+    private var clusterPollKey: Bool? {
+        switch navigation.selection {
+        case .overview, .kubernetes: model.clusterRuntimeReachable
+        default: nil
+        }
     }
 
     private var headerSubtitle: String {
@@ -344,15 +354,22 @@ private struct ContainerLogsSheet: View {
     }
 }
 
-private struct OverviewView: View {
+struct OverviewView: View {
     let model: RuntimeViewModel
-    let openContainers: () -> Void
+    let open: (DashboardDestination) -> Void
 
     var body: some View {
+        let clusters = model.clusters.overview
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 RuntimeHero(model: model)
-                ResourceSummary(model: model)
+                ResourceSummary(model: model, clusterCount: clusters?.count, open: open)
+
+                if let error = model.clusters.inventoryError {
+                    MessageCard(title: error, icon: .info, tint: .secondary)
+                } else if let rows = clusters?.rows, !rows.isEmpty {
+                    ClusterOverviewCard(rows: rows)
+                }
 
                 if let containerMessage = model.containerMessage {
                     MessageCard(title: containerMessage, icon: .info, tint: .secondary)
@@ -366,7 +383,7 @@ private struct OverviewView: View {
                     OutputCard(output: containerOutput)
                 }
 
-                RecentContainers(model: model, openContainers: openContainers)
+                RecentContainers(model: model) { open(.containers) }
                 RuntimeDetails(model: model)
             }
             .padding(28)
@@ -427,15 +444,22 @@ private struct RuntimeHero: View {
 
 private struct ResourceSummary: View {
     let model: RuntimeViewModel
+    let clusterCount: String?
+    let open: (DashboardDestination) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            MetricCard(
-                title: "Containers",
-                value: model.containers.count,
-                icon: .container,
-                tint: .blue
-            )
+            Button {
+                open(.containers)
+            } label: {
+                MetricCard(
+                    title: "Containers",
+                    value: model.containers.count,
+                    icon: .container,
+                    tint: .blue
+                )
+            }
+            .buttonStyle(.plain)
             MetricCard(
                 title: "Running",
                 value: model.containers.filter(\.isRunning).count,
@@ -460,7 +484,37 @@ private struct ResourceSummary: View {
                 icon: .database,
                 tint: .orange
             )
+            if let clusterCount {
+                Button {
+                    open(.kubernetes)
+                } label: {
+                    MetricCard(title: "Clusters", value: clusterCount, icon: .network, tint: .indigo)
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+}
+
+private struct ClusterOverviewCard: View {
+    let rows: [ClusterRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Kubernetes").font(.headline)
+            ForEach(rows) { row in
+                HStack(spacing: 8) {
+                    Text(row.id).fontWeight(.medium)
+                    Text(row.overviewDetail).foregroundStyle(.secondary)
+                }
+                .font(.callout)
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 14))
     }
 }
 

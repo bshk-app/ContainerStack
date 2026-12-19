@@ -14,32 +14,24 @@ releases belong in that section — move them there while reviewing.
 
 ## [0.13.0](https://github.com/bshk-app/ContainerStack/compare/v0.12.0...v0.13.0) (2026-12-19)
 
+Run local Kubernetes clusters from the new **Kubernetes** section or from the terminal with `cstack cluster`.
+
+### Before you update
+
+Kubernetes needs Apple Container **1.7.1-bshk.3**. The in-app updater updates only ContainerStack. If you use Homebrew, run `brew update` and `brew upgrade bshk-app/tap/container@1.7.1`. Save your work before restarting the runtime. A restart interrupts running containers and removes containers created with `--rm`, including data in their writable layers.
 
 ### Added
 
-* **doctor:** report Kubernetes cluster health and node memory ([0f0e0c8](https://github.com/bshk-app/ContainerStack/commit/0f0e0c8d04fa468f4c988103e8a29fe1b3284805))
-* Kubernetes core wrapper and cstack cluster (S3, F-201 to F-206) ([e94f5f5](https://github.com/bshk-app/ContainerStack/commit/e94f5f5df259312fba68430d5e4ef99a95c52694))
-* Kubernetes section, cluster lifecycle and pins ([6507059](https://github.com/bshk-app/ContainerStack/commit/650705944c25b8b9f8414008fc52e1b33f50ce5b))
-* **runtime:** show cluster impact before and after restart ([27aa681](https://github.com/bshk-app/ContainerStack/commit/27aa681f5c3d56c8eb77e354f5e61b0300bf3dac))
-* show Kubernetes in Overview and Doctor ([86eda7b](https://github.com/bshk-app/ContainerStack/commit/86eda7b6a38f7707463777c2bc28db4c5296ebf7))
-* show Kubernetes in Overview and Doctor ([bc11a8a](https://github.com/bshk-app/ContainerStack/commit/bc11a8a9ab3f36b343f72a3940304adf7e73c798))
-
+- **Kubernetes** creates, starts, stops and deletes clusters. Select a cluster to see its nodes, check API readiness and copy the command for `kubectl`. ContainerStack keeps its contexts in `~/.containerstack/kubeconfig` by default.
+- **Overview** shows how many clusters are running. **Doctor** and `cstack doctor` flag missing nodes, unavailable APIs and unexpected stops. If you stop a cluster in the app or with `cstack cluster stop`, Doctor remembers your choice.
+- **Restart Runtime** shows which clusters will be affected. Clusters stay stopped afterwards. Start them from Kubernetes or with `cstack cluster start NAME`.
+- The Docker bridge protects cluster nodes from ordinary Docker stop and removal commands.
 
 ### Fixed
 
-* **app:** avoid blocking runtime checks and serialize bridge adoption ([9ebbc15](https://github.com/bshk-app/ContainerStack/commit/9ebbc15474ba17b35986476af55ce7f16905fba8))
-* avoid redundant socket probes and stabilize timing tests ([58474e9](https://github.com/bshk-app/ContainerStack/commit/58474e9037547cb47411f70cb65092cbb44c9f91))
-* correct Kubernetes actions and reports ([580f1a7](https://github.com/bshk-app/ContainerStack/commit/580f1a7359659d4460a809eaca4074c3cf2d0d3b))
-* **cstack:** explain Local Network failures after cluster start ([0b2e58c](https://github.com/bshk-app/ContainerStack/commit/0b2e58c23c67d99323b4cd19a36cf07c78d92f44))
-* **doctor:** explain Local Network failures within the report limit ([5bd75f8](https://github.com/bshk-app/ContainerStack/commit/5bd75f8ae08a0d582a8ace6e882eb11720845bd6))
-* keep runtime checks responsive and preserve runtime entitlements ([3c2ce29](https://github.com/bshk-app/ContainerStack/commit/3c2ce29390b62b1a75f605506ae77c66faaf9fb6))
-* preserve cluster restart intent ([3e653b9](https://github.com/bshk-app/ContainerStack/commit/3e653b9dfb67de68c0140f6b0b6008e385539c1c))
-* preserve runtime entitlements when packaging with Zamok ([48d9c73](https://github.com/bshk-app/ContainerStack/commit/48d9c734f4ee3f0d3689bd239b8f1decfe611f89))
-* preserve vendored runtime entitlements with Zamok ([b26aae1](https://github.com/bshk-app/ContainerStack/commit/b26aae1e846f23f7ecc202166652d499209ae5de))
-* record manual cluster stop intent ([415c6d3](https://github.com/bshk-app/ContainerStack/commit/415c6d3879944c8a81ee96a71d5b670b89668969))
-* **runtime:** skip unavailable cluster inventory during restart ([279ef0f](https://github.com/bshk-app/ContainerStack/commit/279ef0fda5fd1635d0ae5f343bc69058b7e00c38))
-* skip bridge ownership probes for missing sockets ([30ade57](https://github.com/bshk-app/ContainerStack/commit/30ade57f2dac1f48bb3521ecab53248f79b1009b))
-* warn only for recorded runtime cluster stops ([7cde36d](https://github.com/bshk-app/ContainerStack/commit/7cde36d28d1373005d2352745ce52520f6ab766e))
+- Runtime checks keep the window responsive while waiting for system commands. Overlapping checks share the decision about which bridge owns the Docker socket.
+
+See the [Kubernetes guide](https://github.com/bshk-app/ContainerStack/blob/v0.13.0/docs/kubernetes.md) for local images, networking and troubleshooting.
 
 ## [0.12.0](https://github.com/bshk-app/ContainerStack/compare/v0.11.0...v0.12.0) (2026-11-23)
 

@@ -82,27 +82,6 @@ upstream="$(git -C "$ROOT" rev-parse --abbrev-ref --symbolic-full-name '@{upstre
 [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$(git -C "$ROOT" rev-parse "$upstream")" ]] \
     || die "HEAD is not pushed to $upstream"
 
-# zamokctl signs arbitrary Helpers/loose Mach-O deepest-first with hardened
-# runtime + timestamp. The vendored Apple Container runtime additionally needs a
-# per-binary virtualization entitlement: zamokctl >= 1.6.0 expresses that through
-# signing.nestedEntitlements in zamok.config.json, and refuses the release when a
-# rule matches nothing — so a renamed upstream binary fails here, loudly, rather
-# than shipping unentitled and failing at runtime on someone's machine.
-if [[ "${VENDOR_CONTAINER_RUNTIME:-0}" != "0" ]]; then
-    # Parsed with a version regex, not `tr -d`: a future prefixed output such as
-    # "zamokctl 1.5.0" would leave a leading letter, `sort -V` would call the pair
-    # already-sorted, and the guard would PASS on a binary too old to entitle the
-    # runtime. An unparsable version must fail here instead.
-    zamokctl_version="$(zamokctl --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-    [[ -n "$zamokctl_version" ]] \
-        || die "cannot read a version from 'zamokctl --version'"
-    printf '%s\n%s\n' "1.6.0" "$zamokctl_version" | sort -V -C \
-        || die "vendored runtime needs zamokctl >= 1.6.0 (have $zamokctl_version).
-Upgrade with: brew upgrade bshk-app/tap/zamokctl   (the bare formula name is ambiguous)"
-    [[ -f "$ROOT/zamok.config.json" ]] \
-        || die "VENDOR_CONTAINER_RUNTIME=1 needs zamok.config.json with signing.nestedEntitlements"
-fi
-
 "$ROOT/scripts/check-socktainer.sh" --strict
 
 # ── Signing identity ─────────────────────────────────────────────────────────
@@ -172,6 +151,14 @@ BUILD_NUMBER="$BUILD_NUMBER" \
 
 [[ -d "$APP_PATH" ]] || die "staging produced no bundle at $APP_PATH"
 
+nested_args=()
+if [[ -d "$APP_PATH/Contents/Resources/container" ]]; then
+    rules="$(python3 "$ROOT/scripts/runtime-entitlements.py" rules)"
+    while IFS= read -r rule; do
+        nested_args+=(--nested-entitlements "$rule")
+    done <<< "$rules"
+fi
+
 # Read the versions back out of the bundle rather than reusing the variables, so
 # what is registered with Zamok is what is actually baked into the signed app.
 staged_short="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")"
@@ -204,6 +191,7 @@ zamokctl release \
     --version "$staged_build" \
     --channel "$RELEASE_CHANNEL_UPPER" \
     --signing-identity-sha1 "$SIGNING_SHA1" \
+    ${nested_args[@]+"${nested_args[@]}"} \
     "${notary_args[@]}" \
     --format dmg \
     --output-dir "$OUT_DIR" \

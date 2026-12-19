@@ -10,7 +10,7 @@ The pin lives in these places, and they must agree:
 |---|---|
 | `scripts/prepare-v1-runtime.sh` | `SOCKTAINER_REV` — the bridge |
 | `RuntimeProcessConfiguration.pinnedContainerVersion` | Apple Container, currently `1.7.1` |
-| `scripts/prepare-container-runtime.sh`, `scripts/prepare-v1-runtime.sh`, `scripts/prepare-benchmark-host.sh`, the `container@1.7.1` formula | the fork release tag, currently `1.7.1-bshk.1` |
+| `scripts/prepare-container-runtime.sh`, `scripts/prepare-v1-runtime.sh`, `scripts/prepare-benchmark-host.sh`, the `container@1.7.1` formula | the fork release tag, currently `1.7.1-bshk.3` |
 
 Each fork build reports `1.7.1`, so `pinnedContainerVersion` cannot tell two of
 them apart, and no check here compares the tag. Change the tag in all four files
@@ -35,7 +35,7 @@ Homebrew's own answer to pinning is to put the version in the formula's **name**
 `node@20`, `postgresql@16`. So the tap carries `container@1.7.1`.
 
 The formula installs a fork build, not Apple's release: `beshkenadze/container`,
-release `1.7.1-bshk.1`. The fork changes only dependencies: containerization
+release `1.7.1-bshk.3`. The fork changes only dependencies: containerization
 0.54.0 with a ReadStream fix and a bearer token reuse fix, and async-http-client
 with four early-response fixes. Without them, the memory of
 `container-core-images` grows with each image push, and each blob upload sends
@@ -85,13 +85,18 @@ copy. Turn it on with an environment variable:
 
 ```bash
 ./scripts/prepare-container-runtime.sh          # fetch + verify + unpack, once
-VENDOR_CONTAINER_RUNTIME=1 task build:signed    # stage it into the bundle
+VENDOR_CONTAINER_RUNTIME=1 task build:app       # stage an unsigned bundle
 ```
 
 `prepare-container-runtime.sh` downloads the signed pkg of the fork, checks it against a
 pinned sha256, expands it into a cache, and adds `LICENSE` and `NOTICE.md`.
-`stage-containerstack-app.sh` then copies that tree into the bundle and re-signs
-it.
+`stage-containerstack-app.sh` copies the tree into the bundle and checks each
+Mach-O's entitlements against the fork's pinned entitlements. Zamok signs the
+bundle in both release flows. Use zamokctl 1.10.1 or later for the
+`--nested-entitlements` flag on `package`.
+
+Zamokctl 1.10.1 requires notarization for `package` and `release`. A local signing
+trial without an Apple upload requires a Zamok signing-only command.
 
 Cost: the bundle goes from ~30 MB to **~494 MB**, and notarization takes
 proportionally longer.
@@ -114,18 +119,20 @@ pinned to the tag, not a branch, so the text matches the binaries beside it.
 unpacking and the licence fetch leaves a tree that runs fine and cannot legally
 ship.
 
-**One binary needs an entitlement.** `container-runtime-linux` boots the
-micro-VMs and carries `com.apple.security.virtualization`. A Developer ID
-certificate can sign it with no provisioning profile — verified on a real signed
-build. Nothing else in the tree asks for anything, and the entitlements plist
-must carry no XML comments or AMFI rejects it.
+**Two binaries need the virtualization entitlement.** The fork signs
+`container-runtime-linux` and `container-network-vmnet` with
+`com.apple.security.virtualization` set to true. The other runtime Mach-O
+files have no entitlements. Both release scripts use the rules in
+`scripts/runtime-entitlements.py`, which also checks the staged signatures.
+Run `python3 scripts/runtime-entitlements.py check path/to/ContainerStack.app`
+to compare the entitlements after signing.
 
-**Re-sign deepest-first.** The tree arrives signed by its publisher: the
-Developer ID of the fork (team `Q8H6GWJ658`), or "Apple Inc. - Containerization"
-for Apple's release. Nested code under a different team identifier does not
-inherit our bundle's designated requirement, so every Mach-O is re-signed with
-ours — innermost first, because signing a directory seals what is already inside
-it.
+**Zamok signs deepest-first.** It discovers loose Mach-O files under
+`Contents/Resources/container` and signs them before sealing the app.
+`--nested-entitlements` uses `fnmatch(3)` on the bundle-relative path. The
+first matching rule wins and `*` can cross directory separators. The rules
+use exact paths so an unrelated file with the same name receives no
+entitlement.
 
 ### Relocation is supported, not a trick
 

@@ -13,9 +13,12 @@ The pin lives in these places, and they must agree:
 | `scripts/prepare-container-runtime.sh`, `scripts/prepare-v1-runtime.sh`, `scripts/prepare-benchmark-host.sh`, the `container@1.7.1` formula | the fork release tag, currently `1.7.1-bshk.3` |
 
 Each fork build reports `1.7.1`, so `pinnedContainerVersion` cannot tell two of
-them apart, and no check here compares the tag. Change the tag in all four files
-together, with the sha256 in `prepare-container-runtime.sh` and in the formula,
-and the commit in `prepare-benchmark-host.sh`.
+them apart. Change the tag in all four files together, with the sha256 in
+`prepare-container-runtime.sh` and in the formula, and the commit in
+`prepare-benchmark-host.sh`. Before merging the release PR, compare the installer
+URL, version and SHA-256 in the [public tap](https://github.com/bshk-app/homebrew-tap/blob/main/Formula/container%401.7.1.rb)
+with the package in `prepare-container-runtime.sh`. The cask resolves its dependency
+from `bshk-app/tap` even if a personal tap has a newer formula with the same name.
 
 ## Why a plain Homebrew dependency is not enough
 
@@ -35,9 +38,10 @@ Homebrew's own answer to pinning is to put the version in the formula's **name**
 `node@20`, `postgresql@16`. So the tap carries `container@1.7.1`.
 
 The formula installs a fork build, not Apple's release: `beshkenadze/container`,
-release `1.7.1-bshk.3`. The fork changes only dependencies: containerization
+release `1.7.1-bshk.3`. The fork adds cluster start and stop commands and
+protects stored data when names differ only in case. It also uses containerization
 0.54.0 with a ReadStream fix and a bearer token reuse fix, and async-http-client
-with four early-response fixes. Without them, the memory of
+with four early-response fixes. Without the dependency fixes, the memory of
 `container-core-images` grows with each image push, and each blob upload sends
 its body two times. The fork has the same XPC API as Apple's 1.7.1. Move back to
 Apple's release when an Apple Container release contains these fixes.

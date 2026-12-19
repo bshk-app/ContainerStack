@@ -313,25 +313,26 @@ struct BuilderIdleStopTests {
 struct AdoptedBridgeExitTests {
     /// The app reads a live helper and a dead socket as a runtime that is still starting, which
     /// disables Start and Restart. So the helper must end as soon as the bridge does.
-    @Test func returnsSoonAfterTheProcessExits() async throws {
+    @Test(.timeLimit(.minutes(1))) func returnsSoonAfterTheProcessExits() async throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sleep")
         process.arguments = ["0.3"]
         try process.run()
-        let clock = ContinuousClock()
-        let started = clock.now
+        defer { if process.isRunning { process.terminate() } }
 
         let pid = process.processIdentifier
-        let waiter = Task { await ProcessExit.wait(for: pid, interval: .milliseconds(50)) }
-        // A wait that never returns would hang the run; cancelling it turns that into a failure.
-        let deadline = Task {
+        let executor = TimingTestExecutor()
+        let waiter = Task(executorPreference: executor) {
+            await ProcessExit.wait(for: pid, interval: .milliseconds(50))
+            return !Task.isCancelled
+        }
+        let deadline = Task(executorPreference: executor) {
             try await Task.sleep(for: .seconds(5))
             waiter.cancel()
         }
-        await waiter.value
-        deadline.cancel()
+        defer { deadline.cancel() }
 
-        #expect(clock.now - started < .seconds(5))
+        #expect(await waiter.value, "The wait must finish because the process exited")
         #expect(!process.isRunning)
     }
 }

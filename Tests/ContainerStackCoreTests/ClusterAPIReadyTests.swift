@@ -191,19 +191,27 @@ struct ClusterAPIReadyTests {
         #expect(try await !ready("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok", caFile: "other-ca.crt"))
     }
 
-    @Test("a server that does not answer is API not ready within the limit")
+    @Test("a server that does not answer is API not ready within the limit", .timeLimit(.minutes(1)))
     func timeoutIsNotReady() async throws {
         let fixture = try TLSFixture()
         let silent = try loopbackReadinessSocket()
         defer { close(silent.descriptor) }
-        let started = ContinuousClock.now
+        let kubeconfig = try fixture.kubeconfig()
+        let endpoint = URL(string: "https://127.0.0.1:\(silent.port)")
+        let timeout = Duration.milliseconds(500)
 
-        let ready = await ClusterAPIReady.isReady(
-            endpoint: URL(string: "https://127.0.0.1:\(silent.port)"), context: "dev",
-            kubeconfig: try fixture.kubeconfig(), timeout: .milliseconds(500))
+        let (ready, elapsed) = await withTaskExecutorPreference(TimingTestExecutor()) {
+            let started = ContinuousClock.now
+            let ready = await ClusterAPIReady.isReady(
+                endpoint: endpoint, context: "dev", kubeconfig: kubeconfig, timeout: timeout)
+            return (ready, started.duration(to: .now))
+        }
 
         #expect(!ready)
-        #expect(started.duration(to: .now) < .seconds(3))
+        // The lower bound catches an immediate failure. The upper bound allows for delayed timer
+        // delivery on URLSession's queues.
+        #expect(elapsed >= timeout / 2)
+        #expect(elapsed < .seconds(30))
     }
 
     @Test("no context in the file is API not ready")

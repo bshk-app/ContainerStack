@@ -90,15 +90,16 @@ struct RuntimeHelperLifecycleTests {
         defer { wedged.terminate() }
         model.runtimeProcess = wedged
         model.failRuntime("Docker socket did not become ready within 60 seconds.")
+        let launches = StepGates()
+        model.steps.ping = { false }
+        model.steps.launchComplaint = { _ in
+            await launches.pass("check for the replacement helper")
+            return "Runtime helper is missing"
+        }
 
         model.startRuntime()
 
-        // The test bundle ships no helper, so a launch attempt that got as far as spawning one
-        // ends here. Before #71 it never got past the wedged helper.
-        let attempted = await Self.eventually {
-            model.runtimeFailure?.hasPrefix("Runtime helper is missing") == true
-        }
-        #expect(attempted)
+        await launches.waitUntilEntered("check for the replacement helper")
         #expect(!wedged.isRunning)
     }
 

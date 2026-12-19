@@ -12,6 +12,27 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
+## [0.13.0](https://github.com/bshk-app/ContainerStack/compare/v0.12.0...v0.13.0) (2026-12-19)
+
+Run local Kubernetes clusters from the new **Kubernetes** section or from the terminal with `cstack cluster`.
+
+### Before you update
+
+Kubernetes needs Apple Container **1.7.1-bshk.3**. The in-app updater updates only ContainerStack. If you use Homebrew, run `brew update` and `brew upgrade bshk-app/tap/container@1.7.1`. Save your work before restarting the runtime. A restart interrupts running containers and removes containers created with `--rm`, including data in their writable layers.
+
+### Added
+
+- **Kubernetes** creates, starts, stops and deletes clusters. Select a cluster to see its nodes, check API readiness and copy the command for `kubectl`. ContainerStack keeps its contexts in `~/.containerstack/kubeconfig` by default.
+- **Overview** shows how many clusters are running. **Doctor** and `cstack doctor` flag missing nodes, unavailable APIs and unexpected stops. If you stop a cluster in the app or with `cstack cluster stop`, Doctor remembers your choice.
+- **Restart Runtime** shows which clusters will be affected. Clusters stay stopped afterwards. Start them from Kubernetes or with `cstack cluster start NAME`.
+- The Docker bridge protects cluster nodes from ordinary Docker stop and removal commands.
+
+### Fixed
+
+- Runtime checks keep the window responsive while waiting for system commands. Overlapping checks share the decision about which bridge owns the Docker socket.
+
+See the [Kubernetes guide](https://github.com/bshk-app/ContainerStack/blob/v0.13.0/docs/kubernetes.md) for local images, networking and troubleshooting.
+
 ## [0.12.0](https://github.com/bshk-app/ContainerStack/compare/v0.11.0...v0.12.0) (2026-11-23)
 
 Fixes for data loss in named volumes, in names that differ only in upper and lower case, and in `docker rename`. Update the app and the container runtime: `brew upgrade --cask containerstack` and `brew upgrade bshk-app/tap/container@1.7.1` (Apple Container 1.7.1-bshk.2). An app update through the app itself does not update the runtime.

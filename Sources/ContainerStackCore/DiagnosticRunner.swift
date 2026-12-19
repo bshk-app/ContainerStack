@@ -499,7 +499,7 @@ public struct DiagnosticRunner: Sendable {
         }
         let recorded: String?
         do {
-            recorded = try await ProcessRunner.offTheCooperativePool { [recordedSocketPath] in
+            recorded = try await ProcessRunner.offCooperativePool { [recordedSocketPath] in
                 try recordedSocketPath(DockerContext.name)
             }
         } catch {

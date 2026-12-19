@@ -21,10 +21,10 @@ struct RuntimeHelperLifecycleTests {
         defer { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
         try #require(
             await Self.eventually {
-                ProcessTable.pids(
-                    forExecutable: bridge.path,
-                    in: RuntimeShell.output(executablePath: "/bin/ps", arguments: ["-A", "-o", "pid=,command="])
-                ).contains(process.processIdentifier)
+                let listing = await ProcessRunner.offCooperativePool {
+                    RuntimeShell.output(executablePath: "/bin/ps", arguments: ["-A", "-o", "pid=,command="])
+                }
+                return ProcessTable.pids(forExecutable: bridge.path, in: listing).contains(process.processIdentifier)
             })
 
         try await RuntimeShell.perform(.stopBridge(executablePath: bridge.path, socketPath: nil))
@@ -90,15 +90,16 @@ struct RuntimeHelperLifecycleTests {
         defer { wedged.terminate() }
         model.runtimeProcess = wedged
         model.failRuntime("Docker socket did not become ready within 60 seconds.")
+        let launches = StepGates()
+        model.steps.ping = { false }
+        model.steps.launchComplaint = { _ in
+            await launches.pass("check for the replacement helper")
+            return "Runtime helper is missing"
+        }
 
         model.startRuntime()
 
-        // The test bundle ships no helper, so a launch attempt that got as far as spawning one
-        // ends here. Before #71 it never got past the wedged helper.
-        let attempted = await Self.eventually {
-            model.runtimeFailure?.hasPrefix("Runtime helper is missing") == true
-        }
-        #expect(attempted)
+        await launches.waitUntilEntered("check for the replacement helper")
         #expect(!wedged.isRunning)
     }
 
@@ -136,10 +137,10 @@ struct RuntimeHelperLifecycleTests {
     }
 
     private static func eventually(
-        within limit: Duration = .seconds(10), _ condition: () -> Bool
+        within limit: Duration = .seconds(10), _ condition: () async -> Bool
     ) async -> Bool {
         let deadline = ContinuousClock.now + limit
-        while !condition() {
+        while await !condition() {
             guard ContinuousClock.now < deadline else { return false }
             try? await Task.sleep(for: .milliseconds(50))
         }

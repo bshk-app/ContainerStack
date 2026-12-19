@@ -70,7 +70,7 @@ struct MonitorTickTests {
         let gate = ReadGate()
         model.dockerContextStore.read = { _ in await gate.read(Self.reading(active: "orbstack", installed: true)) }
 
-        let outcome = await Self.overtakeAdoption(of: model, gate: gate)
+        let outcome = try await Self.overtakeAdoption(of: model, gate: gate)
 
         #expect(outcome.adoptions == 0)
         #expect(outcome.repairs == 1)
@@ -86,7 +86,7 @@ struct MonitorTickTests {
         let gate = ReadGate()
         model.dockerContextStore.read = { _ in await gate.read(Self.reading(active: "default", installed: false)) }
 
-        let outcome = await Self.overtakeAdoption(of: model, gate: gate)
+        let outcome = try await Self.overtakeAdoption(of: model, gate: gate)
 
         #expect(outcome.adoptions == 1)
     }
@@ -99,27 +99,22 @@ struct MonitorTickTests {
         defer { Task { await gate.releaseAll() } }
         model.dockerContextStore.read = { _ in await gate.read(Self.reading(active: "orbstack", installed: true)) }
         let repairs = Counter()
-        let firstReturned = Counter()
-        Task {
+        let first = Task {
             await model.adoptDockerContextIfEnabled(adopt: { _ in }, repair: { repairs.value += 1 })
-            firstReturned.value += 1
         }
-        #expect(await Self.eventually { await gate.started == 1 })
+        try await gate.waitUntilStarted(1)
 
-        // Run beside the first, its read would overtake the first's and the two could trade
-        // places for as long as their timing lines up.
-        let secondReturned = Counter()
-        Task {
+        // The second request must return while the first read is still held.
+        let second = Task {
             await model.adoptDockerContextIfEnabled(adopt: { _ in }, repair: { repairs.value += 1 })
-            secondReturned.value += 1
         }
-        #expect(await Self.eventually(within: .milliseconds(500)) { secondReturned.value == 1 })
+        try #require(await settled(second) != nil)
         #expect(await gate.started == 1)
 
         await gate.release(1)
-        #expect(await Self.eventually { await gate.started == 2 })
+        try await gate.waitUntilStarted(2)
         await gate.release(2)
-        #expect(await Self.eventually { firstReturned.value == 1 })
+        try #require(await settled(first) != nil)
         #expect(repairs.value == 2)
     }
 
@@ -127,7 +122,7 @@ struct MonitorTickTests {
     /// and is overtaken. Its retry is the newest read and is let through.
     private static func overtakeAdoption(
         of model: RuntimeViewModel, gate: ReadGate
-    ) async -> (adoptions: Int, repairs: Int) {
+    ) async throws -> (adoptions: Int, repairs: Int) {
         defer { Task { await gate.releaseAll() } }
         let adoptions = Counter()
         let repairs = Counter()
@@ -135,16 +130,16 @@ struct MonitorTickTests {
             await model.adoptDockerContextIfEnabled(
                 adopt: { _ in adoptions.value += 1 }, repair: { repairs.value += 1 })
         }
-        #expect(await eventually { await gate.started == 1 })
+        try await gate.waitUntilStarted(1)
         let tick = Task { await model.refreshDockerContext(includeInstalledContext: false) }
-        #expect(await eventually { await gate.started == 2 })
+        try await gate.waitUntilStarted(2)
 
         await gate.release(1)
-        #expect(await eventually { await gate.started == 3 })
+        try await gate.waitUntilStarted(3)
         await gate.release(3)
-        await adoption.value
+        try #require(await settled(adoption) != nil)
         await gate.release(2)
-        await tick.value
+        try #require(await settled(tick) != nil)
         return (adoptions.value, repairs.value)
     }
 
@@ -173,17 +168,6 @@ struct MonitorTickTests {
             defaultSocket: DockerContext.socketStatus(atPath: "/nonexistent/docker.sock")
         )
     }
-
-    private static func eventually(
-        within limit: Duration = .seconds(5), _ condition: () async -> Bool
-    ) async -> Bool {
-        let deadline = ContinuousClock.now + limit
-        while await !condition() {
-            guard ContinuousClock.now < deadline else { return false }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return true
-    }
 }
 
 @MainActor
@@ -195,6 +179,7 @@ private final class Counter {
 /// the test's to choose rather than the scheduler's. It suspends rather than blocks: a blocked read
 /// holds a cooperative-pool thread, and on a three-core CI runner a few of them hung the suite.
 private actor ReadGate {
+    private let entries = StepGates()
     private(set) var started = 0
     private var released: Set<Int> = []
     private var waiting: [Int: CheckedContinuation<Void, Never>] = [:]
@@ -202,10 +187,16 @@ private actor ReadGate {
     func read(_ reading: DockerContextReading) async -> DockerContextReading {
         started += 1
         let index = started
+        await entries.pass("Docker context read")
         if !released.contains(index) {
             await withCheckedContinuation { waiting[index] = $0 }
         }
         return reading
+    }
+
+    func waitUntilStarted(_ count: Int) async throws {
+        await entries.waitUntilEntered("Docker context read", count: count)
+        try #require(started == count)
     }
 
     func release(_ index: Int) {

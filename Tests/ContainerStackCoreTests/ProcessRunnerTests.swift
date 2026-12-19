@@ -135,7 +135,7 @@ struct ProcessRunnerTests {
         }
 
         await #expect(throws: ProcessRunnerError.self) {
-            try await ProcessRunner.offTheCooperativePool {
+            try await ProcessRunner.offCooperativePool {
                 try ProcessRunner.run(
                     executablePath: "/usr/bin/touch", arguments: [refused.path], output: .discard, environment: [:],
                     deadline: .init(end: .now + .seconds(8), latestStart: .now - .seconds(1)))
@@ -145,7 +145,7 @@ struct ProcessRunnerTests {
 
         let paths = [childFile.path, holderFile.path]
         defer { if let holder = try? pid(at: holderFile) { kill(holder, SIGKILL) } }
-        let duration = try await ProcessRunner.offTheCooperativePool {
+        let duration = await ProcessRunner.offCooperativePool {
             let started = ContinuousClock.now
             let script = """
                 trap '' TERM

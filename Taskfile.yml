@@ -89,12 +89,6 @@ tasks:
         BUILD_NUMBER='{{.BUILD_NUMBER}}' \
           av env -- ./scripts/stage-containerstack-app.sh '{{.APP_PATH}}'
 
-  build:signed:
-    desc: Stage a standalone Developer ID signed .app (the release path signs through zamokctl instead)
-    deps: [runtime:check]
-    cmds:
-      - av env -- ./scripts/stage-signed.sh '{{.APP_PATH}}' '{{.SHORT_VERSION}}' '{{.BUILD_NUMBER}}'
-
   signing:notary-profile:
     desc: Store and verify the ContainerStack notary profile through AgentVault (one-time per Mac)
     cmds:

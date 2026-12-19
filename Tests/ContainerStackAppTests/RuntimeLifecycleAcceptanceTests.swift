@@ -23,6 +23,7 @@ struct RuntimeLifecycleAcceptanceTests {
         defer { try? FileManager.default.removeItem(at: home) }
         try Data("contexts:\n- name: dev\n  context:\n    cluster: dev\n".utf8).write(to: managed)
         let calls = Mutex([[String]]())
+        let clock = Mutex(ContinuousClock.now)
         let commands = ClusterCommands(
             containerPath: home.appending(path: "container").path, home: home, environment: [:],
             spawn: { launch in
@@ -32,13 +33,14 @@ struct RuntimeLifecycleAcceptanceTests {
                     case "stopped": return .init(status: 1, output: "apiserver is not running")
                     case "failed": return .init(status: 1, output: "", errorOutput: "transport failure")
                     case "timed out":
+                        clock.withLock { $0 += launch.timeout }
                         throw ProcessRunnerError.timedOut(executablePath: launch.executablePath, seconds: 10)
                     default: break
                     }
                 }
                 return .init(status: 0, output: "USAGE: cluster")
             }, capabilityCache: .init(), lock: .init())
-        let clusters = ClusterRuntimeLifecycle(commands: commands)
+        let clusters = ClusterRuntimeLifecycle(commands: commands, now: { clock.withLock { $0 } })
         model.steps.clusterPreflight = { _, current in
             #expect(!automatic)
             return await clusters.preflight(isCurrent: current)
@@ -202,7 +204,7 @@ struct RuntimeLifecycleAcceptanceTests {
         #expect(!model.isRestarting)
     }
 
-    @Test("F-002b: a Restart superseded while its refresh collects health publishes nothing")
+    @Test("F-002b: a Restart superseded while its refresh collects health publishes nothing", .timeLimit(.minutes(1)))
     func restartSupersededDuringHealthPublishesNothing() async {
         let transport = GatedDockerTransport(answers: Self.healthyAPI, holding: ["/_ping"])
         await supersedeRestartDuringRefresh(transport: transport, heldPath: "/_ping") { model in
@@ -210,7 +212,9 @@ struct RuntimeLifecycleAcceptanceTests {
         }
     }
 
-    @Test("F-002c: a Restart superseded while its refresh lists images publishes no list or error")
+    @Test(
+        "F-002c: a Restart superseded while its refresh lists images publishes no list or error",
+        .timeLimit(.minutes(1)))
     func restartSupersededDuringInventoryPublishesNothing() async {
         var answers = Self.healthyAPI
         answers["/images/json"] = #"[{"Id":"sha256:1","RepoTags":["nginx:latest"]}]"#
@@ -392,8 +396,19 @@ struct RuntimeLifecycleAcceptanceTests {
     ) async {
         let (model, runtime) = makeModel(client: Self.client(transport))
         runtime.onPing = { [unowned runtime] in runtime.socketAnswers = !runtime.spawned.isEmpty }
-        let restart = Task { await model.restartRuntime() }
-        await transport.waitUntilRequested(heldPath)
+        let (arrivals, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        await transport.signalWhenRequested(heldPath, on: signal)
+        let restart = Task {
+            defer { signal.finish() }
+            return await model.restartRuntime()
+        }
+        var arrival = arrivals.makeAsyncIterator()
+        guard await arrival.next() != nil else {
+            await transport.release(heldPath)
+            restart.cancel()
+            Issue.record("Restart did not reach \(heldPath)")
+            return
+        }
 
         // The restart passed stopBridge long ago, so the Stop's is the second.
         await runtime.gates.hold("stopBridge")

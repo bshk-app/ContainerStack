@@ -245,7 +245,7 @@ public struct ClusterCommands: Sendable {
         preparesKubeconfig: Bool = true,
         arguments: @escaping @Sendable (Duration) throws -> [String]
     ) async throws -> ProcessRunner.Result {
-        try await ProcessRunner.offTheCooperativePool {
+        try await ProcessRunner.offCooperativePool {
             if let budget, !budget.canLaunch { throw budget.timeoutError(containerPath) }
             if preparesKubeconfig { try prepareKubeconfig() }
             let now = budget?.now() ?? .now

@@ -52,6 +52,9 @@ jobs:
       - name: Test
         run: swift test
 
+      - name: Test staged runtime entitlements
+        run: ./scripts/test-staged-cluster-plugins.sh
+
   lint:
     # Style is machine-owned so review can spend itself on behaviour: swift-format
     # holds layout, SwiftLint holds size, complexity and naming. Leaving both on

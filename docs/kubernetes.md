@@ -4,6 +4,20 @@ A cluster runs Kubernetes on your Mac. Each node is a VM that the Apple Containe
 cluster plugin creates. Clusters need Apple Container runtime `1.7.1-bshk.3` or later
 with the `container cluster start` and `container cluster stop` commands.
 
+If Doctor shows **Kubernetes: not supported by this runtime**, check the installed
+formula with `brew list --versions bshk-app/tap/container@1.7.1`. The app's update
+window updates only ContainerStack. To update the Homebrew runtime, save your work
+and back up any data in disposable containers first. Containers created with
+`--rm` are deleted when they stop.
+
+```sh
+brew update
+brew upgrade bshk-app/tap/container@1.7.1
+```
+
+Restart the runtime from ContainerStack when you are ready to interrupt running
+workloads. Run `cstack doctor` again to check that Kubernetes is available.
+
 ## Create and manage a cluster
 
 1. Open **Kubernetes** in the sidebar and click **Create Cluster…**.

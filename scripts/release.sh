@@ -82,12 +82,6 @@ elif git -C "$ROOT" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
     die "current branch has no upstream"
 fi
 
-# zamokctl signs arbitrary Helpers/loose Mach-O deepest-first with hardened
-# runtime + timestamp. A vendored Apple Container runtime additionally needs a
-# per-binary virtualization entitlement that zamokctl 1.3.1 cannot express yet.
-[[ "${VENDOR_CONTAINER_RUNTIME:-0}" == "0" ]] \
-    || die "zamokctl signing does not yet support the vendored runtime's per-binary entitlement"
-
 "$ROOT/scripts/check-socktainer.sh" --strict
 
 # ── Signing identity ─────────────────────────────────────────────────────────
@@ -151,6 +145,14 @@ BUILD_NUMBER="$BUILD_NUMBER" \
 
 [[ -d "$APP_PATH" ]] || die "staging produced no bundle at $APP_PATH"
 
+nested_args=()
+if [[ -d "$APP_PATH/Contents/Resources/container" ]]; then
+    rules="$(python3 "$ROOT/scripts/runtime-entitlements.py" rules)"
+    while IFS= read -r rule; do
+        nested_args+=(--nested-entitlements "$rule")
+    done <<< "$rules"
+fi
+
 # Read the versions back out of the staged bundle so every downstream artifact
 # describes what is actually baked into the app.
 staged_short="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")"
@@ -172,6 +174,7 @@ zamokctl package \
     --input "$APP_PATH" \
     --output-dir "$OUT_DIR" \
     --signing-identity-sha1 "$SIGNING_SHA1" \
+    ${nested_args[@]+"${nested_args[@]}"} \
     "${notary_args[@]}" \
     --format dmg
 

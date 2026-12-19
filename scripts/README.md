@@ -9,7 +9,7 @@ Driven by `Taskfile.yml` — see `task --list`.
 | `build-number.sh` | `BUILD_NUMBER_BASE` + commit count, the Sparkle build number |
 | `check-socktainer.sh` | reports which socktainer binary would be staged |
 | `stage-containerstack-app.sh` | assembles the unsigned `.app`; the release path's only stager |
-| `stage-signed.sh` | standalone Developer ID `.app`, outside the release pipeline |
+| `runtime-entitlements.py` | checks staged runtime entitlements and supplies the same rules to both Zamok release commands |
 | `extract-release-notes.sh` | the `CHANGELOG.md` section for a version |
 | `write-release-manifest.sh` | records what was released, for GitHub to verify against |
 | `release.sh` | the whole release: package, GitHub asset, signed feed, cask |

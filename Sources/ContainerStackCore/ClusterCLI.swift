@@ -101,7 +101,7 @@ public struct ClusterCLI: Sendable {
         do {
             let capability = try await commands.capability()
             guard capability == .capable else {
-                printError("cstack cluster: \(capability)")
+                printError("cstack cluster: \(capability.message(containerPath: commands.containerPath))")
                 return 69
             }
             return try await execute(command)
@@ -166,6 +166,7 @@ public struct ClusterCLI: Sendable {
         if observation == .connectionFailed, cluster.allNodesRunning {
             printError(ClusterAPIReady.localNetworkHint)
         }
+        if let detail = observation.detail { printError(detail) }
         printError(
             "cstack cluster: cluster \(name) started, but its API is not ready after \(seconds) s. \(recovery)")
         return false

@@ -30,7 +30,22 @@ struct ClusterConnectionErrorTests {
         #expect(ClusterAPIReady.classify(error) == .connectionFailed, "\(error) \(error.userInfo)")
     }
 
-    @Test(arguments: [URLError.timedOut, .secureConnectionFailed, .serverCertificateUntrusted, .cancelled])
+    @Test func identifiesTimeoutAndConfigurationFailures() async throws {
+        #expect(ClusterAPIReady.classify(URLError(.timedOut) as NSError) == .timedOut)
+        let home = try TemporaryHome()
+        let url = try #require(URL(string: "https://127.0.0.1:6443"))
+        func check(_ file: URL) async -> ClusterAPIReady.Result {
+            await ClusterAPIReady.observe(endpoint: url, context: "dev", kubeconfig: file)
+        }
+        #expect(await check(home.managed) == .unreadableConfig)
+        try home.write("contexts: []", to: home.managed)
+        #expect(await check(home.managed) == .missingContext)
+        try home.write("contexts:\n- name: dev\n  context:\n    cluster: dev", to: home.managed)
+        #expect(await check(home.managed) == .invalidCA)
+        #expect(ClusterAPIReady.Result.httpStatus(503).detail?.contains("503") == true)
+    }
+
+    @Test(arguments: [URLError.secureConnectionFailed, .serverCertificateUntrusted, .cancelled])
     func otherErrorsStayNotReady(code: URLError.Code) {
         #expect(ClusterAPIReady.classify(URLError(code) as NSError) == .notReady)
     }

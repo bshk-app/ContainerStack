@@ -2,12 +2,17 @@ import Foundation
 
 public struct ClusterRuntimeLifecycle: Sendable {
     public enum Preflight: Sendable {
-        case inspect(question: String?)
+        case inspect(question: String?, recovery: ClusterRecovery? = nil)
         case empty
         case statusUnavailable
 
+        public var recovery: ClusterRecovery? {
+            if case .inspect(_, let plan) = self { return plan }
+            return nil
+        }
+
         public var question: String? {
-            if case .inspect(let question) = self { return question }
+            if case .inspect(let question, _) = self { return question }
             return nil
         }
     }
@@ -50,17 +55,26 @@ public struct ClusterRuntimeLifecycle: Sendable {
         case .listed(let entries):
             guard !entries.isEmpty else { return .empty }
             let warnings = entries.compactMap(\.warning)
-            let ordinary = entries.filter { $0.risk == nil }.map(\.cluster.name)
-            let question = warnings + ordinaryRestartWarnings(ordinary)
-            return .inspect(question: question.joined(separator: " "))
+            let ordinary = entries.filter { $0.risk == nil }.map(\.cluster)
+            let candidates = ordinary.filter { $0.state == .running }
+            let degraded = ordinary.filter { $0.state != .running }.map {
+                "Cluster \($0.name) stops and stays stopped."
+            }
+            let question = warnings + degraded + ordinaryRestartWarnings(candidates.map(\.name))
+            return .inspect(
+                question: question.joined(separator: " "),
+                recovery: candidates.isEmpty ? nil : ClusterRecovery(commands: commands, candidates: candidates))
         }
     }
 
     private func ordinaryRestartWarnings(_ clusterNames: [String]) -> [String] {
         switch clusterNames.count {
         case 0: []
-        case 1: ["Cluster \(clusterNames[0]) stops and stays stopped."]
-        default: ["Clusters \(clusterNames.joined(separator: ", ")) stop and stay stopped."]
+        case 1: ["Cluster \(clusterNames[0]) stops. You can choose whether to start it again after restart."]
+        default:
+            [
+                "Clusters \(clusterNames.joined(separator: ", ")) stop. You can choose which to start again after restart."
+            ]
         }
     }
 
@@ -82,13 +96,16 @@ public struct ClusterRuntimeLifecycle: Sendable {
         switch inventory {
         case .empty: return []
         case .statusUnavailable, .unknown: return unknownInventoryResult(inventory)
-        case .listed(let entries): return await stop(entries, budget: budget, isCurrent: isCurrent, progress: progress)
+        case .listed(let entries):
+            return await stop(
+                entries, budget: budget, recovery: preflight.recovery, isCurrent: isCurrent, progress: progress)
         }
     }
 
     @MainActor
     private func stop(
-        _ entries: [Entry], budget: ClusterCommandBudget, isCurrent: () -> Bool, progress: (String) -> Void
+        _ entries: [Entry], budget: ClusterCommandBudget, recovery: ClusterRecovery?,
+        isCurrent: () -> Bool, progress: (String) -> Void
     ) async -> [String]? {
         var lines: [String] = []
         var unconfirmedStops = Set(entries.map(\.cluster.name))
@@ -99,12 +116,16 @@ public struct ClusterRuntimeLifecycle: Sendable {
             let outcome: StopOutcome
             if budget.canLaunch {
                 progress(entry.cluster.name)
-                outcome = await stop(entry, budget: budget, isCurrent: isCurrent)
+                let expected = recovery?.candidate(for: entry.cluster)
+                outcome = await stop(entry, budget: budget, expected: expected, isCurrent: isCurrent)
             } else {
                 outcome = .leftToSystemStop
             }
             if outcome != .leftToSystemStop { unconfirmedStops.remove(entry.cluster.name) }
             guard isCurrent() else { return nil }
+            if outcome == .stoppedInOrder, entry.risk == nil, entry.cluster.state == .running {
+                recovery?.didStop(entry.cluster)
+            }
             lines.append(entry.result(outcome))
         }
         return lines
@@ -179,9 +200,11 @@ public struct ClusterRuntimeLifecycle: Sendable {
     }
 
     @MainActor
-    private func stop(_ entry: Entry, budget: ClusterCommandBudget, isCurrent: () -> Bool) async -> StopOutcome {
+    private func stop(
+        _ entry: Entry, budget: ClusterCommandBudget, expected: KubernetesCluster?, isCurrent: () -> Bool
+    ) async -> StopOutcome {
         do {
-            try await commands.stop(name: entry.cluster.name, budget: budget)
+            try await commands.stop(name: entry.cluster.name, budget: budget, expected: expected)
         } catch {
             return .leftToSystemStop
         }

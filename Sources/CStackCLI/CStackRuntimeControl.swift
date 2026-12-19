@@ -69,6 +69,8 @@ struct RuntimeCLI {
     let write: (String) -> Void
     let writeError: (String) -> Void
     var readConfirmation: (() -> Bool)?
+    var acquireRestart: () throws -> ClusterRestartLease? = { nil }
+    var waitForBridge: () async -> Bool = { true }
 
     func run(_ invocation: CStackInvocation, configuration: RuntimeProcessConfiguration) async throws -> Int32 {
         switch invocation.positional.first {
@@ -84,10 +86,25 @@ struct RuntimeCLI {
                 writeError(question + " [y/N] ")
                 guard readConfirmation() else { return 1 }
             }
+            let lease = try acquireRestart()
+            defer { withExtendedLifetime(lease) {} }
             let steps = RuntimeRestartPlan.steps(
                 configuration: configuration, agentRegistered: agentRegistered(), replacingSibling: true)
             let failed = try await apply(steps, preflight: preparation)
             guard failed == 0 else { throw RuntimeControlError.incompleteRestart(failedSteps: failed) }
+            if let plan = preparation.recovery, !plan.names.isEmpty, let readConfirmation {
+                guard await waitForBridge() else {
+                    writeError("The bridge is not ready. Check stopped clusters with cstack doctor.\n")
+                    return 1
+                }
+                var selected = Set<String>()
+                for name in plan.names {
+                    writeError("Start previously running cluster \(name) again? [y/N] ")
+                    if readConfirmation() { selected.insert(name) }
+                }
+                for line in await plan.restore(selected: selected) { write(line + "\n") }
+                if plan.failed { return 1 }
+            }
             write("Runtime restarted. Check with: cstack doctor\n")
         case "stop":
             _ = try await apply(RuntimeRestartPlan.stopSteps(configuration: configuration, replacingSibling: true))
@@ -136,7 +153,16 @@ extension CStackCLI {
                 ? {
                     let answer = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     return answer == "y" || answer == "yes"
-                } : nil
+                } : nil,
+            acquireRestart: { try ClusterRestartLease() },
+            waitForBridge: {
+                let deadline = ContinuousClock.now + .seconds(60)
+                while !Task.isCancelled, ContinuousClock.now < deadline {
+                    if (try? await client.ping()) == true { return true }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                return false
+            }
         )
         return try await cli.run(invocation, configuration: configuration)
     }

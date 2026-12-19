@@ -48,6 +48,15 @@ public actor ClusterOperationLock {
             timer = nil
         }
         defer { timer?.cancel() }
-        try await withCheckedThrowingContinuation { waiters.append((id, $0)) }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { waiters.append((id, $0)) }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+        waiters.remove(at: index).turn.resume(throwing: CancellationError())
     }
 }

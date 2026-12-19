@@ -6,7 +6,23 @@ import Synchronization
 
 public enum ClusterAPIReady {
     public enum Result: Sendable, Equatable {
-        case ready, notReady, connectionFailed
+        case ready, notReady, connectionFailed, missingEndpoint, unreadableConfig, missingContext
+        case invalidCA, timedOut, unexpectedBody
+        case httpStatus(Int)
+
+        public var detail: String? {
+            switch self {
+            case .ready, .notReady: nil
+            case .connectionFailed: "The API connection was refused or reset."
+            case .missingEndpoint: "No API endpoint is available."
+            case .unreadableConfig: "Cannot read ~/.containerstack/kubeconfig."
+            case .missingContext: "The app kubeconfig has no matching context. Use Write Kubeconfig."
+            case .invalidCA: "The cluster CA is missing or invalid. Use Write Kubeconfig."
+            case .timedOut: "The API readiness check timed out."
+            case .httpStatus(let code): "The API returned HTTP \(code) for /readyz."
+            case .unexpectedBody: "The API did not return ok for /readyz."
+            }
+        }
     }
 
     public static let localNetworkHint =
@@ -14,6 +30,7 @@ public enum ClusterAPIReady {
         + "in System Settings > Privacy & Security > Local Network."
 
     static func classify(_ error: NSError) -> Result {
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorTimedOut { return .timedOut }
         if error.domain == NSPOSIXErrorDomain {
             return [Int(ECONNREFUSED), Int(ECONNRESET)].contains(error.code) ? .connectionFailed : .notReady
         }
@@ -57,11 +74,14 @@ public enum ClusterAPIReady {
     static func observe(
         endpoint: URL?, context: String, kubeconfig: URL, timeout: Duration = .seconds(3)
     ) async -> Result {
-        guard let endpoint,
-            let text = try? String(contentsOf: kubeconfig, encoding: .utf8),
-            let encoded = KubeconfigCA.data(context: context, in: text),
+        guard let endpoint else { return .missingEndpoint }
+        guard let text = try? String(contentsOf: kubeconfig, encoding: .utf8) else { return .unreadableConfig }
+        guard KubeconfigCA.entries(of: "contexts", in: text).contains(where: { $0["name"] == context }) else {
+            return .missingContext
+        }
+        guard let encoded = KubeconfigCA.data(context: context, in: text),
             let anchor = KubeconfigCA.certificate(base64: encoded)
-        else { return .notReady }
+        else { return .invalidCA }
 
         let seconds = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
         let configuration = URLSessionConfiguration.ephemeral
@@ -76,8 +96,9 @@ public enum ClusterAPIReady {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         do {
             let (body, response) = try await session.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return .notReady }
-            return String(decoding: body, as: UTF8.self) == "ok" ? .ready : .notReady
+            guard let response = response as? HTTPURLResponse else { return .notReady }
+            guard response.statusCode == 200 else { return .httpStatus(response.statusCode) }
+            return String(decoding: body, as: UTF8.self) == "ok" ? .ready : .unexpectedBody
         } catch {
             return classify(error as NSError)
         }

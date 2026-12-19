@@ -41,7 +41,7 @@ public struct ClusterCommands: Sendable {
     private let spawn: Spawn
     let capabilityCache: ClusterCapabilityCache
     private let mutationOutput: ProcessRunner.OutputMode
-    private let lock: ClusterOperationLock
+    let lock: ClusterOperationLock
     private static let successfulStarts = Mutex([ClusterIdentity: Date]())
 
     public init(
@@ -100,7 +100,7 @@ public struct ClusterCommands: Sendable {
     }
 
     public func stop(name: String) async throws {
-        try await lock.run {
+        try await withMutationLock {
             var cluster = await listedCluster(named: name)
             try Task.checkCancellation()
             try await stopCluster(name: name)
@@ -112,7 +112,7 @@ public struct ClusterCommands: Sendable {
     }
 
     public func stopForRestart(name: String) async throws {
-        try await lock.run {
+        try await withMutationLock {
             userStops.clear(name)
             try await stopCluster(name: name)
         }
@@ -132,9 +132,17 @@ public struct ClusterCommands: Sendable {
         clearStartEvidence(for: name)
     }
 
-    func stop(name: String, budget: ClusterCommandBudget) async throws {
+    func stop(name: String, budget: ClusterCommandBudget, expected: KubernetesCluster?) async throws {
         let timeout = budget.timeoutError(containerPath)
-        try await lock.run(before: budget.latestStart, timeout: timeout) {
+        try await withMutationLock(budget: budget) {
+            if let expected {
+                let listing = try await list(budget: budget)
+                let clusters = try KubernetesCluster.decodeList(Data(listing.utf8))
+                guard let current = clusters.first(where: { $0.name == name }),
+                    current.creationDate == expected.creationDate, current.nodes == expected.nodes,
+                    !current.remove, current.state == .running
+                else { throw ClusterListError.invalid("cluster changed before stop") }
+            }
             let result = try await invoke(timeout: .seconds(120), output: .captureSeparately, budget: budget) {
                 remaining in
                 let grace = min(30, remaining.components.seconds / 3)
@@ -150,8 +158,16 @@ public struct ClusterCommands: Sendable {
         try await run(["delete", "--name", name], timeout: .seconds(5 * 60))
     }
 
-    public func writeConfig(name: String, into target: Kubeconfig = .managed) async throws {
-        try await run(["write-config", "--name", name], timeout: .seconds(30), kubeconfig: target)
+    public func writeConfig(
+        name: String, into target: Kubeconfig = .managed, prepare: @Sendable () throws -> Void = {}
+    ) async throws {
+        try await withMutationLock {
+            try prepare()
+            let result = try await launch(
+                ["cluster", "write-config", "--name", name], timeout: .seconds(30),
+                output: mutationOutput, kubeconfig: target)
+            _ = try checkedOutput(result, subcommand: "write-config")
+        }
     }
 
     @discardableResult
@@ -173,7 +189,7 @@ public struct ClusterCommands: Sendable {
             }
             return text
         }
-        return try await changesState ? lock.run(execute) : execute()
+        return try await changesState ? withMutationLock(execute) : execute()
     }
 
     private struct ClusterIdentity: Hashable {
@@ -190,7 +206,7 @@ public struct ClusterCommands: Sendable {
         }
     }
 
-    private func recordClusterAction(_ action: String, name: String) {
+    func recordClusterAction(_ action: String, name: String) {
         let key = ClusterIdentity(containerPath: containerPath, home: home, name: name)
         switch action {
         case "create", "start":
@@ -214,7 +230,7 @@ public struct ClusterCommands: Sendable {
         }
     }
 
-    private func checkedOutput(_ result: ProcessRunner.Result, subcommand: String) throws -> String {
+    func checkedOutput(_ result: ProcessRunner.Result, subcommand: String) throws -> String {
         guard result.status == 0 else {
             throw ClusterCommandError.failed(
                 command: "cluster \(subcommand)", status: result.status,
@@ -262,10 +278,14 @@ public struct ClusterCommands: Sendable {
         }
     }
 
-    public func prepareKubeconfig() throws {
+    func validateKubeconfigPaths() throws {
         if let managed = Self.fileID(managedKubeconfig.path), managed == Self.fileID(userKubeconfig.path) {
             throw ClusterCommandError.kubeconfigAlias
         }
+    }
+
+    public func prepareKubeconfig() throws {
+        try validateKubeconfigPaths()
         try FileManager.default.createDirectory(
             at: managedKubeconfig.deletingLastPathComponent(), withIntermediateDirectories: true)
         let descriptor = open(managedKubeconfig.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)

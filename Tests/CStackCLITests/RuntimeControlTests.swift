@@ -121,6 +121,54 @@ struct RuntimeControlTests {
         #expect(fake.events == ["bridge stop", "Docker bridge stopped. Apple Container is still running.\n"])
     }
 
+    @Test(arguments: [true, false])
+    func interactiveRestartOffersOnlyAfterBridgeIsReady(accept: Bool) async throws {
+        let fake = FakeRuntimeControl()
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let stopped = Mutex(false)
+        let starts = Mutex(0)
+        let commands = ClusterCommands(
+            containerPath: fake.configuration.containerPath, home: home, environment: [:],
+            spawn: { launch in
+                if launch.arguments.last == "--help" {
+                    return .init(status: 0, output: "USAGE: cluster \(launch.arguments[1])")
+                }
+                if launch.arguments.last == "json" {
+                    let state = stopped.withLock { $0 } ? "stopped" : "running"
+                    return .init(
+                        status: 0,
+                        output: """
+                            [{"configuration":{"name":"dev","creationDate":"2026-11-01T00:00:00Z",
+                            "kubernetesVersion":"v1","remove":false,"sharedImageStore":false,
+                            "nodes":[{"name":"dev","roles":["control-plane"]}]},
+                            "status":{"state":"\(state)","nodes":[{"name":"dev","status":"\(state)"}]}}]
+                            """)
+                }
+                if launch.arguments.contains("stop") { stopped.withLock { $0 = true } }
+                if launch.arguments.contains("start") { starts.withLock { $0 += 1 } }
+                return .init(status: 0, output: "v1")
+            }, capabilityCache: .init(), lock: .init())
+        fake.clusters = ClusterRuntimeLifecycle(commands: commands)
+        var cli = fake.cli
+        var prompts = 0
+        cli.readConfirmation = {
+            prompts += 1
+            if prompts == 1 { return true }
+            #expect(fake.events.contains("ready"))
+            return accept
+        }
+        cli.waitForBridge = {
+            #expect(fake.events.contains("bridge start"))
+            fake.events.append("ready")
+            return true
+        }
+        let invocation = CStackInvocation(arguments: ["runtime", "restart"])
+        #expect(try await cli.run(invocation, configuration: fake.configuration) == 0)
+        #expect(prompts == 2)
+        #expect(starts.withLock { $0 } == (accept ? 1 : 0))
+    }
+
     @Test func terminalPromptDefaultsToNo() async throws {
         let fake = FakeRuntimeControl()
         var cli = fake.cli

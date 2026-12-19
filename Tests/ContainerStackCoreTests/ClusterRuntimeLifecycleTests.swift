@@ -187,7 +187,7 @@ struct ClusterRuntimeLifecycleTests {
         #expect(
             result
                 == (proven
-                    ? "Cluster dev stops and stays stopped."
+                    ? "Cluster dev stops. You can choose whether to start it again after restart."
                     : "Cluster dev has more than one node and may not start again."))
         #expect(
             recorder.launches.contains {
@@ -257,6 +257,59 @@ struct ClusterRuntimeLifecycleTests {
         let result = await makeLifecycle(home, recorder, clock: clock).stopClusters()
         #expect(result == ["first: stopped in order", "second: left to system stop"])
         #expect(recorder.launches.filter { $0.arguments.contains("--name") }.count == 1)
+    }
+
+    @Test(arguments: ["selected", "declined", "replaced", "manual", "failed", "cancelled", "start failed"])
+    func restoresOnlyEligibleClustersAfterConfirmation(scenario: String) async throws {
+        let home = try TemporaryHome()
+        let before = clusterInventory(
+            cluster("dev"), cluster("old", state: "stopped"), cluster("temp", remove: true),
+            cluster("broken", state: "degraded"), cluster("unstable", count: 2))
+        let after = clusterInventory(cluster("dev", day: scenario == "replaced" ? 2 : 1, state: "stopped"))
+        let restarted = Mutex(false)
+        let recorder = ClusterSpawnRecorder { launch in
+            if launch.arguments.last == "json" {
+                return .init(status: 0, output: restarted.withLock { $0 } ? after : before)
+            }
+            if launch.arguments.contains("--name"), launch.arguments.contains("start"), scenario == "start failed" {
+                return .init(status: 1, output: "", errorOutput: "fixture failure")
+            }
+            if launch.arguments.contains("--name"), launch.arguments.contains("dev"), scenario == "failed" {
+                return .init(status: 1, output: "")
+            }
+            return capabilityReply(launch.arguments)
+        }
+        let lifecycle = makeLifecycle(home, recorder)
+        let preparation = await lifecycle.preflight()
+        _ = await lifecycle.stopClusters(preflight: preparation)
+        restarted.withLock { $0 = true }
+        let plan = try #require(preparation.recovery)
+        #expect(plan.names == (scenario == "failed" ? [] : ["dev"]))
+        if scenario == "manual" {
+            let stopped = try #require(KubernetesCluster.decodeList(Data(after.utf8)).first)
+            ClusterUserStops(home: home.url).record(stopped)
+        }
+        let lines = await plan.restore(
+            selected: scenario == "declined" ? [] : ["dev", "old", "temp", "unstable"],
+            isCurrent: { scenario != "cancelled" })
+        let starts = recorder.launches.filter {
+            $0.arguments.prefix(2) == ["cluster", "start"] && $0.arguments.contains("--name")
+        }
+        #expect(starts.count == (["selected", "start failed"].contains(scenario) ? 1 : 0))
+        #expect(plan.failed == (scenario == "start failed"))
+        if scenario == "selected" { #expect(lines.first?.contains("started") == true) }
+        #expect(plan.names.isEmpty)
+    }
+
+    @Test func restartLeaseExcludesOtherPlansUntilRelease() throws {
+        let home = try TemporaryHome()
+        let root = home.url
+        do {
+            let lease = try ClusterRestartLease(home: root)
+            defer { withExtendedLifetime(lease) {} }
+            #expect(throws: (any Error).self) { try ClusterRestartLease(home: root) }
+        }
+        _ = try ClusterRestartLease(home: root)
     }
 
     private func makeLifecycle(

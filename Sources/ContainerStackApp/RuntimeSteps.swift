@@ -38,6 +38,9 @@ struct RuntimeSteps {
             }
     var confirmClusterRestart: @MainActor (String) async -> Bool = { _ in false }
 
+    var acquireRestart: @MainActor () throws -> ClusterRestartLease? = { nil }
+    var chooseClusters: @MainActor ([String]) async -> Set<String> = { _ in [] }
+
     static func live(client: DockerAPIClient) -> RuntimeSteps {
         RuntimeSteps(
             control: { try await RuntimeShell.perform($0) },
@@ -98,7 +101,9 @@ struct RuntimeSteps {
                         continuation.resume(returning: response == .alertSecondButtonReturn)
                     }
                 }
-            }
+            },
+            acquireRestart: { try ClusterRestartLease() },
+            chooseClusters: { await ClusterRecoveryAlert.choose($0) }
         )
     }
 

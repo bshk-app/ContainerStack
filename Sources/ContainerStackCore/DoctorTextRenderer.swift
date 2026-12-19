@@ -35,9 +35,10 @@ public enum DoctorTextRenderer {
     /// F-003 omits checks skipped by the runtime gate. An unsupported Kubernetes check
     /// still reports the capability result.
     private static func lines(of check: DiagnosticCheck) -> [String] {
-        if check.verdict == .skipped {
-            return check.id == .clusters && check.summary == ClusterDiagnostics.unsupportedSummary
-                ? [check.summary] : []
+        if check.verdict == .skipped,
+            check.id != .clusters || check.summary != ClusterDiagnostics.unsupportedSummary
+        {
+            return []
         }
         let detail = check.detail
         var lines = [check.summary]

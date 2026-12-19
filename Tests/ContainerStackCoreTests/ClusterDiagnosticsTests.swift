@@ -162,7 +162,8 @@ struct ClusterDiagnosticsTests {
         } else {
             #expect(check.verdict == .skipped)
             let report = DiagnosticReport(checks: [check], ranAt: .distantPast)
-            #expect(DoctorTextRenderer.render(report) == "Kubernetes: not supported by this runtime")
+            #expect(DoctorTextRenderer.render(report).hasPrefix("Kubernetes: not supported by this runtime"))
+            #expect(DoctorTextRenderer.render(report).contains("/fake/container"))
         }
     }
 

@@ -37,7 +37,11 @@ struct KubernetesView: View {
     private var inventoryContent: some View {
         switch model.availability {
         case .noClusterStart:
-            status(ClusterCapability.noClusterStart.description)
+            status(model.capabilityMessage)
+            Spacer()
+        case .probeUnavailable:
+            status(model.capabilityMessage)
+            Button("Retry") { Task { await model.refresh() } }
             Spacer()
         case .runtimeNotRunning:
             status(ClusterCapability.runtimeNotRunning.description)

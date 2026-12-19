@@ -110,8 +110,18 @@ running. **Restart Runtime** and `cstack runtime restart` try to stop clusters o
 first, with workers before the control plane. A cluster marked `left to system stop`
 is left for the runtime to stop. A Mac reboot also stops clusters.
 
-After a restart or reboot, clusters stay stopped. Start them again from **Kubernetes**
-or with `cstack cluster start dev`. Normal clusters keep their Kubernetes objects
+After a successful **Restart Runtime**, select the clusters to start again and
+click **Start Selected**, or choose **Keep Stopped**. No cluster is selected by
+default. In a terminal, `cstack runtime restart` asks about each cluster. Press
+Enter to keep it stopped. Automatic recovery, a reboot and `cstack runtime restart --yes`
+leave clusters stopped. Start them later from **Kubernetes** or with `cstack cluster start dev`.
+
+The offer covers running clusters that ContainerStack stopped in order. It excludes
+degraded clusters, disposable nodes and multi-node clusters without a confirmed
+stable endpoint. ContainerStack checks the creation date and nodes again before
+starting a cluster. Doctor reports API readiness separately from the start result.
+
+Normal clusters keep their Kubernetes objects
 and volume data. There are two exceptions to plan for before a stop:
 
 - A cluster created with the native `container cluster create --rm` loses its nodes
@@ -147,6 +157,11 @@ context for it. **Delete** is available during this period. If the API is still
 unavailable after the minute, the row shows **API not ready** and offers
 **Write Kubeconfig** and **Restart**.
 
+If the runtime command check fails temporarily, use **Retry**. If the API check
+fails, the row and Doctor can distinguish an unreadable kubeconfig, a missing
+context, an invalid certificate authority, a timeout and an HTTP error. A refused
+or reset connection can also mean the API is still starting.
+
 The Local Network message reads:
 
 > Likely cause: the runtime has no Local Network permission. Allow container-runtime-linux
@@ -170,6 +185,8 @@ ready, and missing contexts. If the list is empty, it shows
 **Kubernetes: not supported by this runtime**. The memory check includes the
 limits of running nodes.
 
-Run one cluster change at a time. The app and separate terminal commands can write the
-same kubeconfig at the same time and lose a context. Wait for each change to finish
-before starting the next one.
+The app and `cstack` share a lock for cluster changes and kubeconfig writes.
+If another operation holds it for 30 seconds, retry when that operation finishes.
+Only one runtime restart can run at a time. Other tools, including the native
+`container` command, do not use these locks. Avoid editing kubeconfig with those
+tools while a cluster operation is in progress.

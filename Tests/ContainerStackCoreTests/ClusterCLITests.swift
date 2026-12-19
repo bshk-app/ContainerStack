@@ -198,7 +198,8 @@ struct ClusterCLITests {
         let (status, output, _) = try await run(["start", "dev"], recorder)
 
         #expect(status == 69)
-        #expect(output.standardError == "cstack cluster: This runtime has no cluster start; update ContainerStack\n")
+        #expect(output.standardError.contains("/opt/runtime/bin/container"))
+        #expect(output.standardError.contains("lacks cluster start or stop"))
         #expect(clusterLaunches(recorder).isEmpty)
     }
 

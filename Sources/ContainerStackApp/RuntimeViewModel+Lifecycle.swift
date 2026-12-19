@@ -281,6 +281,15 @@ extension RuntimeViewModel {
         runtimeRecoveryRequested = false
         isRestarting = true
         runtimeFailure = nil
+        let lease: ClusterRestartLease?
+        do {
+            lease = bridgeOnly ? nil : try steps.acquireRestart()
+        } catch {
+            isRestarting = false
+            serviceMessage = "Cannot restart runtime. \(error)"
+            return false
+        }
+        defer { withExtendedLifetime(lease) {} }
         var clusterResult: [String]?
         defer {
             if lifecycle.isCurrent(token) {
@@ -291,6 +300,23 @@ extension RuntimeViewModel {
         let configuration = runtimeConfiguration()
         clusterResult = bridgeOnly ? nil : await stopClusters(configuration, token: token, preflight: clusterPreflight)
         guard lifecycle.isCurrent(token) else { return false }
+        let ready = await restartServices(
+            configuration: configuration, replacingSibling: replacingSibling, bridgeOnly: bridgeOnly, token: token)
+        guard ready, let plan = clusterPreflight.recovery, !plan.names.isEmpty else { return ready }
+        let selection = await self.steps.chooseClusters(plan.names)
+        guard lifecycle.isCurrent(token), !Task.isCancelled else { return false }
+        let lines = await plan.restore(
+            selected: selection, isCurrent: { self.lifecycle.isCurrent(token) },
+            progress: { self.runtimeMessage = "Starting cluster \($0)…" })
+        guard lifecycle.isCurrent(token) else { return false }
+        clusterResult?.append(contentsOf: lines)
+        runtimeMessage = "Runtime restarted."
+        return true
+    }
+
+    private func restartServices(
+        configuration: RuntimeProcessConfiguration, replacingSibling: Bool, bridgeOnly: Bool, token: Int
+    ) async -> Bool {
         // A helper still alive here would make the `.startBridge` step a silent no-op (#71).
         await endRuntimeHelper()
         guard lifecycle.isCurrent(token) else { return false }

@@ -35,9 +35,10 @@ struct ClusterKubeconfig {
     }
 
     func add(name: String) async throws {
-        try checkAdd(name: name)
-        try prepareEmptyUserConfig()
-        try await commands.writeConfig(name: name, into: .userDefault)
+        try await commands.writeConfig(name: name, into: .userDefault) {
+            try checkAdd(name: name)
+            try prepareEmptyUserConfig()
+        }
     }
 
     func writeManaged(name: String) async throws {

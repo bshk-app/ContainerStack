@@ -6,11 +6,14 @@ import Testing
 /// machine. Both the helper and the app act on it, so it is judged here once.
 @Suite("Judging the Apple Container version")
 struct ContainerVersionCheckTests {
-    private let real = "container CLI version 1.7.1 (build: release, commit: 17bb57e)"
+    /// What the pinned fork release reports. Moving the pin without updating it fails the test.
+    private let real = "container CLI version 1.8.0 (build: release, commit: 5b01c01)"
 
     @Test("the pinned version inside the sentence is supported")
     func exactVersionIsSupported() {
-        #expect(ContainerVersionCheck.verdict(reportedVersion: real, expected: "1.7.1") == .supported)
+        #expect(
+            ContainerVersionCheck.verdict(
+                reportedVersion: real, expected: RuntimeProcessConfiguration.pinnedContainerVersion) == .supported)
     }
 
     /// The reason this is not `contains`: Apple has shipped a tenth patch before, and a check
@@ -51,7 +54,7 @@ struct ContainerVersionCheckTests {
 
     @Test("surrounding whitespace does not decide the verdict")
     func outputIsTrimmed() {
-        #expect(ContainerVersionCheck.verdict(reportedVersion: "  \(real)\n", expected: "1.7.1") == .supported)
+        #expect(ContainerVersionCheck.verdict(reportedVersion: "  \(real)\n", expected: "1.8.0") == .supported)
     }
 
     @Test("a supported runtime has nothing to say")

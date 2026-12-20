@@ -24,13 +24,13 @@ set -euo pipefail
 # Unlike prepare-v1-runtime.sh this touches no running service and moves no
 # data: it only writes inside its own cache directory.
 
-readonly CONTAINER_VERSION="1.7.1"
+readonly CONTAINER_VERSION="1.8.0"
 # A fork build, not Apple's package. prepare-v1-runtime.sh says why.
-# The fork reports the same `container --version` as Apple's 1.7.1, so the
+# The fork reports the same `container --version` as Apple's 1.8.0, so the
 # cache key is the tag, which names the build exactly.
 readonly CONTAINER_REPOSITORY="beshkenadze/container"
-readonly CONTAINER_TAG="${CONTAINER_VERSION}-bshk.3"
-readonly CONTAINER_PKG_SHA256="cbce0e28a18ec51d126a5701e993de427e0f7d131189b4aa324ea24e532bfe4d"
+readonly CONTAINER_TAG="${CONTAINER_VERSION}-bshk.1"
+readonly CONTAINER_PKG_SHA256="e8feb4daffdb62813330be0eec9ecf9a5156705c4e16b999f8b5e19a7948cf37"
 readonly CONTAINER_PKG="container-${CONTAINER_TAG}-installer-signed.pkg"
 readonly CONTAINER_URL="https://github.com/${CONTAINER_REPOSITORY}/releases/download/${CONTAINER_TAG}/${CONTAINER_PKG}"
 

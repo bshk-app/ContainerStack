@@ -9,14 +9,14 @@ The pin lives in these places, and they must agree:
 | | |
 |---|---|
 | `scripts/prepare-v1-runtime.sh` | `SOCKTAINER_REV` — the bridge |
-| `RuntimeProcessConfiguration.pinnedContainerVersion` | Apple Container, currently `1.7.1` |
-| `scripts/prepare-container-runtime.sh`, `scripts/prepare-v1-runtime.sh`, `scripts/prepare-benchmark-host.sh`, the `container@1.7.1` formula | the fork release tag, currently `1.7.1-bshk.3` |
+| `RuntimeProcessConfiguration.pinnedContainerVersion` | Apple Container, currently `1.8.0` |
+| `scripts/prepare-container-runtime.sh`, `scripts/prepare-v1-runtime.sh`, `scripts/prepare-benchmark-host.sh`, the `container@1.8.0` formula | the fork release tag, currently `1.8.0-bshk.1` |
 
-Each fork build reports `1.7.1`, so `pinnedContainerVersion` cannot tell two of
+Each fork build reports `1.8.0`, so `pinnedContainerVersion` cannot tell two of
 them apart. Change the tag in all four files together, with the sha256 in
 `prepare-container-runtime.sh` and in the formula, and the commit in
 `prepare-benchmark-host.sh`. Before merging the release PR, compare the installer
-URL, version and SHA-256 in the [public tap](https://github.com/bshk-app/homebrew-tap/blob/main/Formula/container%401.7.1.rb)
+URL, version and SHA-256 in the [public tap](https://github.com/bshk-app/homebrew-tap/blob/main/Formula/container%401.8.0.rb)
 with the package in `prepare-container-runtime.sh`. The cask resolves its dependency
 from `bshk-app/tap` even if a personal tap has a newer formula with the same name.
 
@@ -35,22 +35,22 @@ There are exactly two ways to make the pin reach a user.
 ## Channel 1 — Homebrew, via a versioned formula (current default)
 
 Homebrew's own answer to pinning is to put the version in the formula's **name**:
-`node@20`, `postgresql@16`. So the tap carries `container@1.7.1`.
+`node@20`, `postgresql@16`. So the tap carries `container@1.8.0`.
 
 The formula installs a fork build, not Apple's release: `beshkenadze/container`,
-release `1.7.1-bshk.3`. The fork adds cluster start and stop commands and
+release `1.8.0-bshk.1`. The fork adds cluster start and stop commands and
 protects stored data when names differ only in case. It also uses containerization
-0.54.0 with a ReadStream fix and a bearer token reuse fix, and async-http-client
+0.60.1 with a ReadStream fix and a bearer token reuse fix, and async-http-client
 with four early-response fixes. Without the dependency fixes, the memory of
 `container-core-images` grows with each image push, and each blob upload sends
-its body two times. The fork has the same XPC API as Apple's 1.7.1. Move back to
+its body two times. The fork has the same XPC API as Apple's 1.8.0. Move back to
 Apple's release when an Apple Container release contains these fixes.
 
-The formula lives in `bshk-app/homebrew-tap` as `Formula/container@1.7.1.rb` and
+The formula lives in `bshk-app/homebrew-tap` as `Formula/container@1.8.0.rb` and
 **only** there — a second copy in this repo would be one more pin to drift out of
 sync, which is the failure this whole page exists to prevent. The link back to
 the source is `RuntimeProcessConfiguration.pinnedContainerVersion`, which must
-name the same version. The cask depends on `bshk-app/tap/container@1.7.1`; the
+name the same version. The cask depends on `bshk-app/tap/container@1.8.0`; the
 package that the formula downloads comes from `beshkenadze/container`.
 
 Note what is and is not generated. `zamokctl cask` renders and pushes the **cask**
@@ -72,7 +72,7 @@ The dependency is declared on the Zamok product, not in a file here: set
 `["bshk-app/tap/container@#{container}"]` and the
 generated cask carries `depends_on formula:` on the next regeneration. The app
 finds the formula at the stable
-`/opt/homebrew/opt/container@1.7.1/bin/container`, which is first in
+`/opt/homebrew/opt/container@1.8.0/bin/container`, which is first in
 `RuntimeProcessConfiguration.containerSearchPaths`.
 
 Bumping the version means a new formula file, a new `pinnedContainerVersion`, and

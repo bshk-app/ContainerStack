@@ -122,10 +122,10 @@ public struct ClusterCLI: Sendable {
             }
         case .create(let name, let options):
             try await commands.create(name: name, options: options)
-            return try await apiReadyAfterStart(name) ? 0 : 1
+            return try await waitForAPI(name) ? 0 : 1
         case .start(let name):
             try await commands.start(name: name)
-            return try await apiReadyAfterStart(name) ? 0 : 1
+            return try await waitForAPI(name) ? 0 : 1
         case .stop(let name):
             try await commands.stop(name: name)
         case .remove(let name):
@@ -138,7 +138,8 @@ public struct ClusterCLI: Sendable {
         return 0
     }
 
-    private func apiReadyAfterStart(_ name: String) async throws -> Bool {
+    /// Waits for the started cluster's API on its published endpoint and explains a failure.
+    public func waitForAPI(_ name: String) async throws -> Bool {
         let cluster = try await KubernetesCluster.decodeList(Data(commands.list().utf8)).first { $0.name == name }
         let recovery = "To recover, run 'cstack cluster stop \(name)', then 'cstack cluster start \(name)'."
         guard let cluster else {

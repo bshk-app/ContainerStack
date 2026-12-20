@@ -121,8 +121,8 @@ struct RuntimeControlTests {
         #expect(fake.events == ["bridge stop", "Docker bridge stopped. Apple Container is still running.\n"])
     }
 
-    @Test(arguments: [true, false])
-    func interactiveRestartOffersOnlyAfterBridgeIsReady(accept: Bool) async throws {
+    @Test(arguments: [(true, true), (true, false), (false, false)])
+    func interactiveRestartOffersOnlyAfterBridgeIsReady(accept: Bool, apiReady: Bool) async throws {
         let fake = FakeRuntimeControl()
         let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }
@@ -163,10 +163,18 @@ struct RuntimeControlTests {
             fake.events.append("ready")
             return true
         }
+        var apiChecks: [String] = []
+        cli.waitForClusterAPI = { name in
+            apiChecks.append(name)
+            return apiReady
+        }
         let invocation = CStackInvocation(arguments: ["runtime", "restart"])
-        #expect(try await cli.run(invocation, configuration: fake.configuration) == 0)
+        let status = try await cli.run(invocation, configuration: fake.configuration)
+        #expect(status == (accept && !apiReady ? 1 : 0))
         #expect(prompts == 2)
         #expect(starts.withLock { $0 } == (accept ? 1 : 0))
+        #expect(apiChecks == (accept ? ["dev"] : []))
+        #expect(fake.events.contains { $0.hasPrefix("Runtime restarted") } == (status == 0))
     }
 
     @Test func terminalPromptDefaultsToNo() async throws {

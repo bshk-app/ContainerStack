@@ -71,6 +71,7 @@ struct RuntimeCLI {
     var readConfirmation: (() -> Bool)?
     var acquireRestart: () throws -> ClusterRestartLease? = { nil }
     var waitForBridge: () async -> Bool = { true }
+    var waitForClusterAPI: (String) async -> Bool = { _ in true }
 
     func run(_ invocation: CStackInvocation, configuration: RuntimeProcessConfiguration) async throws -> Int32 {
         switch invocation.positional.first {
@@ -103,7 +104,9 @@ struct RuntimeCLI {
                     if readConfirmation() { selected.insert(name) }
                 }
                 for line in await plan.restore(selected: selected) { write(line + "\n") }
-                if plan.failed { return 1 }
+                var apiReady = true
+                for name in plan.started where !(await waitForClusterAPI(name)) { apiReady = false }
+                if plan.failed || !apiReady { return 1 }
             }
             write("Runtime restarted. Check with: cstack doctor\n")
         case "stop":
@@ -162,6 +165,21 @@ extension CStackCLI {
                     try? await Task.sleep(for: .seconds(1))
                 }
                 return false
+            },
+            waitForClusterAPI: { name in
+                let cluster = ClusterCLI(
+                    commands: ClusterCommands(
+                        containerPath: configuration.containerPath,
+                        home: FileManager.default.homeDirectoryForCurrentUser,
+                        environment: ProcessInfo.processInfo.environment),
+                    write: writeRuntimeOutput,
+                    writeError: { FileHandle.standardError.write(Data($0.utf8)) })
+                do {
+                    return try await cluster.waitForAPI(name)
+                } catch {
+                    FileHandle.standardError.write(Data("cstack runtime: \(name): \(error)\n".utf8))
+                    return false
+                }
             }
         )
         return try await cli.run(invocation, configuration: configuration)

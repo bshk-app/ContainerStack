@@ -81,7 +81,7 @@ tasks:
       - swift build --product ContainerStackRuntime
 
   build:app:
-    desc: Stage an unsigned .app bundle into build/
+    desc: Stage an unsigned app with the pinned Apple Container runtime in build/
     deps: [runtime:check]
     cmds:
       - |

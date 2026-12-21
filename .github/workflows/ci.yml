@@ -121,6 +121,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test runtime package and cask metadata
+        run: ./scripts/test-bundled-runtime.sh
+
       - name: Test staged cluster plugin checks
         run: ./scripts/test-staged-cluster-plugins.sh
 

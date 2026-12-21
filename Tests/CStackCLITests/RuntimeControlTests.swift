@@ -114,6 +114,28 @@ struct RuntimeControlTests {
         }
     }
 
+    @Test func startUsesTheBundledRuntimeBeforeTheBridge() async throws {
+        let fake = FakeRuntimeControl()
+        let root = "/Applications/Container Stack.app/Contents/Resources/container"
+        let config = RuntimeProcessConfiguration(
+            containerPath: root + "/bin/container", socktainerPath: "/bridge", containerInstallRoot: root)
+        let start = CStackInvocation(arguments: ["runtime", "start"])
+        #expect(try await fake.cli.run(start, configuration: config) == 0)
+        #expect(
+            fake.events.prefix(2) == ["system start --enable-kernel-install --install-root \(root)", "bridge start"])
+    }
+
+    @Test func startDoesNotRewriteAnOlderServersLaunchPlist() async throws {
+        let fake = FakeRuntimeControl()
+        var cli = fake.cli
+        cli.systemStatus = { "status running\nserver.version 1.7.1" }
+        let config = RuntimeProcessConfiguration(
+            containerPath: "/app/bin/container", socktainerPath: "/bridge", containerInstallRoot: "/app")
+        #expect(try await cli.run(.init(arguments: ["runtime", "start"]), configuration: config) == 1)
+        #expect(fake.events.count == 1)
+        #expect(fake.events.first?.contains("1.7.1") == true)
+    }
+
     @Test func stopFromAPipeOnlyStopsTheBridge() async throws {
         let fake = FakeRuntimeControl()
         let invocation = CStackInvocation(arguments: ["runtime", "stop"])
@@ -221,6 +243,7 @@ private final class FakeRuntimeControl {
                 }
                 return nil
             },
+            systemStatus: { "" },
             agentRegistered: { false },
             write: { self.events.append($0) },
             writeError: { self.events.append($0) },

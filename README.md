@@ -26,20 +26,31 @@ Kubernetes sidebar or with `cstack cluster`.
 <p align="center"><sub>Searchable image inventory with run, delete, size, architecture, and usage details.</sub></p>
 
 
+## Install and update
+
+Download [ContainerStack](https://github.com/bshk-app/ContainerStack/releases/latest)
+or install the Homebrew cask. Bundled builds carry Apple Container and the Docker
+bridge together. Sparkle updates both with the app. You can keep an existing
+Homebrew runtime installed.
+
+If the sidebar says **Update ready**, save your work and choose **Restart**.
+This switches the running services to the bundled runtime. Stopping disposable
+containers (`--rm`) deletes their writable layers. The app keeps the existing data
+directory. See [runtime distribution](docs/apple-container-distribution.md).
+
 ## Build
 
-Requires macOS 26 and Swift 6.2+.
+Requires macOS 26 on Apple Silicon and Swift 6.2+.
 
 ```sh
-swift build --product ContainerStack
-swift build --product cstack
-swift build --product ContainerStackRuntime
+scripts/prepare-v1-runtime.sh build-socktainer
 scripts/stage-containerstack-app.sh build/ContainerStack.app
 open build/ContainerStack.app
 ```
 
-`stage-containerstack-app.sh` needs a socktainer binary. Build the pinned
-revision with `scripts/prepare-v1-runtime.sh`, or set `SOCKTAINER_BINARY`.
+The staging script downloads and verifies the pinned runtime on the first build.
+Set `SOCKTAINER_BINARY` to reuse a matching bridge build. Docker CLI and Compose
+are separate tools.
 
 ## Socket
 
@@ -78,5 +89,5 @@ from the same extracted Markdown file.
 ## License
 
 MIT. Lucide icons are ISC (`Sources/ContainerStackApp/Resources/Lucide/LICENSE`).
-The staged socktainer sidecar is Apache-2.0; its license is copied next to the
-binary at staging time.
+The app includes the Apache-2.0 licenses for socktainer and Apple Container,
+along with the runtime's notice file.

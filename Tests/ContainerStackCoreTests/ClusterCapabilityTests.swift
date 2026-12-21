@@ -40,12 +40,13 @@ struct ClusterCapabilityTests {
         ).capability()
     }
 
-    @Test func upgradeAdviceMatchesRuntime() {
+    @Test func runtimeAdviceFavorsBundledCopy() {
         let version = RuntimeProcessConfiguration.pinnedContainerVersion
         let path = "/opt/homebrew/opt/container@\(version)/bin/container"
         let message = ClusterCapability.noClusterStart.message(containerPath: path)
         #expect(message.contains(path))
-        #expect(message.contains("brew upgrade bshk-app/tap/container@\(version)"))
+        #expect(message.contains("bundled"))
+        #expect(!message.contains("brew upgrade"))
         let bundled = "/Applications/ContainerStack.app/Contents/Resources/container/bin/container"
         #expect(ClusterCapability.noClusterStart.message(containerPath: bundled).contains("Update ContainerStack"))
     }

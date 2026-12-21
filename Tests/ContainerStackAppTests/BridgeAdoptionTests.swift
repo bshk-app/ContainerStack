@@ -9,6 +9,27 @@ struct BridgeAdoptionTests {
     private let shipped = RuntimeHelperIdentity(bundleVersion: "1.0", digest: "aaaa111122223333")
     private let older = RuntimeHelperIdentity(bundleVersion: "0.9", digest: "bbbb222233334444")
 
+    @Test func switchingFromHomebrewWaitsForAnExplicitRestart() async {
+        let model = RuntimeViewModel()
+        let config = RuntimeProcessConfiguration(
+            containerPath: "/app/bin/container", socktainerPath: "/app/socktainer", containerInstallRoot: "/app")
+        model.steps.systemStatus = { _ in "" }
+        #expect(await model.deferBundledUpdate(config, adoptingBridge: true))
+        #expect(await model.deferBundledUpdate(config) == false)
+        model.steps.systemStatus = { _ in "status running\nserver.version 1.7.1\npaths.installRoot /opt/homebrew" }
+        #expect(await model.deferBundledUpdate(config))
+        #expect(model.runtimeUpdateMessage?.contains("1.7.1") == true)
+        model.steps.clusterPreflight = { _, _ in .empty }
+        model.steps.confirmClusterRestart = { warning in
+            #expect(warning.contains("--rm"))
+            return false
+        }
+        #expect(await model.confirmRuntimeRestart() == nil)
+        model.steps.systemStatus = { _ in "status running\npaths.installRoot /app/" }
+        #expect(await model.deferBundledUpdate(config) == false)
+        #expect(model.runtimeUpdateMessage == nil)
+    }
+
     @Test("An answering socket with no named holder is reported as foreign")
     func unnamedHolderIsReportedAsForeign() async {
         let model = RuntimeViewModel()

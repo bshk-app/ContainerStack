@@ -7,7 +7,7 @@
   "appBundle": "ContainerStack.app",
   "binary": [{ "inApp": "Contents/MacOS/cstack" }],
   "dependsOnMacOS": true,
-  "dependsOnFormulae": ["bshk-app/tap/container@#{container}"],
+  "dependsOnFormulae": [],
   "livecheck": true,
   "livecheckUrl": "https://bshk-app.github.io/ContainerStack/appcast/stable.xml",
   "livecheckStrategy": "sparkle",

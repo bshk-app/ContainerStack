@@ -8,12 +8,9 @@ readonly BUILD_NUMBER="${BUILD_NUMBER:-1}"
 readonly SOCKTAINER_BINARY="${SOCKTAINER_BINARY:-${HOME}/.local/bin/socktainer}"
 readonly SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}"
 
-# Vendoring the Apple Container runtime into the bundle. Off by default: the
-# Homebrew channel pins the version through a keg-only `container@1.8.0`
-# formula, which costs ~30 MB instead of ~500 MB. Turn it on for a standalone
-# .app handed out outside Homebrew, where nothing else can guarantee the
-# version. See docs/apple-container-distribution.md.
-readonly VENDOR_CONTAINER_RUNTIME="${VENDOR_CONTAINER_RUNTIME:-0}"
+# Sparkle and Homebrew distribute the same self-contained app.
+# Developers can explicitly stage a thin bundle for a system-runtime test.
+readonly VENDOR_CONTAINER_RUNTIME="${VENDOR_CONTAINER_RUNTIME:-1}"
 readonly CONTAINER_RUNTIME_ROOT="${CONTAINER_RUNTIME_ROOT:-}"
 
 output_bundle="${1:-${ROOT}/build/ContainerStack.app}"
@@ -33,18 +30,23 @@ require_command install
 require_command perl
 require_command plutil
 [[ -x "$SOCKTAINER_BINARY" ]] || {
-    printf 'Socktainer binary not found: %s\nRun prepare-v1-runtime.sh first.\n' "$SOCKTAINER_BINARY" >&2
+    printf 'Socktainer binary not found: %s\nRun scripts/prepare-v1-runtime.sh build-socktainer first.\n' "$SOCKTAINER_BINARY" >&2
     exit 1
 }
 container_runtime_root=""
-if [[ "$VENDOR_CONTAINER_RUNTIME" != "0" ]]; then
-    container_runtime_root="${CONTAINER_RUNTIME_ROOT:-$("${ROOT}/scripts/prepare-container-runtime.sh" --print)}"
-    [[ -x "$container_runtime_root/bin/container" ]] || {
-        printf 'Vendored Apple Container not found: %s\n' "$container_runtime_root" >&2
-        printf 'Run scripts/prepare-container-runtime.sh first.\n' >&2
-        exit 1
-    }
-fi
+case "$VENDOR_CONTAINER_RUNTIME" in
+    1)
+        if [[ -n "$CONTAINER_RUNTIME_ROOT" ]]; then
+            "$ROOT/scripts/prepare-container-runtime.sh" --check "$CONTAINER_RUNTIME_ROOT"
+            container_runtime_root="$CONTAINER_RUNTIME_ROOT"
+        else
+            "$ROOT/scripts/prepare-container-runtime.sh"
+            container_runtime_root="$("$ROOT/scripts/prepare-container-runtime.sh" --print)"
+        fi
+        ;;
+    0) ;;
+    *) printf 'VENDOR_CONTAINER_RUNTIME must be 0 or 1\n' >&2; exit 1 ;;
+esac
 
 if [[ -e "$output_bundle" ]]; then
     mv "$output_bundle" "${output_bundle}.previous.$(date +%Y%m%d-%H%M%S)"
@@ -142,26 +144,16 @@ otool -l "$output_bundle/Contents/MacOS/ContainerStack" \
 if [[ -n "$container_runtime_root" ]]; then
     printf '== staging vendored Apple Container ==\n'
     ditto "$container_runtime_root" "$output_bundle/Contents/Resources/container"
+    "$ROOT/scripts/prepare-container-runtime.sh" --check "$output_bundle/Contents/Resources/container"
     "$ROOT/scripts/check-staged-cluster-plugins.sh" "$output_bundle"
     python3 "$ROOT/scripts/runtime-entitlements.py" check "$output_bundle"
 fi
 
-# Assert the provenance of the sidecar that actually landed in the bundle.
-#
-# socktainer stamps BUILD_GIT_COMMIT into itself (its Package.swift reads it,
-# and prepare-v1-runtime.sh passes it), so the staged binary can be asked what
-# it is instead of inferring it from some checkout's HEAD. Inferring was the
-# earlier mistake: SOCKTAINER_BINARY can point anywhere, so a nearby checkout
-# says nothing about what got copied. A release built by hand with a bare
-# `swift build` reports "unspecified" and is refused here.
-staged_socktainer_version="$("$output_bundle/Contents/Helpers/socktainer" --version 2>/dev/null || true)"
-pinned_rev="$(grep -oE 'SOCKTAINER_REV="[0-9a-f]+"' "$ROOT/scripts/prepare-v1-runtime.sh" | cut -d'"' -f2)"
-
-if [[ "$staged_socktainer_version" == *"$pinned_rev"* ]]; then
-    printf 'socktainer: %s\n' "$staged_socktainer_version"
+# Verify the copy inside the bundle. A thin development build may use an unstamped bridge.
+if [[ -n "$container_runtime_root" ]]; then
+    env SOCKTAINER_BINARY="$output_bundle/Contents/Helpers/socktainer" "$ROOT/scripts/check-socktainer.sh" --strict
 else
-    printf 'warning: staged socktainer does not report the pinned revision %s (reported: %s)\n' \
-        "${pinned_rev:0:12}" "${staged_socktainer_version:-<none>}" >&2
+    env SOCKTAINER_BINARY="$output_bundle/Contents/Helpers/socktainer" "$ROOT/scripts/check-socktainer.sh"
 fi
 
 # `|` as the delimiter because the key is base64 and routinely contains `/`.

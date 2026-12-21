@@ -107,8 +107,11 @@ extension RuntimeViewModel {
             self.manualLifecycleRevision == observed
         }
         guard manualLifecycleRevision == observed else { return nil }
-        if let question = preflight.question {
-            guard await steps.confirmClusterRestart(question), manualLifecycleRevision == observed else { return nil }
+        let warnings = [runtimeUpdateMessage, preflight.question].compactMap { $0 }
+        if !warnings.isEmpty {
+            guard await steps.confirmClusterRestart(warnings.joined(separator: "\n\n")),
+                manualLifecycleRevision == observed
+            else { return nil }
         }
         return preflight
     }
@@ -192,6 +195,13 @@ extension RuntimeViewModel {
             return false
         }
 
+        if await deferBundledUpdate(runtimeConfiguration()) {
+            guard lifecycle.isCurrent(token) else { return false }
+            isStarting = false
+            if let runtimeUpdateMessage { failRuntime(runtimeUpdateMessage) }
+            return false
+        }
+        guard lifecycle.isCurrent(token) else { return false }
         let helper: LaunchedHelper
         do {
             helper = try steps.spawnHelper()
@@ -302,6 +312,7 @@ extension RuntimeViewModel {
         guard lifecycle.isCurrent(token) else { return false }
         let ready = await restartServices(
             configuration: configuration, replacingSibling: replacingSibling, bridgeOnly: bridgeOnly, token: token)
+        if ready && !bridgeOnly { runtimeUpdateMessage = nil }
         guard ready, let plan = clusterPreflight.recovery, !plan.names.isEmpty else { return ready }
         let selection = await self.steps.chooseClusters(plan.names)
         guard lifecycle.isCurrent(token), !Task.isCancelled else { return false }

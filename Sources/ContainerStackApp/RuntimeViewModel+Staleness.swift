@@ -36,6 +36,7 @@ extension RuntimeViewModel {
         canCheck: () -> Bool = { true },
         restart: () async -> RuntimeOperationOutcome
     ) async {
+        guard !(await deferBundledUpdate(runtimeConfiguration(), adoptingBridge: true)), canCheck() else { return }
         await adoptBridgeIfStale(
             loadRecorded: { RuntimeHelperIdentityStore().load() },
             loadCurrent: { self.bundledBridgeIdentity() },
@@ -44,6 +45,22 @@ extension RuntimeViewModel {
             recordIdentity: { self.recordBridgeIdentity() },
             foreignBridge: { await self.currentForeignBridge() }
         )
+    }
+
+    /// Switching a running daemon interrupts workloads and may delete disposable containers.
+    func deferBundledUpdate(_ configuration: RuntimeProcessConfiguration, adoptingBridge: Bool = false) async -> Bool {
+        guard configuration.containerInstallRoot != nil else { return false }
+        let observed = (lifecycle.generation, lifecycle.latest)
+        let status = await steps.systemStatus(configuration.containerPath)
+        guard observed == (lifecycle.generation, lifecycle.latest), !Task.isCancelled else { return true }
+        if adoptingBridge && !RuntimeStatusParser.isRunning(status) {
+            runtimeUpdateMessage =
+                "Could not verify the running server. Save your work before restarting. "
+                + "Restarting stops containers and removes those created with --rm."
+            return true
+        }
+        runtimeUpdateMessage = configuration.bundledRuntimeConflict(status: status)
+        return runtimeUpdateMessage != nil
     }
 
     func adoptBridgeIfStale(

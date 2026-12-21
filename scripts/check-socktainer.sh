@@ -22,8 +22,7 @@ fi
 
 if [[ ! -x "$BIN" ]]; then
     printf 'socktainer not found at %s\n' "$BIN" >&2
-    printf 'Run scripts/prepare-v1-runtime.sh first — note it stops the Apple\n' >&2
-    printf 'Container service and moves its data directory aside.\n' >&2
+    printf 'Run scripts/prepare-v1-runtime.sh build-socktainer first.\n' >&2
     exit 1
 fi
 

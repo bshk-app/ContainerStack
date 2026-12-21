@@ -6,13 +6,8 @@ set -euo pipefail
 #   TAP_GITHUB_TOKEN=... ./scripts/publish-cask.sh <dmg> <short-version> <tag>
 #
 # `zamokctl cask` renders and pushes it from Packaging/Homebrew/cask-containerstack.json
-# and runs `brew audit` on the result. Requires zamokctl >= 1.11.0: 1.3.2 made metadata
-# decoding strict (an unknown key used to drop silently -- a cask that installed but
-# never pulled Apple Container); 1.8.0 added the `--set` flag this script now passes,
-# without which the `#{container}` placeholder below fails the publish outright rather
-# than shipping a cask with a literal `#{container}` in a depends_on line.
-# 1.11.0 added the `binary` entry with `inApp`, which links the `cstack` tool inside the
-# app bundle into the Homebrew prefix.
+# and runs brew audit. The runtime ships inside the app. Version 1.11.0
+# added support for linking the bundled cstack CLI into the Homebrew prefix.
 #
 # The tap is a different repository, so a workflow's own GITHUB_TOKEN cannot
 # write it. This is the only credential the pipeline cannot avoid.
@@ -27,20 +22,7 @@ readonly METADATA="${CASK_METADATA:-$ROOT/Packaging/Homebrew/cask-containerstack
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-# The cask's dependsOnFormulae carries a `#{container}` placeholder rather than a literal
-# version, so `zamokctl cask` needs `--set container=<version>` or it refuses to publish.
-# Read that version from RuntimeProcessConfiguration.pinnedContainerVersion -- the same
-# constant the app itself pins its runtime search paths to -- instead of hardcoding a fourth
-# copy of it here.
-readonly PIN_SOURCE="$ROOT/Sources/ContainerStackCore/RuntimeProcessConfiguration.swift"
-container_version="$(grep -oE 'pinnedContainerVersion = "[0-9]+\.[0-9]+\.[0-9]+"' "$PIN_SOURCE" |
-    grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
-[[ -n "$container_version" ]] || die "could not read pinnedContainerVersion from $PIN_SOURCE"
-readonly CONTAINER_VERSION="$container_version"
-
 command -v zamokctl >/dev/null 2>&1 || die "zamokctl is required"
-# 1.3.2 decodes metadata strictly instead of dropping unknown keys; 1.8.0 added
-# --set, which this script relies on below; 1.11.0 added `binary` with `inApp`.
 zamokctl_version="$(zamokctl --version 2>/dev/null | tr -d '[:space:]')"
 [[ -n "$zamokctl_version" ]] || die "could not read zamokctl --version"
 [[ "$(printf '1.11.0\n%s\n' "$zamokctl_version" | sort -V | head -1)" == "1.11.0" ]] \
@@ -61,7 +43,6 @@ GITHUB_TOKEN="$TAP_GITHUB_TOKEN" zamokctl cask \
     --store url \
     --url "https://github.com/${REPOSITORY}/releases/download/${TAG}/$(basename "$DMG")" \
     --tap "$TAP" \
-    --metadata "$METADATA" \
-    --set "container=$CONTAINER_VERSION"
+    --metadata "$METADATA"
 
 printf 'Cask: %s containerstack %s\n' "$TAP" "$SHORT_VERSION"

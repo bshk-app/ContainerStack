@@ -22,8 +22,8 @@ Driven by `Taskfile.yml` — see `task --list`.
 
 | | |
 |---|---|
-| `prepare-v1-runtime.sh` | builds socktainer at the pin; stops the Apple Container service, so it is user-run |
-| `prepare-container-runtime.sh` | fetches and verifies a vendored Apple Container runtime |
+| `prepare-v1-runtime.sh` | use `build-socktainer` to build just the pinned bridge. The separate `prepare` command stops the service and moves its data |
+| `prepare-container-runtime.sh` | downloads, verifies and unpacks the pinned runtime for every staged app |
 
 ## Verification harnesses
 

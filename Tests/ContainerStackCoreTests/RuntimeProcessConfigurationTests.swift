@@ -116,7 +116,7 @@ extension RuntimeProcessConfigurationTests {
                     base.socktainerArguments == [
                         "--no-check-compatibility", "--no-docker-context", "--socket", "/test.sock",
                         "--startup-housekeeping",
-                    ])
+                    ] + (base.containerInstallRoot == nil ? [] : ["--no-auto-start"]))
             }
         }
     }

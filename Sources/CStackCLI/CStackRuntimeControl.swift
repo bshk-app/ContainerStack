@@ -51,9 +51,11 @@ enum CommandShell {
 
 private enum RuntimeControlError: Error, CustomStringConvertible {
     case incompleteRestart(failedSteps: Int)
+    case unavailable(String)
 
     var description: String {
         switch self {
+        case .unavailable(let message): return message
         case .incompleteRestart(let failedSteps):
             return "runtime restart incomplete: \(failedSteps) step(s) failed. Check with: cstack doctor"
         }
@@ -65,6 +67,7 @@ struct RuntimeCLI {
     let preflight: () async -> ClusterRuntimeLifecycle.Preflight
     let stopClusters: (ClusterRuntimeLifecycle.Preflight) async -> [String]
     let runStep: (RuntimeControlStep) throws -> String?
+    var systemStatus: () -> String
     let agentRegistered: () -> Bool
     let write: (String) -> Void
     let writeError: (String) -> Void
@@ -113,12 +116,29 @@ struct RuntimeCLI {
             _ = try await apply(RuntimeRestartPlan.stopSteps(configuration: configuration, replacingSibling: true))
             write("Docker bridge stopped. Apple Container is still running.\n")
         case "start":
-            _ = try await apply([.startBridge])
-            write("Docker bridge starting. Check with: cstack doctor\n")
+            return try start(configuration)
         case let other?:
             writeError("cstack runtime: unknown action '\(other)'\n")
             return 64
         }
+        return 0
+    }
+
+    private func start(_ configuration: RuntimeProcessConfiguration) throws -> Int32 {
+        if configuration.containerInstallRoot != nil {
+            if let conflict = configuration.bundledRuntimeConflict(status: systemStatus()) {
+                writeError(conflict + "\n")
+                return 1
+            }
+            let start = RuntimeControlStep.run(
+                executablePath: configuration.containerPath, arguments: configuration.containerStartArguments)
+            if let failure = try runStep(start) {
+                writeError("Apple Container failed to start: \(failure)\n")
+                return 1
+            }
+        }
+        _ = try runStep(.startBridge)
+        write("Docker bridge starting. Check with: cstack doctor\n")
         return 0
     }
 
@@ -149,6 +169,9 @@ extension CStackCLI {
             preflight: { await clusters.preflight() },
             stopClusters: { preparation in await clusters.stopClusters(preflight: preparation) ?? [] },
             runStep: { try perform($0, configuration: configuration) },
+            systemStatus: {
+                CommandShell.output(executablePath: configuration.containerPath, arguments: ["system", "status"])
+            },
             agentRegistered: agentRegistered,
             write: writeRuntimeOutput,
             writeError: { FileHandle.standardError.write(Data($0.utf8)) },
@@ -210,6 +233,16 @@ extension CStackCLI {
             writeRuntimeOutput("Running \(description)\n")
             return runRecoveryCommand(executablePath, arguments, description: description)
         case .startBridge:
+            if configuration.containerInstallRoot != nil {
+                let status = CommandShell.output(
+                    executablePath: configuration.containerPath, arguments: ["system", "status"])
+                guard RuntimeStatusParser.isRunning(status) else {
+                    throw RuntimeControlError.unavailable("The bundled runtime is not running.")
+                }
+                if let conflict = configuration.bundledRuntimeConflict(status: status) {
+                    throw RuntimeControlError.unavailable(conflict)
+                }
+            }
             writeRuntimeOutput("Starting \(configuration.socktainerPath)\n")
             try startBridge(configuration: configuration)
         case .kickstartAgent(let label):

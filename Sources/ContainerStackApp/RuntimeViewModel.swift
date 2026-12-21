@@ -46,6 +46,7 @@ final class RuntimeViewModel {
     var dockerContextMutationWaiters: [CheckedContinuation<Void, Never>] = []
     let dockerContextTakeoverPreference: DockerContextTakeoverPreference
     internal(set) var runtimeFailure: String?
+    var runtimeUpdateMessage: String?
     var clusterRestartResult: [String] = []
     @ObservationIgnored var isCheckingClusterRestart = false
     @ObservationIgnored var manualLifecycleRevision = 0

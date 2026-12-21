@@ -5,20 +5,9 @@ public struct RuntimeProcessConfiguration: Equatable, Sendable {
         .appending(path: ".containerstack/docker.sock")
         .path
 
-    /// The version this build is pinned to. Homebrew has no way to express a
-    /// version constraint, so the pin is carried by the *name* of a keg-only
-    /// formula — the `container@x.y.z` convention Homebrew itself uses for
-    /// `node@20` and friends.
     public static let pinnedContainerVersion = "1.8.0"
 
-    /// Ordered by how much they guarantee about the version.
-    ///
-    /// The keg-only tap formula comes first because it is the only system path
-    /// that names a version: `brew upgrade` cannot move it, and it is installed
-    /// alongside rather than over any homebrew-core `container`. The unversioned
-    /// paths after it are whatever the machine happens to have, which is exactly
-    /// the situation the pin exists to survive — they stay as a fallback so a
-    /// development checkout keeps working.
+    /// Development fallback when running outside a packaged app.
     public static let containerSearchPaths = [
         "/opt/homebrew/opt/container@\(pinnedContainerVersion)/bin/container",
         "/usr/local/opt/container@\(pinnedContainerVersion)/bin/container",
@@ -28,10 +17,7 @@ public struct RuntimeProcessConfiguration: Equatable, Sendable {
         "/usr/bin/container",
     ]
 
-    /// The vendored runtime inside the app bundle, or nil outside a staged bundle.
-    ///
-    /// Works for both executables that need it: `Contents/MacOS/ContainerStack` and
-    /// `Contents/Helpers/ContainerStackRuntime` sit two levels below `Contents`.
+    /// The app, cstack and the helper all sit two levels below Contents.
     public static func bundledInstallRoot(
         forExecutableAt executable: URL?,
         exists: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)
@@ -51,14 +37,6 @@ public struct RuntimeProcessConfiguration: Equatable, Sendable {
     /// The environment override wins. Otherwise the copy shipped inside the app
     /// bundle is preferred over anything installed system-wide, and a system copy
     /// remains the development fallback.
-    ///
-    /// Homebrew cannot pin a dependency's version: an unrelated `brew upgrade`
-    /// can move Apple Container's API out from under a machine we never touched.
-    /// Vendoring is what makes the pin reach a user, and `container system start`
-    /// takes `--install-root` precisely so a copy can live elsewhere.
-    ///
-    /// The binary and its install root are decided together. Deriving them
-    /// separately is how they drift apart.
     public static func make(
         socktainerPath: String,
         socketPath: String = RuntimeProcessConfiguration.defaultSocketPath,
@@ -139,7 +117,29 @@ public struct RuntimeProcessConfiguration: Equatable, Sendable {
         [
             "--no-check-compatibility", "--no-docker-context", "--socket", socketPath,
             "--startup-housekeeping",
-        ] + (sharedRuntimes ? ["--shared-runtimes"] : [])
+        ] + (containerInstallRoot == nil ? [] : ["--no-auto-start"])
+            + (sharedRuntimes ? ["--shared-runtimes"] : [])
+    }
+
+    /// The CLI in the new bundle may still be talking to a server launched by the old install.
+    public func bundledRuntimeConflict(status: String) -> String? {
+        guard let root = containerInstallRoot, RuntimeStatusParser.isRunning(status) else { return nil }
+        let version = RuntimeStatusParser.field("server.version", in: status)
+        let activeRoot = RuntimeStatusParser.field("paths.installRoot", in: status)
+        let differentRoot =
+            activeRoot.map {
+                URL(fileURLWithPath: $0).resolvingSymlinksInPath().path
+                    != URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+            } ?? false
+        let client = RuntimeStatusParser.field("client.commit", in: status)
+        let server = RuntimeStatusParser.field("server.commit", in: status)
+        let differentBuild = client != nil && server != nil && client != server
+        guard differentRoot || differentBuild || (version != nil && version != expectedContainerVersion) else {
+            return nil
+        }
+        let running = version.map { "Apple Container \($0)" } ?? "Another Apple Container build"
+        return "\(running) is still running. Save your work and restart the runtime to use the bundled "
+            + "Apple Container \(expectedContainerVersion). Restarting stops containers and removes those created with --rm."
     }
 
     /// Environment for the bridge, quieting its request log.
@@ -216,16 +216,18 @@ public enum RuntimeStatusParser {
     /// `Library/Application Support` at the space — a restore script did exactly that and pointed a
     /// runtime at `Library/Application`.
     public static func appRoot(_ output: String) -> String? {
-        for line in output.split(whereSeparator: \.isNewline) {
-            let row = line.trimmingCharacters(in: .whitespaces)
-            guard let field = ["paths.appRoot", "appRoot"].first(where: { row.hasPrefix($0) }),
-                let separator = row.dropFirst(field.count).first,
-                separator.isWhitespace
-            else { continue }
+        guard let value = field("paths.appRoot", in: output) ?? field("appRoot", in: output) else {
+            return nil
+        }
+        return value.count > 1 && value.hasSuffix("/") ? String(value.dropLast()) : value
+    }
 
-            let value = row.dropFirst(field.count).trimmingCharacters(in: .whitespaces)
-            guard !value.isEmpty else { return nil }
-            return value.count > 1 && value.hasSuffix("/") ? String(value.dropLast()) : value
+    static func field(_ key: String, in output: String) -> String? {
+        for line in output.split(whereSeparator: \.isNewline) {
+            let fields = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            guard fields.count == 2, fields[0] == key else { continue }
+            let value = fields[1].trimmingCharacters(in: .whitespaces)
+            return value.isEmpty ? nil : value
         }
         return nil
     }

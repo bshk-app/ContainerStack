@@ -16,17 +16,11 @@ public enum ClusterCapability: Equatable, Sendable, CustomStringConvertible {
 
     public func message(containerPath: String) -> String {
         guard self == .noClusterStart else { return description }
-        let version = RuntimeProcessConfiguration.pinnedContainerVersion
         let prefix = "\(description) Runtime: \(containerPath). "
         if containerPath.hasSuffix("/Contents/Resources/container/bin/container") {
             return prefix + "Update ContainerStack to update its bundled runtime."
         }
-        if containerPath.contains("/opt/container@\(version)/")
-            || containerPath.contains("/Cellar/container@\(version)/")
-        {
-            return prefix + "Run brew update && brew upgrade bshk-app/tap/container@\(version)."
-        }
-        return prefix + "Select a runtime with Kubernetes support or update this runtime."
+        return prefix + "Use the runtime bundled with ContainerStack or check CONTAINERSTACK_CONTAINER_PATH."
     }
 
     fileprivate enum HelpReply {

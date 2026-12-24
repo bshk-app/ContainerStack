@@ -21,7 +21,7 @@ struct RuntimeUpgradeRecoveryTests {
         await model.adoptBridgeIfStale(
             recorded: RuntimeHelperIdentity(bundleVersion: "447", digest: "old"),
             current: RuntimeHelperIdentity(bundleVersion: "448", digest: "new"),
-            restart: { await model.run(.restart(replacingSibling: false), origin: .staleBridge) },
+            restart: { await model.run(.restartBridge(replacingSibling: false), origin: .staleBridge) },
             recordIdentity: { recorded = true }
         )
         #expect(recorded)
@@ -38,10 +38,15 @@ struct RuntimeUpgradeRecoveryTests {
         runtime.agentIsRegistered = true
         runtime.socketAnswers = true
 
-        _ = await model.run(.restart(replacingSibling: false), origin: .staleBridge)
+        _ = await model.run(.restartBridge(replacingSibling: false), origin: .staleBridge)
 
         #expect(runtime.performed.contains(.kickstartAgent(label: RuntimeRestartPlan.agentLabel)))
         #expect(runtime.spawned.isEmpty)
+        #expect(
+            runtime.performed == [
+                .stopBridge(executablePath: model.runtimeConfiguration().socktainerPath, socketPath: nil),
+                .kickstartAgent(label: RuntimeRestartPlan.agentLabel),
+            ])
     }
 
     @Test("A nonzero command exit is an error")

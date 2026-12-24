@@ -34,9 +34,12 @@ enum ClusterFileLock {
 
 extension ClusterCommands {
     func withMutationLock<T: Sendable>(
-        budget: ClusterCommandBudget? = nil, _ operation: @Sendable () async throws -> T
+        budget: ClusterCommandBudget? = nil, duringRestart: Bool = false,
+        _ operation: @Sendable () async throws -> T
     ) async throws -> T {
         try validateKubeconfigPaths()
+        let lease = duringRestart ? nil : try ClusterRestartLease(home: home, mutation: true)
+        defer { withExtendedLifetime(lease) {} }
         let wait = min(.seconds(30), budget.map { $0.now().duration(to: $0.latestStart) } ?? .seconds(30))
         let deadline = ContinuousClock.now + wait
         let timeout =
@@ -53,9 +56,14 @@ extension ClusterCommands {
 public final class ClusterRestartLease: Sendable {
     private let descriptor: Int32
 
-    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+    public convenience init(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+        try self.init(home: home, mutation: false)
+    }
+
+    fileprivate init(home: URL, mutation: Bool) throws {
         let file = try ClusterFileLock.openLock(home: home, name: "cluster-restart.lock")
-        guard flock(file, LOCK_EX | LOCK_NB) == 0 else {
+        let mode = mutation ? LOCK_SH : LOCK_EX
+        guard flock(file, mode | LOCK_NB) == 0 else {
             let code = errno
             close(file)
             if code == EWOULDBLOCK { throw RestartInProgress() }
@@ -67,6 +75,6 @@ public final class ClusterRestartLease: Sendable {
     deinit { close(descriptor) }
 
     private struct RestartInProgress: Error, CustomStringConvertible {
-        let description = "Another runtime restart is in progress. Try again when it finishes."
+        let description = "A runtime restart or cluster operation is in progress. Try again when it finishes."
     }
 }

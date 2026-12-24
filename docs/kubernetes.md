@@ -111,7 +111,8 @@ leave clusters stopped. Start them later from **Kubernetes** or with `cstack clu
 The offer covers running clusters that ContainerStack stopped in order. It excludes
 degraded clusters, disposable nodes and multi-node clusters without a confirmed
 stable endpoint. ContainerStack checks the creation date and nodes again before
-starting a cluster. Doctor reports API readiness separately from the start result.
+starting a cluster. The app and CLI check the restored clusters' APIs in parallel
+and report incomplete recovery even when the Docker bridge is healthy.
 
 Normal clusters keep their Kubernetes objects
 and volume data. There are two exceptions to plan for before a stop:
@@ -179,6 +180,8 @@ limits of running nodes.
 
 The app and `cstack` share a lock for cluster changes and kubeconfig writes.
 If another operation holds it for 30 seconds, retry when that operation finishes.
-Only one runtime restart can run at a time. Other tools, including the native
+During a runtime restart, other cluster changes through the app and CLI are blocked.
+If the active cluster list or its risks change before shutdown, review the new
+list and retry. Only one runtime restart can run at a time. Other tools, including the native
 `container` command, do not use these locks. Avoid editing kubeconfig with those
 tools while a cluster operation is in progress.

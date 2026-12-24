@@ -17,7 +17,7 @@ extension RuntimeViewModel {
     /// From the probe, whose restart is a request the queue may drop while a Start runs.
     func adoptBridgeIfStale(observed: Int) async {
         await adoptBridgeIfStale(restart: {
-            await self.run(.restart(replacingSibling: false), origin: .staleBridge, observed: observed)
+            await self.run(.restartBridge(replacingSibling: false), origin: .staleBridge, observed: observed)
         })
     }
 
@@ -27,7 +27,7 @@ extension RuntimeViewModel {
         await adoptBridgeIfStale(
             canCheck: { self.lifecycle.isCurrent(token) },
             restart: {
-                let restarted = await self.performRestart(replacingSibling: false, token: token)
+                let restarted = await self.performRestart(replacingSibling: false, bridgeOnly: true, token: token)
                 return self.lifecycle.isCurrent(token) ? .completed(restarted) : .superseded
             })
     }
@@ -53,13 +53,10 @@ extension RuntimeViewModel {
         let observed = (lifecycle.generation, lifecycle.latest)
         let status = await steps.systemStatus(configuration.containerPath)
         guard observed == (lifecycle.generation, lifecycle.latest), !Task.isCancelled else { return true }
-        if adoptingBridge && !RuntimeStatusParser.isRunning(status) {
-            runtimeUpdateMessage =
-                "Could not verify the running server. Save your work before restarting. "
-                + "Restarting stops containers and removes those created with --rm."
-            return true
-        }
-        runtimeUpdateMessage = configuration.bundledRuntimeConflict(status: status)
+        let compatibility = configuration.compatibility(status: status)
+        runtimeUpdateMessage =
+            adoptingBridge && compatibility == .stopped
+            ? RuntimeProcessConfiguration.Compatibility.unknown.warning : compatibility.warning
         return runtimeUpdateMessage != nil
     }
 
@@ -112,12 +109,7 @@ extension RuntimeViewModel {
         recordIdentity: () -> Void,
         foreignBridge: () async -> ForeignBridge?
     ) async -> Bool {
-        // Ownership first, and independent of build staleness. `needsRestart` is
-        // `recorded != current`, and the app records its own helper whenever it
-        // launches one - so on a stable build the identities match and this
-        // routine would return before ever asking who is actually serving. That
-        // is the reported case: a foreign bridge takes the socket, every check
-        // passes, and lifecycle calls hang with nothing to look at.
+        // A foreign bridge can own the socket even when our recorded digest is current.
         let observedLifecycle = (lifecycle.generation, lifecycle.latest)
         let initialOwner = await foreignBridge()
         guard observedLifecycle == (lifecycle.generation, lifecycle.latest), runtimeState.isHealthy else {
@@ -139,7 +131,7 @@ extension RuntimeViewModel {
         }
 
         let progressMessage =
-            "Restarting the runtime: the running bridge is from an older build."
+            "Restarting the Docker bridge to load the new build."
         serviceMessage = progressMessage
         let outcome = await restart()
         if serviceMessage == progressMessage {
@@ -163,7 +155,7 @@ extension RuntimeViewModel {
 
         recordIdentity()
         if !Task.isCancelled, serviceMessage == nil {
-            serviceMessage = "Runtime restarted on the current build."
+            serviceMessage = "Docker bridge restarted on the current build."
         }
         return true
     }

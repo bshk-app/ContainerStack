@@ -121,9 +121,25 @@ public struct RuntimeProcessConfiguration: Equatable, Sendable {
             + (sharedRuntimes ? ["--shared-runtimes"] : [])
     }
 
-    /// The CLI in the new bundle may still be talking to a server launched by the old install.
-    public func bundledRuntimeConflict(status: String) -> String? {
-        guard let root = containerInstallRoot, RuntimeStatusParser.isRunning(status) else { return nil }
+    public enum Compatibility: Equatable, Sendable {
+        case stopped, compatible, unknown
+        case incompatible(String)
+
+        public var warning: String? {
+            switch self {
+            case .compatible, .stopped: nil
+            case .incompatible(let reason): reason
+            case .unknown:
+                "Could not verify the running server. Retry or save your work before restarting. "
+                    + "Restarting stops containers and removes those created with --rm."
+            }
+        }
+    }
+
+    public func compatibility(status: String) -> Compatibility {
+        guard let root = containerInstallRoot else { return .compatible }
+        if RuntimeStatusParser.isStopped(status) { return .stopped }
+        guard RuntimeStatusParser.isRunning(status) else { return .unknown }
         let version = RuntimeStatusParser.field("server.version", in: status)
         let activeRoot = RuntimeStatusParser.field("paths.installRoot", in: status)
         let differentRoot =
@@ -135,11 +151,16 @@ public struct RuntimeProcessConfiguration: Equatable, Sendable {
         let server = RuntimeStatusParser.field("server.commit", in: status)
         let differentBuild = client != nil && server != nil && client != server
         guard differentRoot || differentBuild || (version != nil && version != expectedContainerVersion) else {
-            return nil
+            guard activeRoot != nil, version != nil, let client, client != "unspecified", server != nil else {
+                return .unknown
+            }
+            return .compatible
         }
         let running = version.map { "Apple Container \($0)" } ?? "Another Apple Container build"
-        return "\(running) is still running. Save your work and restart the runtime to use the bundled "
-            + "Apple Container \(expectedContainerVersion). Restarting stops containers and removes those created with --rm."
+        return .incompatible(
+            "\(running) is still running. Save your work and restart the runtime to use the bundled "
+                + "Apple Container \(expectedContainerVersion). Restarting stops containers and removes those created with --rm."
+        )
     }
 
     /// Environment for the bridge, quieting its request log.
@@ -184,6 +205,18 @@ public struct RuntimeLaunchPlan: Equatable, Sendable {
 }
 
 public enum RuntimeStatusParser {
+    public static func read(executablePath: String) -> String {
+        guard
+            let result = try? ProcessRunner.run(
+                executablePath: executablePath, arguments: ["system", "status"],
+                output: .captureSeparately, timeout: ProcessRunner.diagnosticTimeout)
+        else { return "" }
+        if result.status == 0 { return result.output }
+        // Apple Container reports a stopped server with exit code 1.
+        let output = result.output + "\n" + result.errorOutput
+        return result.status == 1 && isStopped(output) ? output : ""
+    }
+
     static func isStopped(_ output: String) -> Bool {
         output.localizedCaseInsensitiveContains("apiserver is not running")
             || output.split(whereSeparator: \.isNewline).contains {

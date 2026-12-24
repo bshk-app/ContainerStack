@@ -118,7 +118,7 @@ extension RuntimeViewModel {
 
     @discardableResult
     func restartBridge() async -> Bool {
-        await run(.restartBridge, origin: .user) == .completed(true)
+        await run(.restartBridge(replacingSibling: true), origin: .user) == .completed(true)
     }
 
     private func perform(
@@ -129,7 +129,8 @@ extension RuntimeViewModel {
         case .stop(let replacingSibling): await performStop(replacingSibling: replacingSibling, token: token)
         case .restart(let replacingSibling):
             await performRestart(replacingSibling: replacingSibling, token: token, clusterPreflight: clusterPreflight)
-        case .restartBridge: await performRestart(replacingSibling: true, bridgeOnly: true, token: token)
+        case .restartBridge(let replacingSibling):
+            await performRestart(replacingSibling: replacingSibling, bridgeOnly: true, token: token)
         }
     }
 
@@ -308,7 +309,20 @@ extension RuntimeViewModel {
             }
         }
         let configuration = runtimeConfiguration()
-        clusterResult = bridgeOnly ? nil : await stopClusters(configuration, token: token, preflight: clusterPreflight)
+        if bridgeOnly {
+            if await deferBundledUpdate(configuration, adoptingBridge: true) {
+                guard lifecycle.isCurrent(token) else { return false }
+                runtimeFailure = runtimeUpdateMessage
+                return false
+            }
+        } else {
+            clusterResult = await stopClusters(configuration, token: token, preflight: clusterPreflight)
+            guard lifecycle.isCurrent(token) else { return false }
+            guard clusterResult != nil else {
+                serviceMessage = ClusterRuntimeLifecycle.inventoryChanged
+                return false
+            }
+        }
         guard lifecycle.isCurrent(token) else { return false }
         let ready = await restartServices(
             configuration: configuration, replacingSibling: replacingSibling, bridgeOnly: bridgeOnly, token: token)
@@ -316,11 +330,15 @@ extension RuntimeViewModel {
         guard ready, let plan = clusterPreflight.recovery, !plan.names.isEmpty else { return ready }
         let selection = await self.steps.chooseClusters(plan.names)
         guard lifecycle.isCurrent(token), !Task.isCancelled else { return false }
-        let lines = await plan.restore(
+        let report = await plan.restore(
             selected: selection, isCurrent: { self.lifecycle.isCurrent(token) },
             progress: { self.runtimeMessage = "Starting cluster \($0)…" })
         guard lifecycle.isCurrent(token) else { return false }
-        clusterResult?.append(contentsOf: lines)
+        clusterResult?.append(contentsOf: report.lines + report.diagnostics)
+        guard report.succeeded else {
+            runtimeMessage = "Runtime restarted, but cluster recovery was incomplete."
+            return false
+        }
         runtimeMessage = "Runtime restarted."
         return true
     }

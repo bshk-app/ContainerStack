@@ -3,16 +3,16 @@ import Foundation
 @MainActor
 public final class ClusterRecovery {
     private let commands: ClusterCommands
-    private let candidates: [KubernetesCluster]
+    private let candidates: [String: KubernetesCluster]
     private var stopped: [KubernetesCluster] = []
 
     init(commands: ClusterCommands, candidates: [KubernetesCluster]) {
         self.commands = commands
-        self.candidates = candidates
+        self.candidates = Dictionary(candidates.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     func candidate(for cluster: KubernetesCluster) -> KubernetesCluster? {
-        candidates.first { $0.name == cluster.name }
+        candidates[cluster.name]
     }
 
     func didStop(_ cluster: KubernetesCluster) {
@@ -22,31 +22,92 @@ public final class ClusterRecovery {
         stopped.append(cluster)
     }
 
-    public private(set) var failed = false
-    public private(set) var started: [String] = []
+    public struct Report: Sendable {
+        public fileprivate(set) var lines: [String] = []
+        public fileprivate(set) var diagnostics: [String] = []
+        public var succeeded: Bool { diagnostics.isEmpty }
+    }
+
+    var checkAPI: @Sendable (KubernetesCluster, URL) async throws -> ClusterAPIReady.Result = { cluster, config in
+        guard cluster.apiEndpoint != nil else { return .missingEndpoint }
+        return try await ClusterAPIReady.wait(
+            for: cluster, timing: .standard, clock: .init(ContinuousClock())
+        ) { cluster, limit in
+            await ClusterAPIReady.check(
+                endpoint: cluster.apiEndpoint, context: cluster.name, kubeconfig: config, timeout: limit)
+        }
+    }
+
     public var names: [String] { stopped.map(\.name) }
 
     public func restore(
         selected: Set<String>, isCurrent: @escaping @MainActor @Sendable () -> Bool = { true },
         progress: (String) -> Void = { _ in }
-    ) async -> [String] {
+    ) async -> Report {
         let pending = stopped.filter { selected.contains($0.name) }
         stopped.removeAll()
         let budget = ClusterCommandBudget(end: .now + .seconds(600), now: { .now })
-        var lines: [String] = []
+        var report = Report()
+        var started: [KubernetesCluster] = []
         for cluster in pending {
-            guard isCurrent(), !Task.isCancelled else { break }
+            guard isCurrent(), !Task.isCancelled else {
+                report.diagnostics.append("Cluster recovery cancelled.")
+                return report
+            }
             progress(cluster.name)
             do {
                 let outcome = try await commands.restore(cluster, budget: budget, isCurrent: isCurrent)
-                if outcome.started { started.append(cluster.name) }
-                lines.append("\(cluster.name): \(outcome.message)")
+                if outcome.started { started.append(cluster) }
+                report.lines.append("\(cluster.name): \(outcome.message)")
             } catch {
-                failed = true
-                lines.append("\(cluster.name): restore failed. \(error)")
+                report.diagnostics.append("\(cluster.name): restore failed. \(error)")
             }
         }
-        return lines
+        guard isCurrent(), !Task.isCancelled else {
+            report.diagnostics.append("Cluster recovery cancelled.")
+            return report
+        }
+        if !started.isEmpty { report.diagnostics += await verify(started) }
+        return report
+    }
+
+    private func verify(_ started: [KubernetesCluster]) async -> [String] {
+        let current: [KubernetesCluster]
+        do {
+            current = try await KubernetesCluster.decodeList(Data(commands.list().utf8))
+        } catch {
+            return ["Could not verify restored clusters. \(error)"]
+        }
+        let check = checkAPI
+        let config = commands.managedKubeconfig
+        return await withTaskGroup(of: String?.self) { group in
+            var issues: [String] = []
+            for previous in started {
+                let name = previous.name
+                guard let cluster = current.first(where: { $0.name == name }),
+                    cluster.creationDate == previous.creationDate, cluster.nodes == previous.nodes,
+                    cluster.state == .running
+                else {
+                    issues.append("\(name): the restored cluster is missing, replaced or not running.")
+                    continue
+                }
+                group.addTask {
+                    do {
+                        let result = try await check(cluster, config)
+                        guard result != .ready else { return nil }
+                        var message = "\(name): API not ready. \(result.detail ?? "Check Doctor.")"
+                        if result == .connectionFailed, cluster.allNodesRunning {
+                            message += " " + ClusterAPIReady.localNetworkHint
+                        }
+                        return message
+                    } catch { return "\(name): API check failed. \(error)" }
+                }
+            }
+            for await issue in group {
+                if let issue { issues.append(issue) }
+            }
+            return issues.sorted()
+        }
     }
 }
 
@@ -55,7 +116,7 @@ extension ClusterCommands {
         _ previous: KubernetesCluster, budget: ClusterCommandBudget,
         isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> (message: String, started: Bool) {
-        try await withMutationLock(budget: budget) {
+        try await withMutationLock(budget: budget, duringRestart: true) {
             let listing = try await list(budget: budget)
             let clusters = try KubernetesCluster.decodeList(Data(listing.utf8))
             guard let current = clusters.first(where: { $0.name == previous.name }),
@@ -72,7 +133,7 @@ extension ClusterCommands {
                 output: .captureSeparately, budget: budget)
             _ = try checkedOutput(result, subcommand: "start")
             recordClusterAction("start", name: current.name)
-            return ("started. Check API readiness in Doctor.", true)
+            return ("started.", true)
         }
     }
 }

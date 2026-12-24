@@ -352,14 +352,7 @@ final class RuntimeViewModel {
     }
 
     func runtimeConfiguration() -> RuntimeProcessConfiguration {
-        let helpers = Bundle.main.bundleURL.appending(path: "Contents/Helpers")
-        return RuntimeProcessConfiguration.make(
-            socktainerPath: helpers.appending(path: "socktainer").path,
-            socketPath: socketPath,
-            bundledInstallRoot: RuntimeProcessConfiguration.bundledInstallRoot(
-                forExecutableAt: Bundle.main.executableURL
-            )
-        )
+        steps.configuration(socketPath)
     }
 
     private func clearInventory() {

@@ -64,8 +64,8 @@ private enum RuntimeControlError: Error, CustomStringConvertible {
 
 @MainActor
 struct RuntimeCLI {
-    let preflight: () async -> ClusterRuntimeLifecycle.Preflight
-    let stopClusters: (ClusterRuntimeLifecycle.Preflight) async -> [String]
+    var preflight: () async -> ClusterRuntimeLifecycle.Preflight
+    var stopClusters: (ClusterRuntimeLifecycle.Preflight) async -> [String]?
     let runStep: (RuntimeControlStep) throws -> String?
     var systemStatus: () -> String
     let agentRegistered: () -> Bool
@@ -74,7 +74,6 @@ struct RuntimeCLI {
     var readConfirmation: (() -> Bool)?
     var acquireRestart: () throws -> ClusterRestartLease? = { nil }
     var waitForBridge: () async -> Bool = { true }
-    var waitForClusterAPI: (String) async -> Bool = { _ in true }
 
     func run(_ invocation: CStackInvocation, configuration: RuntimeProcessConfiguration) async throws -> Int32 {
         switch invocation.positional.first {
@@ -106,10 +105,10 @@ struct RuntimeCLI {
                     writeError("Start previously running cluster \(name) again? [y/N] ")
                     if readConfirmation() { selected.insert(name) }
                 }
-                for line in await plan.restore(selected: selected) { write(line + "\n") }
-                var apiReady = true
-                for name in plan.started where !(await waitForClusterAPI(name)) { apiReady = false }
-                if plan.failed || !apiReady { return 1 }
+                let report = await plan.restore(selected: selected)
+                for line in report.lines { write(line + "\n") }
+                for issue in report.diagnostics { writeError(issue + "\n") }
+                if !report.succeeded { return 1 }
             }
             write("Runtime restarted. Check with: cstack doctor\n")
         case "stop":
@@ -126,7 +125,7 @@ struct RuntimeCLI {
 
     private func start(_ configuration: RuntimeProcessConfiguration) throws -> Int32 {
         if configuration.containerInstallRoot != nil {
-            if let conflict = configuration.bundledRuntimeConflict(status: systemStatus()) {
+            if let conflict = configuration.compatibility(status: systemStatus()).warning {
                 writeError(conflict + "\n")
                 return 1
             }
@@ -149,7 +148,10 @@ struct RuntimeCLI {
         for step in steps {
             defer { step.clearClusterStartEvidenceAfterStep() }
             if case .stopClusters = step {
-                for line in await stopClusters(preflight) { write(line + "\n") }
+                guard let lines = await stopClusters(preflight) else {
+                    throw RuntimeControlError.unavailable(ClusterRuntimeLifecycle.inventoryChanged)
+                }
+                for line in lines { write(line + "\n") }
             } else if try runStep(step) != nil {
                 failed += 1
             }
@@ -167,10 +169,10 @@ extension CStackCLI {
             home: FileManager.default.homeDirectoryForCurrentUser, environment: ProcessInfo.processInfo.environment)
         let cli = RuntimeCLI(
             preflight: { await clusters.preflight() },
-            stopClusters: { preparation in await clusters.stopClusters(preflight: preparation) ?? [] },
+            stopClusters: { preparation in await clusters.stopClusters(preflight: preparation) },
             runStep: { try perform($0, configuration: configuration) },
             systemStatus: {
-                CommandShell.output(executablePath: configuration.containerPath, arguments: ["system", "status"])
+                RuntimeStatusParser.read(executablePath: configuration.containerPath)
             },
             agentRegistered: agentRegistered,
             write: writeRuntimeOutput,
@@ -188,21 +190,6 @@ extension CStackCLI {
                     try? await Task.sleep(for: .seconds(1))
                 }
                 return false
-            },
-            waitForClusterAPI: { name in
-                let cluster = ClusterCLI(
-                    commands: ClusterCommands(
-                        containerPath: configuration.containerPath,
-                        home: FileManager.default.homeDirectoryForCurrentUser,
-                        environment: ProcessInfo.processInfo.environment),
-                    write: writeRuntimeOutput,
-                    writeError: { FileHandle.standardError.write(Data($0.utf8)) })
-                do {
-                    return try await cluster.waitForAPI(name)
-                } catch {
-                    FileHandle.standardError.write(Data("cstack runtime: \(name): \(error)\n".utf8))
-                    return false
-                }
             }
         )
         return try await cli.run(invocation, configuration: configuration)
@@ -234,12 +221,11 @@ extension CStackCLI {
             return runRecoveryCommand(executablePath, arguments, description: description)
         case .startBridge:
             if configuration.containerInstallRoot != nil {
-                let status = CommandShell.output(
-                    executablePath: configuration.containerPath, arguments: ["system", "status"])
+                let status = RuntimeStatusParser.read(executablePath: configuration.containerPath)
                 guard RuntimeStatusParser.isRunning(status) else {
                     throw RuntimeControlError.unavailable("The bundled runtime is not running.")
                 }
-                if let conflict = configuration.bundledRuntimeConflict(status: status) {
+                if let conflict = configuration.compatibility(status: status).warning {
                     throw RuntimeControlError.unavailable(conflict)
                 }
             }

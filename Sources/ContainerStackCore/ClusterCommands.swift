@@ -134,7 +134,7 @@ public struct ClusterCommands: Sendable {
 
     func stop(name: String, budget: ClusterCommandBudget, expected: KubernetesCluster?) async throws {
         let timeout = budget.timeoutError(containerPath)
-        try await withMutationLock(budget: budget) {
+        try await withMutationLock(budget: budget, duringRestart: true) {
             if let expected {
                 let listing = try await list(budget: budget)
                 let clusters = try KubernetesCluster.decodeList(Data(listing.utf8))

@@ -15,7 +15,7 @@ struct BridgeAdoptionTests {
             containerPath: "/app/bin/container", socktainerPath: "/app/socktainer", containerInstallRoot: "/app")
         model.steps.systemStatus = { _ in "" }
         #expect(await model.deferBundledUpdate(config, adoptingBridge: true))
-        #expect(await model.deferBundledUpdate(config) == false)
+        #expect(await model.deferBundledUpdate(config))
         model.steps.systemStatus = { _ in "status running\nserver.version 1.7.1\npaths.installRoot /opt/homebrew" }
         #expect(await model.deferBundledUpdate(config))
         #expect(model.runtimeUpdateMessage?.contains("1.7.1") == true)
@@ -25,7 +25,9 @@ struct BridgeAdoptionTests {
             return false
         }
         #expect(await model.confirmRuntimeRestart() == nil)
-        model.steps.systemStatus = { _ in "status running\npaths.installRoot /app/" }
+        model.steps.systemStatus = { _ in
+            "status running\nserver.version 1.8.0\npaths.installRoot /app/\nclient.commit abc\nserver.commit abc"
+        }
         #expect(await model.deferBundledUpdate(config) == false)
         #expect(model.runtimeUpdateMessage == nil)
     }

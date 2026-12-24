@@ -148,8 +148,9 @@ struct ContainerStackRuntime {
     private static func runRuntime(_ configuration: RuntimeProcessConfiguration) async throws {
         // system start writes the launchd plist even when an older server is still running.
         if configuration.containerInstallRoot != nil,
-            let status = try? output(executablePath: configuration.containerPath, arguments: ["system", "status"]),
-            let conflict = configuration.bundledRuntimeConflict(status: status)
+            let conflict = configuration.compatibility(
+                status: RuntimeStatusParser.read(executablePath: configuration.containerPath)
+            ).warning
         {
             throw RuntimeProcessError.wrongRuntime(conflict)
         }
@@ -335,7 +336,7 @@ struct ContainerStackRuntime {
                 arguments: ["system", "status"]
             ) {
                 lastStatus = status
-                if let conflict = configuration.bundledRuntimeConflict(status: status) {
+                if let conflict = configuration.compatibility(status: status).warning {
                     throw RuntimeProcessError.wrongRuntime(conflict)
                 }
                 if RuntimeStatusParser.isRunning(status) {

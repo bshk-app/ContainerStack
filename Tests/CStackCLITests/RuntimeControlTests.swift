@@ -136,6 +136,30 @@ struct RuntimeControlTests {
         #expect(fake.events.first?.contains("1.7.1") == true)
     }
 
+    @Test(arguments: ["", "status running", "status running\nserver.version 1.8.0"])
+    func uncertainServerDoesNotStartOrRewriteThePlist(status: String) async throws {
+        let fake = FakeRuntimeControl()
+        var cli = fake.cli
+        cli.systemStatus = { status }
+        let config = RuntimeProcessConfiguration(
+            containerPath: "/app/bin/container", socktainerPath: "/bridge", containerInstallRoot: "/app")
+        #expect(try await cli.run(.init(arguments: ["runtime", "start"]), configuration: config) == 1)
+        #expect(fake.events.count == 1)
+        #expect(fake.events.first?.contains("Could not verify") == true)
+    }
+
+    @Test func inventoryChangeAbortsBeforeSystemStop() async throws {
+        let fake = FakeRuntimeControl()
+        var cli = fake.cli
+        cli.readConfirmation = { true }
+        cli.stopClusters = { _ in nil }
+        await #expect(throws: (any Error).self) {
+            try await cli.run(.init(arguments: ["runtime", "restart"]), configuration: fake.configuration)
+        }
+        #expect(!fake.events.contains("bridge stop"))
+        #expect(!fake.events.contains("system stop"))
+    }
+
     @Test func stopFromAPipeOnlyStopsTheBridge() async throws {
         let fake = FakeRuntimeControl()
         let invocation = CStackInvocation(arguments: ["runtime", "stop"])
@@ -168,7 +192,10 @@ struct RuntimeControlTests {
                             """)
                 }
                 if launch.arguments.contains("stop") { stopped.withLock { $0 = true } }
-                if launch.arguments.contains("start") { starts.withLock { $0 += 1 } }
+                if launch.arguments.contains("start") {
+                    starts.withLock { $0 += 1 }
+                    stopped.withLock { $0 = false }
+                }
                 return .init(status: 0, output: "v1")
             }, capabilityCache: .init(), lock: .init())
         fake.clusters = ClusterRuntimeLifecycle(commands: commands)
@@ -185,17 +212,19 @@ struct RuntimeControlTests {
             fake.events.append("ready")
             return true
         }
-        var apiChecks: [String] = []
-        cli.waitForClusterAPI = { name in
-            apiChecks.append(name)
-            return apiReady
+        let apiChecks = Mutex([String]())
+        let preparation = await cli.preflight()
+        preparation.recovery?.checkAPI = { cluster, _ in
+            apiChecks.withLock { $0.append(cluster.name) }
+            return apiReady ? .ready : .timedOut
         }
+        cli.preflight = { preparation }
         let invocation = CStackInvocation(arguments: ["runtime", "restart"])
         let status = try await cli.run(invocation, configuration: fake.configuration)
         #expect(status == (accept && !apiReady ? 1 : 0))
         #expect(prompts == 2)
         #expect(starts.withLock { $0 } == (accept ? 1 : 0))
-        #expect(apiChecks == (accept ? ["dev"] : []))
+        #expect(apiChecks.withLock { $0 } == (accept ? ["dev"] : []))
         #expect(fake.events.contains { $0.hasPrefix("Runtime restarted") } == (status == 0))
     }
 
@@ -225,7 +254,7 @@ private final class FakeRuntimeControl {
             },
             stopClusters: { preparation in
                 self.events.append("clusters")
-                if let clusters = self.clusters { return await clusters.stopClusters(preflight: preparation) ?? [] }
+                if let clusters = self.clusters { return await clusters.stopClusters(preflight: preparation) }
                 return ["dev: stopped in order"]
             },
             runStep: { step in
@@ -243,7 +272,7 @@ private final class FakeRuntimeControl {
                 }
                 return nil
             },
-            systemStatus: { "" },
+            systemStatus: { "apiserver is not running" },
             agentRegistered: { false },
             write: { self.events.append($0) },
             writeError: { self.events.append($0) },

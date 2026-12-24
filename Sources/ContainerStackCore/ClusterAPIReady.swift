@@ -5,6 +5,23 @@ import Security
 import Synchronization
 
 public enum ClusterAPIReady {
+    public struct ReadyWait: Sendable {
+        static let standard = Self(interval: .seconds(5), probe: .seconds(3), limit: .seconds(30))
+        let interval: Duration
+        let probe: Duration
+        let limit: Duration
+    }
+
+    struct ReadinessClock: Sendable {
+        let now: @Sendable () -> ContinuousClock.Instant
+        let sleep: @Sendable (ContinuousClock.Instant) async throws -> Void
+
+        init<C: Clock>(_ clock: C) where C.Instant == ContinuousClock.Instant {
+            now = { clock.now }
+            sleep = { try await clock.sleep(until: $0, tolerance: nil) }
+        }
+    }
+
     public enum Result: Sendable, Equatable {
         case ready, notReady, connectionFailed, missingEndpoint, unreadableConfig, missingContext
         case invalidCA, timedOut, unexpectedBody
@@ -60,6 +77,24 @@ public enum ClusterAPIReady {
         timeout: Duration = .seconds(3)
     ) async -> Bool {
         await check(endpoint: endpoint, context: context, kubeconfig: kubeconfig, timeout: timeout) == .ready
+    }
+
+    static func wait(
+        for cluster: KubernetesCluster, timing: ReadyWait, clock: ReadinessClock,
+        observe: @Sendable (KubernetesCluster, Duration) async -> Result
+    ) async throws -> Result {
+        var tick = clock.now()
+        let deadline = tick + timing.limit
+        var result: Result = .notReady
+        while tick < deadline {
+            try await clock.sleep(tick)
+            let left = clock.now().duration(to: deadline)
+            guard left > .zero else { break }
+            result = await observe(cluster, min(timing.probe, left))
+            if result == .ready { return result }
+            tick += timing.interval
+        }
+        return result
     }
 
     public static func check(

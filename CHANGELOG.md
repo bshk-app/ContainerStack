@@ -14,29 +14,23 @@ releases belong in that section — move them there while reviewing.
 
 ## [0.14.0](https://github.com/bshk-app/ContainerStack/compare/v0.13.0...v0.14.0) (2026-12-25)
 
+ContainerStack now ships with **Apple Container 1.8.0-bshk.1** and the Docker bridge. The in-app updater and Homebrew cask update them together. You can keep an existing Homebrew installation of Apple Container.
 
-### Added
+### Before you restart
 
-* **kubernetes:** offer selective cluster recovery after runtime restart ([2e29c91](https://github.com/bshk-app/ContainerStack/commit/2e29c918b2d72650175cbb1d219662e02b2d543c))
-* **runtime:** bundle Apple Container and safely recover Kubernetes clusters ([a1e0f2f](https://github.com/bshk-app/ContainerStack/commit/a1e0f2f77caf779c555fed07dacbabbf98d533b9))
-* **runtime:** bundle Apple Container with the app and Sparkle updates ([eede39e](https://github.com/bshk-app/ContainerStack/commit/eede39ee2f067a165c740d6286041039baed4124))
+If the sidebar shows **Update ready**, save your work before choosing **Restart**. Switching to the bundled runtime stops running containers and removes containers created with `--rm`, including their writable layers. A cluster created with `--rm` loses its nodes and their data.
 
+### Kubernetes
 
-### Fixed
+- After a runtime restart, choose which eligible clusters to start again. By default they stay stopped. In a terminal, `cstack runtime restart` asks about each cluster. The `--yes` option leaves clusters stopped.
+- The app and CLI check the restored clusters' APIs in parallel and report incomplete recovery. Doctor gives more detail about connection, certificate and kubeconfig problems.
+- ContainerStack blocks concurrent cluster changes during a restart. If the active cluster list changes while you confirm, review it and retry.
 
-* **kubernetes:** fail runtime restart when a restored cluster API is unreachable ([73e4244](https://github.com/bshk-app/ContainerStack/commit/73e42446cae709e6449c1e1b823af603d16b7485))
-* **runtime:** protect running workloads and verify recovered clusters ([54db8ca](https://github.com/bshk-app/ContainerStack/commit/54db8ca1c485275953450b022f02b961ce4358c8))
+### Runtime updates
 
-## [Unreleased]
+Changing the app version alone no longer triggers a full runtime restart. When only the Docker bridge needs an update, containers and clusters keep running. ContainerStack checks the active server before replacing the bridge.
 
-### Fixed
-
-- App updates leave running containers and clusters alone when only the Docker bridge needs to restart. ContainerStack checks the active server before stopping the bridge.
-- If the cluster list changes while you confirm a restart, ContainerStack asks you to review it again. The app and CLI now report failed cluster starts and unreachable Kubernetes APIs after recovery.
-
-### Changed
-
-- ContainerStack now includes Apple Container **1.8.0-bshk.1**. The app updater and Homebrew cask update the runtime with the app. If you see **Update ready**, save your work and choose **Restart** to switch. A restart interrupts running containers and deletes the writable layers of containers created with `--rm`. You can choose which previously running Kubernetes clusters to start again.
+See the [Kubernetes guide](https://github.com/bshk-app/ContainerStack/blob/v0.14.0/docs/kubernetes.md) for recovery options and troubleshooting.
 
 ## [0.13.0](https://github.com/bshk-app/ContainerStack/compare/v0.12.0...v0.13.0) (2026-12-19)
 

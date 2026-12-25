@@ -1,16 +1,18 @@
 import Foundation
 
 public struct ClusterRuntimeLifecycle: Sendable {
-    public enum Preflight: Sendable {
-        case inspect(question: String?)
-        case empty
-        case statusUnavailable
+    public struct Preflight: Sendable {
+        public let question: String?
+        public let recovery: ClusterRecovery?
+        fileprivate let snapshot: Inventory?
 
-        public var question: String? {
-            if case .inspect(let question) = self { return question }
-            return nil
+        public static let empty = Self(question: nil, recovery: nil, snapshot: .empty)
+        public static func inspect(question: String?, recovery: ClusterRecovery? = nil) -> Self {
+            Self(question: question, recovery: recovery, snapshot: nil)
         }
     }
+
+    public static let inventoryChanged = "Cluster inventory changed. Review the clusters and retry the restart."
 
     private let commands: ClusterCommands
     private let listNodes: @Sendable (Duration) async throws -> Set<String>
@@ -44,23 +46,34 @@ public struct ClusterRuntimeLifecycle: Sendable {
         case .empty:
             return .empty
         case .statusUnavailable:
-            return .statusUnavailable
+            return Preflight(question: nil, recovery: nil, snapshot: inventory)
         case .unknown:
-            return .inspect(question: "Cluster inventory unknown: running clusters may stop.")
+            return Preflight(
+                question: "Cluster inventory unknown: running clusters may stop.", recovery: nil, snapshot: inventory)
         case .listed(let entries):
-            guard !entries.isEmpty else { return .empty }
+            guard !entries.isEmpty else { return Preflight(question: nil, recovery: nil, snapshot: inventory) }
             let warnings = entries.compactMap(\.warning)
-            let ordinary = entries.filter { $0.risk == nil }.map(\.cluster.name)
-            let question = warnings + ordinaryRestartWarnings(ordinary)
-            return .inspect(question: question.joined(separator: " "))
+            let ordinary = entries.filter { $0.risk == nil }.map(\.cluster)
+            let candidates = ordinary.filter { $0.state == .running }
+            let degraded = ordinary.filter { $0.state != .running }.map {
+                "Cluster \($0.name) stops and stays stopped."
+            }
+            let question = warnings + degraded + ordinaryRestartWarnings(candidates.map(\.name))
+            return Preflight(
+                question: question.joined(separator: " "),
+                recovery: candidates.isEmpty ? nil : ClusterRecovery(commands: commands, candidates: candidates),
+                snapshot: inventory)
         }
     }
 
     private func ordinaryRestartWarnings(_ clusterNames: [String]) -> [String] {
         switch clusterNames.count {
         case 0: []
-        case 1: ["Cluster \(clusterNames[0]) stops and stays stopped."]
-        default: ["Clusters \(clusterNames.joined(separator: ", ")) stop and stay stopped."]
+        case 1: ["Cluster \(clusterNames[0]) stops. You can choose whether to start it again after restart."]
+        default:
+            [
+                "Clusters \(clusterNames.joined(separator: ", ")) stop. You can choose which to start again after restart."
+            ]
         }
     }
 
@@ -73,22 +86,26 @@ public struct ClusterRuntimeLifecycle: Sendable {
         guard isCurrent() else { return nil }
         let budget = ClusterCommandBudget(end: now() + .seconds(120), now: now)
         let inventory: Inventory? =
-            switch preflight {
+            switch preflight.snapshot {
             case .empty: Inventory.empty
             case .statusUnavailable: Inventory.statusUnavailable
-            case .inspect: await self.inventory(budget, isCurrent: isCurrent)
+            default: await self.inventory(budget, isCurrent: isCurrent)
             }
         guard let inventory else { return nil }
+        if let snapshot = preflight.snapshot, snapshot != inventory { return nil }
         switch inventory {
         case .empty: return []
         case .statusUnavailable, .unknown: return unknownInventoryResult(inventory)
-        case .listed(let entries): return await stop(entries, budget: budget, isCurrent: isCurrent, progress: progress)
+        case .listed(let entries):
+            return await stop(
+                entries, budget: budget, recovery: preflight.recovery, isCurrent: isCurrent, progress: progress)
         }
     }
 
     @MainActor
     private func stop(
-        _ entries: [Entry], budget: ClusterCommandBudget, isCurrent: () -> Bool, progress: (String) -> Void
+        _ entries: [Entry], budget: ClusterCommandBudget, recovery: ClusterRecovery?,
+        isCurrent: () -> Bool, progress: (String) -> Void
     ) async -> [String]? {
         var lines: [String] = []
         var unconfirmedStops = Set(entries.map(\.cluster.name))
@@ -99,18 +116,22 @@ public struct ClusterRuntimeLifecycle: Sendable {
             let outcome: StopOutcome
             if budget.canLaunch {
                 progress(entry.cluster.name)
-                outcome = await stop(entry, budget: budget, isCurrent: isCurrent)
+                let expected = recovery?.candidate(for: entry.cluster)
+                outcome = await stop(entry, budget: budget, expected: expected, isCurrent: isCurrent)
             } else {
                 outcome = .leftToSystemStop
             }
             if outcome != .leftToSystemStop { unconfirmedStops.remove(entry.cluster.name) }
             guard isCurrent() else { return nil }
+            if outcome == .stoppedInOrder, entry.risk == nil, entry.cluster.state == .running {
+                recovery?.didStop(entry.cluster)
+            }
             lines.append(entry.result(outcome))
         }
         return lines
     }
 
-    private enum Inventory {
+    fileprivate enum Inventory: Sendable, Equatable {
         case empty
         case statusUnavailable
         case unknown
@@ -143,7 +164,9 @@ public struct ClusterRuntimeLifecycle: Sendable {
         for cluster in clusters where cluster.state == .stopped {
             commands.clearStartEvidence(for: cluster.name)
         }
-        let active = clusters.filter { $0.state != .stopped }.sorted { $0.creationDate < $1.creationDate }
+        let active = clusters.filter { $0.state != .stopped }.sorted {
+            ($0.creationDate, $0.name) < ($1.creationDate, $1.name)
+        }
         var entries: [Entry] = []
         for cluster in active {
             let risk = await risk(for: cluster, budget: budget)
@@ -179,9 +202,11 @@ public struct ClusterRuntimeLifecycle: Sendable {
     }
 
     @MainActor
-    private func stop(_ entry: Entry, budget: ClusterCommandBudget, isCurrent: () -> Bool) async -> StopOutcome {
+    private func stop(
+        _ entry: Entry, budget: ClusterCommandBudget, expected: KubernetesCluster?, isCurrent: () -> Bool
+    ) async -> StopOutcome {
         do {
-            try await commands.stop(name: entry.cluster.name, budget: budget)
+            try await commands.stop(name: entry.cluster.name, budget: budget, expected: expected)
         } catch {
             return .leftToSystemStop
         }
@@ -195,19 +220,27 @@ public struct ClusterRuntimeLifecycle: Sendable {
         return .stoppedInOrder
     }
 
-    private enum StopOutcome: String {
+    fileprivate enum StopOutcome: String {
         case stoppedInOrder = "stopped in order"
         case leftToSystemStop = "left to system stop"
         case nodesRemoved = "nodes removed"
     }
 
-    private enum Risk {
+    fileprivate enum Risk: Sendable {
         case removedOnStop, endpointUnproven
     }
 
-    private struct Entry {
+    fileprivate struct Entry: Equatable, Sendable {
         let cluster: KubernetesCluster
         let risk: Risk?
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            let previous = lhs.cluster
+            let current = rhs.cluster
+            return previous.name == current.name && previous.creationDate == current.creationDate
+                && previous.nodes == current.nodes && previous.state == current.state
+                && previous.remove == current.remove && lhs.risk == rhs.risk
+        }
 
         var warning: String? {
             switch risk {

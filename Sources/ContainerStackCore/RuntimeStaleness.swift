@@ -86,6 +86,6 @@ public enum RuntimeStaleness {
     ) -> Bool {
         // No helper on disk is an install problem, not a staleness one: restarting cannot fix it.
         guard isServing, let current else { return false }
-        return recorded != current
+        return recorded?.digest != current.digest
     }
 }

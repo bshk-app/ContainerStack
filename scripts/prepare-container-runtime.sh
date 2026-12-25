@@ -24,18 +24,47 @@ set -euo pipefail
 # Unlike prepare-v1-runtime.sh this touches no running service and moves no
 # data: it only writes inside its own cache directory.
 
-readonly CONTAINER_VERSION="1.7.1"
+readonly CONTAINER_VERSION="1.8.0"
+readonly CONTAINER_COMMIT="5b01c01"
 # A fork build, not Apple's package. prepare-v1-runtime.sh says why.
-# The fork reports the same `container --version` as Apple's 1.7.1, so the
+# The fork reports the same `container --version` as Apple's 1.8.0, so the
 # cache key is the tag, which names the build exactly.
 readonly CONTAINER_REPOSITORY="beshkenadze/container"
-readonly CONTAINER_TAG="${CONTAINER_VERSION}-bshk.3"
-readonly CONTAINER_PKG_SHA256="cbce0e28a18ec51d126a5701e993de427e0f7d131189b4aa324ea24e532bfe4d"
+readonly CONTAINER_TAG="${CONTAINER_VERSION}-bshk.1"
+readonly CONTAINER_PKG_SHA256="e8feb4daffdb62813330be0eec9ecf9a5156705c4e16b999f8b5e19a7948cf37"
 readonly CONTAINER_PKG="container-${CONTAINER_TAG}-installer-signed.pkg"
 readonly CONTAINER_URL="https://github.com/${CONTAINER_REPOSITORY}/releases/download/${CONTAINER_TAG}/${CONTAINER_PKG}"
 
 readonly CACHE_ROOT="${CONTAINERSTACK_RUNTIME_CACHE:-${HOME}/Library/Application Support/ContainerStack/container-runtime}"
 readonly INSTALL_ROOT="${CACHE_ROOT}/${CONTAINER_TAG}"
+
+check_runtime() {
+    local root="$1" path reported
+    for path in LICENSE NOTICE.md; do
+        [[ -s "$root/$path" ]] || { printf 'Missing runtime file: %s\n' "$path" >&2; return 1; }
+    done
+    for path in bin/container bin/container-apiserver \
+        libexec/container/plugins/container-runtime-linux/bin/container-runtime-linux \
+        libexec/container/plugins/container-network-vmnet/bin/container-network-vmnet \
+        libexec/container/plugins/container-core-images/bin/container-core-images \
+        libexec/container/plugins/machine-apiserver/bin/machine-apiserver \
+        libexec/container/plugins/build/bin/build libexec/container/plugins/builder/bin/builder; do
+        [[ -f "$root/$path" && -x "$root/$path" ]] || {
+            printf 'Missing or non-executable runtime binary: %s\n' "$path" >&2
+            return 1
+        }
+    done
+    reported="$("$root/bin/container" --version)" || return 1
+    [[ "$reported" == "container CLI version $CONTAINER_VERSION (build: release, commit: $CONTAINER_COMMIT)" ]] || {
+        printf 'Expected %s (%s), found %s\n' "$CONTAINER_TAG" "$CONTAINER_COMMIT" "$reported" >&2
+        return 1
+    }
+}
+
+if [[ "${1:-}" == "--check" ]]; then
+    check_runtime "${2:?missing runtime directory}"
+    exit 0
+fi
 
 if [[ "${1:-}" == "--print" ]]; then
     printf '%s\n' "$INSTALL_ROOT"
@@ -53,23 +82,13 @@ require_command curl
 require_command shasum
 require_command pkgutil
 
-# `bin/container` plus the plugin tree under `libexec/container` is the whole
-# install root; its presence is what "already prepared" means.
-# "Prepared" means redistributable, not merely present: an earlier run that died
-# between staging and the licence fetch leaves a tree that runs fine and cannot
-# legally ship. Checking only for the binaries would wave that through.
-if [[ -x "$INSTALL_ROOT/bin/container" && -d "$INSTALL_ROOT/libexec/container" &&
-      -s "$INSTALL_ROOT/LICENSE" && -s "$INSTALL_ROOT/NOTICE.md" ]]; then
-    reported="$("$INSTALL_ROOT/bin/container" --version 2>/dev/null || true)"
-    if [[ "$reported" == *"$CONTAINER_VERSION"* ]]; then
-        printf 'Apple Container %s already unpacked: %s\n' "$CONTAINER_VERSION" "$INSTALL_ROOT"
+if [[ -e "$INSTALL_ROOT" ]]; then
+    if check_runtime "$INSTALL_ROOT"; then
+        printf 'Apple Container %s already unpacked: %s\n' "$CONTAINER_TAG" "$INSTALL_ROOT"
         exit 0
     fi
-    printf 'Cache holds an unexpected build (%s); re-fetching.\n' "${reported:-unknown}" >&2
-    rm -rf "$INSTALL_ROOT"
-elif [[ -e "$INSTALL_ROOT" ]]; then
-    printf 'Cache is incomplete (missing binaries or licence); re-fetching.\n' >&2
-    rm -rf "$INSTALL_ROOT"
+    printf 'Runtime cache is incomplete or out of date. Set CONTAINERSTACK_RUNTIME_CACHE to a fresh directory.\n' >&2
+    exit 1
 fi
 
 work="$(mktemp -d)"
@@ -97,13 +116,6 @@ payload="$work/expanded/Payload"
     printf 'Unexpected package layout: no bin/container under %s\n' "$payload" >&2
     exit 1
 }
-
-printf '== staging into the cache ==\n'
-mkdir -p "$(dirname "$INSTALL_ROOT")"
-rm -rf "$INSTALL_ROOT"
-# ditto rather than cp: it preserves the code signatures on the way in, so what
-# lands here still verifies as the publisher's before we re-sign it.
-ditto "$payload" "$INSTALL_ROOT"
 
 # Apache-2.0 (§4a, §4d) requires the licence and any NOTICE to travel with a
 # redistributed binary. The installer package ships neither, so they come from
@@ -137,16 +149,18 @@ fetch_doc() {
 }
 
 for doc in LICENSE NOTICE.md; do
-    if fetch_doc "$doc" "$INSTALL_ROOT/$doc"; then
-        printf '  %s (%s bytes)\n' "$doc" "$(wc -c < "$INSTALL_ROOT/$doc" | tr -d ' ')"
+    if fetch_doc "$doc" "$payload/$doc"; then
+        printf '  %s (%s bytes)\n' "$doc" "$(wc -c < "$payload/$doc" | tr -d ' ')"
     else
-        rm -f "$INSTALL_ROOT/$doc"
         printf 'ERROR: could not fetch %s. Apache-2.0 requires it to accompany the\n' "$doc" >&2
         printf '       binaries; refusing to leave a redistributable tree without it.\n' >&2
         exit 1
     fi
 done
 
+check_runtime "$payload"
+mkdir -p "$CACHE_ROOT"
+ditto "$payload" "$INSTALL_ROOT"
 reported="$("$INSTALL_ROOT/bin/container" --version 2>&1 | head -1)"
 printf '\nUnpacked: %s\n' "$INSTALL_ROOT"
 printf 'Reports:  %s\n' "$reported"

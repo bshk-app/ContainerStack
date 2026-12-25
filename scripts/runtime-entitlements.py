@@ -10,7 +10,7 @@ import sys
 
 PACKAGING = Path(__file__).resolve().parents[1] / "Packaging"
 RUNTIME = Path("Contents/Resources/container")
-# Runtime 1.7.1-bshk.3 gives every other Mach-O an empty entitlement set.
+# Runtime 1.8.0-bshk.1 gives every other Mach-O an empty entitlement set.
 RULES = {
     Path("libexec/container/plugins/container-network-vmnet/bin/container-network-vmnet"):
         "container-runtime.entitlements",

@@ -46,6 +46,7 @@ final class RuntimeViewModel {
     var dockerContextMutationWaiters: [CheckedContinuation<Void, Never>] = []
     let dockerContextTakeoverPreference: DockerContextTakeoverPreference
     internal(set) var runtimeFailure: String?
+    var runtimeUpdateMessage: String?
     var clusterRestartResult: [String] = []
     @ObservationIgnored var isCheckingClusterRestart = false
     @ObservationIgnored var manualLifecycleRevision = 0
@@ -351,14 +352,7 @@ final class RuntimeViewModel {
     }
 
     func runtimeConfiguration() -> RuntimeProcessConfiguration {
-        let helpers = Bundle.main.bundleURL.appending(path: "Contents/Helpers")
-        return RuntimeProcessConfiguration.make(
-            socktainerPath: helpers.appending(path: "socktainer").path,
-            socketPath: socketPath,
-            bundledInstallRoot: RuntimeProcessConfiguration.bundledInstallRoot(
-                forExecutableAt: Bundle.main.executableURL
-            )
-        )
+        steps.configuration(socketPath)
     }
 
     private func clearInventory() {

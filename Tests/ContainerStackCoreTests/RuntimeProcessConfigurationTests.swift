@@ -47,7 +47,7 @@ struct RuntimeProcessConfigurationTests {
                 ]
         )
         #expect(configuration.socktainerPath.hasSuffix("/Contents/Helpers/socktainer"))
-        #expect(configuration.expectedContainerVersion == "1.7.1")
+        #expect(configuration.expectedContainerVersion == "1.8.0")
     }
 
     @Test
@@ -116,7 +116,7 @@ extension RuntimeProcessConfigurationTests {
                     base.socktainerArguments == [
                         "--no-check-compatibility", "--no-docker-context", "--socket", "/test.sock",
                         "--startup-housekeeping",
-                    ])
+                    ] + (base.containerInstallRoot == nil ? [] : ["--no-auto-start"]))
             }
         }
     }

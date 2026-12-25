@@ -26,6 +26,30 @@ struct RuntimeResolutionOwnerTests {
         )
     }
 
+    @Test func activeServerMustMatchTheBundledVersionBuildAndInstallRoot() {
+        let root = "/Applications/Container Stack.app/Contents/Resources/container"
+        let configuration = make(bundled: root, present: ["\(root)/bin/container"])
+        let version = configuration.expectedContainerVersion
+        let live = """
+            status running
+            client.version \(version)
+            client.commit 1234567
+            server.version \(version)
+            server.commit 1234567
+            paths.installRoot \(root)/
+            """
+        #expect(configuration.compatibility(status: live) == .compatible)
+        #expect(configuration.compatibility(status: "apiserver is not running") == .stopped)
+        for old in [
+            live.replacingOccurrences(of: root, with: "/opt/homebrew/opt/container@1.7.1"),
+            live.replacingOccurrences(of: "server.version \(version)", with: "server.version 1.7.1"),
+            live.replacingOccurrences(of: "server.commit 1234567", with: "server.commit abcdef0"),
+        ] {
+            #expect(configuration.compatibility(status: old).warning?.contains("--rm") == true)
+            #expect(make(bundled: nil, present: [pinnedKeg]).compatibility(status: old).warning == nil)
+        }
+    }
+
     @Test
     func vendoredCopyCarriesItsInstallRootSoSystemStartIsToldWhereToLook() {
         let config = make(bundled: bundleRoot, present: [vendored, pinnedKeg])

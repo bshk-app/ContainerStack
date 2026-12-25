@@ -23,6 +23,7 @@ struct ClusterSectionServices {
     var canReachRuntime: () -> Bool = { true }
     var canMutate: () -> Bool = { true }
     var now: () -> Duration = { ClusterSectionModel.clockOrigin.duration(to: .now) }
+    var containerPath: String = ""
     var wallNow: () -> Date = Date.init
 }
 
@@ -85,6 +86,10 @@ final class ClusterSectionModel {
         self.services = services
     }
 
+    var capabilityMessage: String {
+        availability?.message(containerPath: services.containerPath) ?? ""
+    }
+
     var canAct: Bool {
         availability == .capable && inventoryError == nil && activity == nil && services.canMutate()
     }
@@ -111,7 +116,7 @@ final class ClusterSectionModel {
             let error = if case .startFailed(let message) = state { message } else { errors[name] }
             return ClusterRow(
                 cluster: cluster, state: state, missing: missing, hasContext: hasContext,
-                localNetworkHint: hint, error: error)
+                localNetworkHint: hint, error: error ?? (state == .apiNotReady ? readiness[name]?.detail : nil))
         }
     }
 

@@ -25,6 +25,16 @@ struct RuntimeSteps {
     var endHelper: @MainActor (Process, _ grace: Duration) async -> Void
     /// How long a socket wait sleeps between pings.
     var socketWaitTick: Duration = .seconds(1)
+    var configuration: @MainActor (String) -> RuntimeProcessConfiguration = { socketPath in
+        let helpers = Bundle.main.bundleURL.appending(path: "Contents/Helpers")
+        return RuntimeProcessConfiguration.make(
+            socktainerPath: helpers.appending(path: "socktainer").path,
+            socketPath: socketPath,
+            bundledInstallRoot: RuntimeProcessConfiguration.bundledInstallRoot(
+                forExecutableAt: Bundle.main.executableURL
+            )
+        )
+    }
 
     var agentRegistered: @MainActor () async -> Bool
     var clusterPreflight:
@@ -37,6 +47,9 @@ struct RuntimeSteps {
                 _, _, _, _ in []
             }
     var confirmClusterRestart: @MainActor (String) async -> Bool = { _ in false }
+
+    var acquireRestart: @MainActor () throws -> ClusterRestartLease? = { nil }
+    var chooseClusters: @MainActor ([String]) async -> Set<String> = { _ in [] }
 
     static func live(client: DockerAPIClient) -> RuntimeSteps {
         RuntimeSteps(
@@ -66,7 +79,7 @@ struct RuntimeSteps {
             },
             systemStatus: { containerPath in
                 await ProcessRunner.offCooperativePool {
-                    RuntimeShell.output(executablePath: containerPath, arguments: ["system", "status"])
+                    RuntimeStatusParser.read(executablePath: containerPath)
                 }
             },
             endHelper: { process, grace in
@@ -98,7 +111,9 @@ struct RuntimeSteps {
                         continuation.resume(returning: response == .alertSecondButtonReturn)
                     }
                 }
-            }
+            },
+            acquireRestart: { try ClusterRestartLease() },
+            chooseClusters: { await ClusterRecoveryAlert.choose($0) }
         )
     }
 

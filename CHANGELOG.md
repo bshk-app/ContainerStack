@@ -12,6 +12,17 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
+## [Unreleased]
+
+### Fixed
+
+- App updates leave running containers and clusters alone when only the Docker bridge needs to restart. ContainerStack checks the active server before stopping the bridge.
+- If the cluster list changes while you confirm a restart, ContainerStack asks you to review it again. The app and CLI now report failed cluster starts and unreachable Kubernetes APIs after recovery.
+
+### Changed
+
+- ContainerStack now includes Apple Container **1.8.0-bshk.1**. The app updater and Homebrew cask update the runtime with the app. If you see **Update ready**, save your work and choose **Restart** to switch. A restart interrupts running containers and deletes the writable layers of containers created with `--rm`. You can choose which previously running Kubernetes clusters to start again.
+
 ## [0.13.0](https://github.com/bshk-app/ContainerStack/compare/v0.12.0...v0.13.0) (2026-12-19)
 
 Run local Kubernetes clusters from the new **Kubernetes** section or from the terminal with `cstack cluster`.

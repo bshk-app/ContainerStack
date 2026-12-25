@@ -98,7 +98,7 @@ extension ContainerVersionVerdict {
         case .mismatch(let found, let expected):
             return """
                 Apple Container \(expected) is required, but \(found) is installed. \
-                Update ContainerStack and its runtime with `brew upgrade --cask containerstack`.
+                Update ContainerStack to get the matching runtime. Check CONTAINERSTACK_CONTAINER_PATH if set.
                 """
         case .unavailable(let path, let reason):
             return "Apple Container could not be run at \(path): \(reason)"

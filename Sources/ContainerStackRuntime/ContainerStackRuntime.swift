@@ -146,12 +146,20 @@ struct ContainerStackRuntime {
     /// Docker socket. Starting a second bridge in that case fails and leaves the app reporting a
     /// dead runtime while the socket is perfectly healthy, so adopt what is already running.
     private static func runRuntime(_ configuration: RuntimeProcessConfiguration) async throws {
+        // system start writes the launchd plist even when an older server is still running.
+        if configuration.containerInstallRoot != nil,
+            let conflict = configuration.compatibility(
+                status: RuntimeStatusParser.read(executablePath: configuration.containerPath)
+            ).warning
+        {
+            throw RuntimeProcessError.wrongRuntime(conflict)
+        }
         try run(
             executablePath: configuration.containerPath,
             arguments: configuration.containerStartArguments,
             timeout: ProcessRunner.lifecycleTimeout
         )
-        try waitForContainerSystem(executablePath: configuration.containerPath)
+        try waitForContainerSystem(configuration)
         try terminateLegacyBundledSocktainer(configuration: configuration)
 
         let decision = RuntimeStartupPlanner.decide(
@@ -319,7 +327,8 @@ struct ContainerStackRuntime {
         return (try? await client.ping()) ?? false
     }
 
-    private static func waitForContainerSystem(executablePath: String) throws {
+    private static func waitForContainerSystem(_ configuration: RuntimeProcessConfiguration) throws {
+        let executablePath = configuration.containerPath
         var lastStatus = ""
         for _ in 0..<30 {
             if let status = try? output(
@@ -327,6 +336,9 @@ struct ContainerStackRuntime {
                 arguments: ["system", "status"]
             ) {
                 lastStatus = status
+                if let conflict = configuration.compatibility(status: status).warning {
+                    throw RuntimeProcessError.wrongRuntime(conflict)
+                }
                 if RuntimeStatusParser.isRunning(status) {
                     return
                 }
@@ -368,11 +380,13 @@ struct ContainerStackRuntime {
 
 enum RuntimeProcessError: Error, CustomStringConvertible {
     case failed(executablePath: String, status: Int32)
+    case wrongRuntime(String)
     case signalFailed(pid: Int32, errno: Int32)
     case notReady(executablePath: String, statusOutput: String)
 
     var description: String {
         switch self {
+        case .wrongRuntime(let message): message
         case .failed(let executablePath, let status):
             "\(executablePath) exited with status \(status)"
         case .signalFailed(let pid, let errno):

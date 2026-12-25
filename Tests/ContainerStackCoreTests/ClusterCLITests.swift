@@ -91,7 +91,7 @@ struct ClusterCLITests {
         _ recorder: ClusterSpawnRecorder,
         environment: [String: String] = [:],
         apiReady: @escaping @Sendable (KubernetesCluster, Duration) async -> Bool = { _, _ in true },
-        readyWait: ClusterCLI.ReadyWait = .init(interval: .seconds(5), probe: .seconds(3), limit: .seconds(30)),
+        readyWait: ClusterAPIReady.ReadyWait = .standard,
         clock: ReadinessTestClock = ReadinessTestClock(),
         apiObservation: (@Sendable (KubernetesCluster, Duration) async -> ClusterAPIReady.Result)? = nil
     ) async throws -> (Int32, Output, URL) {
@@ -198,7 +198,8 @@ struct ClusterCLITests {
         let (status, output, _) = try await run(["start", "dev"], recorder)
 
         #expect(status == 69)
-        #expect(output.standardError == "cstack cluster: This runtime has no cluster start; update ContainerStack\n")
+        #expect(output.standardError.contains("/opt/runtime/bin/container"))
+        #expect(output.standardError.contains("lacks cluster start or stop"))
         #expect(clusterLaunches(recorder).isEmpty)
     }
 

@@ -321,7 +321,9 @@ extension DoctorRepairs {
             canRestartRuntime: { [weak runtime] in runtime?.canRestartRuntime ?? false },
             isRuntimeRestarting: { [weak runtime] in runtime?.isRestarting ?? false },
             runtimeMessage: { [weak runtime] in runtime?.runtimeMessage },
-            runtimeFailure: { [weak runtime] in runtime?.runtimeFailure },
+            runtimeFailure: { [weak runtime] in
+                runtime?.runtimeFailure ?? runtime?.clusterRestartResult.last ?? runtime?.serviceMessage
+            },
             confirmRuntimeRestart: { [weak runtime] in await runtime?.confirmRuntimeRestart() }
         )
     }

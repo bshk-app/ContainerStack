@@ -40,6 +40,17 @@ struct ClusterCapabilityTests {
         ).capability()
     }
 
+    @Test func runtimeAdviceFavorsBundledCopy() {
+        let version = RuntimeProcessConfiguration.pinnedContainerVersion
+        let path = "/opt/homebrew/opt/container@\(version)/bin/container"
+        let message = ClusterCapability.noClusterStart.message(containerPath: path)
+        #expect(message.contains(path))
+        #expect(message.contains("bundled"))
+        #expect(!message.contains("brew upgrade"))
+        let bundled = "/Applications/ContainerStack.app/Contents/Resources/container/bin/container"
+        #expect(ClusterCapability.noClusterStart.message(containerPath: bundled).contains("Update ContainerStack"))
+    }
+
     @Test("the help of the patched plugin gives capable")
     func patchedPluginIsCapable() async throws {
         let home = try TemporaryHome()
@@ -107,7 +118,7 @@ struct ClusterCapabilityTests {
                 ? .init(status: 1, output: oldHelp) : .init(status: 0, output: "v1")
         }
 
-        #expect(try await probe(home, failing, cache: cache) == .noClusterStart)
+        #expect(try await probe(home, failing, cache: cache) == .probeUnavailable)
         #expect(
             try await probe(home, runtime(version: "v1", start: startHelp, stop: stopHelp), cache: cache) == .capable)
     }
@@ -135,11 +146,26 @@ struct ClusterCapabilityTests {
         #expect(attempts.withLock { $0 } == 2)
     }
 
+    @Test func timeoutOrTopLevelRuntimeHelpInvitesRetry() async throws {
+        let home = try TemporaryHome()
+        let recorder = ClusterSpawnRecorder { launch in
+            if launch.arguments.last == "--help" {
+                throw ProcessRunnerError.timedOut(executablePath: "container", seconds: 10)
+            }
+            return .init(status: 0, output: "test")
+        }
+        let cache = ClusterCapabilityCache()
+        #expect(try await probe(home, recorder, cache: cache) == .probeUnavailable)
+        let topLevel = runtime(start: "USAGE: container [--debug] <subcommand>", stop: stopHelp)
+        #expect(try await probe(home, topLevel, cache: cache) == .probeUnavailable)
+        #expect(try await probe(home, runtime(start: startHelp, stop: stopHelp), cache: cache) == .capable)
+    }
+
     @Test func usageLessHelpIsRetriedAndDoesNotHideLaterMatchingHelp() async throws {
         let home = try TemporaryHome()
         let cache = ClusterCapabilityCache()
         let first = runtime(start: "service unavailable", stop: stopHelp)
-        #expect(try await probe(home, first, cache: cache) == .noClusterStart)
+        #expect(try await probe(home, first, cache: cache) == .probeUnavailable)
         #expect(
             first.launches.map(\.arguments) == [
                 ["system", "status"], ["--version"], ["cluster", "start", "--help"], ["cluster", "start", "--help"],

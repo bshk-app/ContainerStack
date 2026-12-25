@@ -22,7 +22,7 @@ struct RuntimeStalenessMessageTests {
             recordIdentity: {}
         )
 
-        #expect(model.serviceMessage == "Runtime restarted on the current build.")
+        #expect(model.serviceMessage == "Docker bridge restarted on the current build.")
     }
 
     @Test("A restart that did not run neither claims success nor records the shipped bridge")
@@ -236,7 +236,7 @@ struct RuntimeStalenessMessageTests {
         )
 
         #expect(recordedIdentity)
-        #expect(model.serviceMessage == "Runtime restarted on the current build.")
+        #expect(model.serviceMessage == "Docker bridge restarted on the current build.")
     }
 
     @Test("A cancelled caller records a confirmed restart without publishing completion")

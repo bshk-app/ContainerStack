@@ -22,21 +22,7 @@ public struct ClusterCLI: Sendable {
         case kubeconfig(String)
     }
 
-    public struct ReadyWait: Sendable {
-        let interval: Duration
-        let probe: Duration
-        let limit: Duration
-    }
-
-    struct ReadinessClock: Sendable {
-        let now: @Sendable () -> ContinuousClock.Instant
-        let sleep: @Sendable (ContinuousClock.Instant) async throws -> Void
-
-        init<C: Clock>(_ clock: C) where C.Instant == ContinuousClock.Instant {
-            now = { clock.now }
-            sleep = { try await clock.sleep(until: $0, tolerance: nil) }
-        }
-    }
+    public typealias ReadyWait = ClusterAPIReady.ReadyWait
 
     struct UsageError: Error {
         let message: String
@@ -49,7 +35,7 @@ public struct ClusterCLI: Sendable {
     let writeError: @Sendable (String) -> Void
     let apiObservation: @Sendable (KubernetesCluster, Duration) async -> ClusterAPIReady.Result
     let readyWait: ReadyWait
-    private let clock: ReadinessClock
+    private let clock: ClusterAPIReady.ReadinessClock
 
     public init(
         commands: ClusterCommands,
@@ -63,7 +49,7 @@ public struct ClusterCLI: Sendable {
                 await ClusterAPIReady.check(
                     endpoint: cluster.apiEndpoint, context: cluster.name, kubeconfig: kubeconfig, timeout: limit)
             },
-            readyWait: ReadyWait(interval: .seconds(5), probe: .seconds(3), limit: .seconds(30)))
+            readyWait: .standard)
     }
 
     init(
@@ -72,7 +58,7 @@ public struct ClusterCLI: Sendable {
         writeError: @escaping @Sendable (String) -> Void,
         apiObservation: @escaping @Sendable (KubernetesCluster, Duration) async -> ClusterAPIReady.Result,
         readyWait: ReadyWait,
-        clock: ReadinessClock = ReadinessClock(ContinuousClock())
+        clock: ClusterAPIReady.ReadinessClock = .init(ContinuousClock())
     ) {
         self.commands = commands
         self.write = write
@@ -101,7 +87,7 @@ public struct ClusterCLI: Sendable {
         do {
             let capability = try await commands.capability()
             guard capability == .capable else {
-                printError("cstack cluster: \(capability)")
+                printError("cstack cluster: \(capability.message(containerPath: commands.containerPath))")
                 return 69
             }
             return try await execute(command)
@@ -122,10 +108,10 @@ public struct ClusterCLI: Sendable {
             }
         case .create(let name, let options):
             try await commands.create(name: name, options: options)
-            return try await apiReadyAfterStart(name) ? 0 : 1
+            return try await waitForAPI(name) ? 0 : 1
         case .start(let name):
             try await commands.start(name: name)
-            return try await apiReadyAfterStart(name) ? 0 : 1
+            return try await waitForAPI(name) ? 0 : 1
         case .stop(let name):
             try await commands.stop(name: name)
         case .remove(let name):
@@ -138,7 +124,8 @@ public struct ClusterCLI: Sendable {
         return 0
     }
 
-    private func apiReadyAfterStart(_ name: String) async throws -> Bool {
+    /// Waits for the started cluster's API on its published endpoint and explains a failure.
+    public func waitForAPI(_ name: String) async throws -> Bool {
         let cluster = try await KubernetesCluster.decodeList(Data(commands.list().utf8)).first { $0.name == name }
         let recovery = "To recover, run 'cstack cluster stop \(name)', then 'cstack cluster start \(name)'."
         guard let cluster else {
@@ -150,22 +137,15 @@ public struct ClusterCLI: Sendable {
                 "cstack cluster: cluster \(name) has no published API port and no FQDN; the API check is skipped.")
             return true
         }
-        var tick = clock.now()
-        let deadline = tick + readyWait.limit
-        var observation: ClusterAPIReady.Result = .notReady
-        while tick < deadline {
-            try await clock.sleep(tick)
-            let left = clock.now().duration(to: deadline)
-            guard left > .zero else { break }
-            observation = await apiObservation(cluster, min(readyWait.probe, left))
-            if observation == .ready { return true }
-            tick += readyWait.interval
-        }
+        let observation = try await ClusterAPIReady.wait(
+            for: cluster, timing: readyWait, clock: clock, observe: apiObservation)
+        if observation == .ready { return true }
         let limit = Double(readyWait.limit.components.seconds) + Double(readyWait.limit.components.attoseconds) / 1e18
         let seconds = limit == limit.rounded() ? String(Int(limit)) : String(limit)
         if observation == .connectionFailed, cluster.allNodesRunning {
             printError(ClusterAPIReady.localNetworkHint)
         }
+        if let detail = observation.detail { printError(detail) }
         printError(
             "cstack cluster: cluster \(name) started, but its API is not ready after \(seconds) s. \(recovery)")
         return false

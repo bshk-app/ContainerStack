@@ -5,21 +5,24 @@ set -euo pipefail
 # This script deliberately stops the existing Apple Container service and moves
 # its data directory aside. It never deletes data or starts a daemon for you.
 
-readonly TARGET_CONTAINER_VERSION="1.7.1"
-# A fork build of Apple Container 1.7.1, not Apple's release. The fork changes:
-# - dependencies: containerization 0.54.0 with a ReadStream fix and a bearer token reuse fix, and
+readonly TARGET_CONTAINER_VERSION="1.8.0"
+# A fork build of Apple Container 1.8.0, not Apple's release. The fork changes:
+# - dependencies: containerization 0.60.1 with a ReadStream fix and a bearer token reuse fix, and
 #   async-http-client with four early-response fixes. Without them, the memory of
 #   container-core-images grows with each image push, and each blob upload sends its body two times;
 # - state directories (1.7.1-bshk.2): volume, container and machine creates reserve their directory
 #   and refuse a name that the file system folds onto an existing one. Without this, `Web` beside
 #   `web` on the default case-insensitive volume formats the other volume or removes the other
 #   container's root file system.
-# - cluster start and stop, and a packaged cluster-shim for the shared image store.
-# The fork has the same XPC API as Apple's 1.7.1, so socktainer builds against Apple's packages.
+# - cluster start and stop, and a packaged cluster-shim for the shared image store;
+# - runtime (1.8.0-bshk.1): a cold start fetches the public vminit image without a Keychain read,
+#   and the log names a Local Network denial when a published port cannot reach its container.
+# The fork has the same XPC API as Apple's 1.8.0, so socktainer builds against Apple's 1.8.0 and
+# containerization 0.60.1 packages. Move SOCKTAINER_REV only together with this runtime pin.
 # Move back to Apple's release when a release of Apple Container contains these fixes.
 readonly TARGET_RELEASE_REPOSITORY="beshkenadze/container"
-readonly TARGET_RELEASE_TAG="${TARGET_CONTAINER_VERSION}-bshk.3"
-readonly TARGET_PKG_SHA256="cbce0e28a18ec51d126a5701e993de427e0f7d131189b4aa324ea24e532bfe4d"
+readonly TARGET_RELEASE_TAG="${TARGET_CONTAINER_VERSION}-bshk.1"
+readonly TARGET_PKG_SHA256="e8feb4daffdb62813330be0eec9ecf9a5156705c4e16b999f8b5e19a7948cf37"
 readonly TARGET_PKG="container-${TARGET_RELEASE_TAG}-installer-signed.pkg"
 readonly TARGET_RELEASE_URL="https://github.com/${TARGET_RELEASE_REPOSITORY}/releases/download/${TARGET_RELEASE_TAG}/${TARGET_PKG}"
 # Apple Container reports its own data directory as `appRoot`, and the path has moved between
@@ -35,10 +38,12 @@ readonly DATA_ROOT_FALLBACK="${HOME}/Library/Application Support/com.apple.conta
 #     app's ports/volumes editing cannot be applied;
 #   * a fix for an inspect trap that killed the daemon when two host ports publish one container
 #     port — exactly what adding a second port produces.
-#   * a guard against Docker lifecycle and file writes to Kubernetes nodes.
+#   * a guard against Docker lifecycle and file writes to Kubernetes nodes;
+#   * the Apple Container 1.8.0 fixes: EXT4 journals kept on volume rebuild, copy-up under the
+#     selected runtime root, and the creation time and exit code of shared runtime VMs.
 # Unpin only once every one of them is upstream.
 readonly SOCKTAINER_REPO_URL="https://github.com/beshkenadze/socktainer.git"
-readonly SOCKTAINER_REV="c180d6e5852e03ed6597f5336b7614e48d825d44"
+readonly SOCKTAINER_REV="5c2ca40de2996c0fc4adfe10771af589bd4c3e6a"
 readonly SOCKTAINER_SOURCE_ROOT="${HOME}/Library/Application Support/ContainerStack/socktainer"
 readonly SOCKTAINER_BIN_DIR="${HOME}/.local/bin"
 readonly SOCKTAINER_BIN="${SOCKTAINER_BIN_DIR}/socktainer"
@@ -77,12 +82,12 @@ Usage:
   ./scripts/prepare-v1-runtime.sh pin              # print SOCKTAINER_REV
 
 prepare:
-  - downloads the signed installer of the Apple Container 1.7.1 fork build
+  - downloads the signed installer of the Apple Container 1.8.0 fork build
   - verifies its SHA-256 digest and package signature
   - stops the old runtime before changing its files
   - installs Apple Container and moves the old data directory aside
   - clones pinned Socktainer source
-  - rebuilds Socktainer against Container 1.7.1 / Containerization 0.54.0
+  - rebuilds Socktainer against Container 1.8.0 / Containerization 0.60.1
   - installs Socktainer at ~/.local/bin/socktainer
   - does NOT start either daemon
 
@@ -119,7 +124,7 @@ install_socktainer() {
     git -C "$SOCKTAINER_SOURCE_ROOT" fetch --depth 1 origin "$SOCKTAINER_REV"
     git -C "$SOCKTAINER_SOURCE_ROOT" checkout --detach "$SOCKTAINER_REV"
 
-    # The pinned revision declares Container 1.7.1 and Containerization 0.54.0 itself, and
+    # The pinned revision declares Container 1.8.0 and Containerization 0.60.1 itself, and
     # carries the `ssh` field Builder.BuildConfig gained. Both used to be patched in here; a
     # rewrite that silently matches nothing is worse than no rewrite, so the resolution check
     # below is what guards the versions now.
@@ -128,7 +133,7 @@ install_socktainer() {
     local resolved_container resolved_containerization
     resolved_container="$(jq -r '.pins[] | select(.identity == "container") | .state.version' "$SOCKTAINER_SOURCE_ROOT/Package.resolved")"
     resolved_containerization="$(jq -r '.pins[] | select(.identity == "containerization") | .state.version' "$SOCKTAINER_SOURCE_ROOT/Package.resolved")"
-    [[ "$resolved_container" == "1.7.1" && "$resolved_containerization" == "0.54.0" ]] || {
+    [[ "$resolved_container" == "1.8.0" && "$resolved_containerization" == "0.60.1" ]] || {
         printf 'Unexpected Socktainer dependency resolution: container=%s containerization=%s\n' \
             "$resolved_container" "$resolved_containerization" >&2
         exit 1

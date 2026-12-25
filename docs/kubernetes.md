@@ -1,22 +1,14 @@
 # Kubernetes clusters
 
 A cluster runs Kubernetes on your Mac. Each node is a VM that the Apple Container
-cluster plugin creates. Clusters need Apple Container runtime `1.7.1-bshk.3` or later
+cluster plugin creates. Clusters need Apple Container runtime `1.8.0-bshk.1` or later
 with the `container cluster start` and `container cluster stop` commands.
 
-If Doctor shows **Kubernetes: not supported by this runtime**, check the installed
-formula with `brew list --versions bshk-app/tap/container@1.7.1`. The app's update
-window updates only ContainerStack. To update the Homebrew runtime, save your work
-and back up any data in disposable containers first. Containers created with
-`--rm` are deleted when they stop.
-
-```sh
-brew update
-brew upgrade bshk-app/tap/container@1.7.1
-```
-
-Restart the runtime from ContainerStack when you are ready to interrupt running
-workloads. Run `cstack doctor` again to check that Kubernetes is available.
+ContainerStack includes the runtime and updates it with the app. If the sidebar
+shows **Update ready**, save your work and choose **Restart**. The switch
+interrupts running workloads and removes containers created with `--rm`.
+Run `cstack doctor` after the restart. If you have set `CONTAINERSTACK_CONTAINER_PATH`,
+remove that override to use the bundled runtime.
 
 ## Create and manage a cluster
 
@@ -110,8 +102,19 @@ running. **Restart Runtime** and `cstack runtime restart` try to stop clusters o
 first, with workers before the control plane. A cluster marked `left to system stop`
 is left for the runtime to stop. A Mac reboot also stops clusters.
 
-After a restart or reboot, clusters stay stopped. Start them again from **Kubernetes**
-or with `cstack cluster start dev`. Normal clusters keep their Kubernetes objects
+After a successful **Restart Runtime**, select the clusters to start again and
+click **Start Selected**, or choose **Keep Stopped**. No cluster is selected by
+default. In a terminal, `cstack runtime restart` asks about each cluster. Press
+Enter to keep it stopped. Automatic recovery, a reboot and `cstack runtime restart --yes`
+leave clusters stopped. Start them later from **Kubernetes** or with `cstack cluster start dev`.
+
+The offer covers running clusters that ContainerStack stopped in order. It excludes
+degraded clusters, disposable nodes and multi-node clusters without a confirmed
+stable endpoint. ContainerStack checks the creation date and nodes again before
+starting a cluster. The app and CLI check the restored clusters' APIs in parallel
+and report incomplete recovery even when the Docker bridge is healthy.
+
+Normal clusters keep their Kubernetes objects
 and volume data. There are two exceptions to plan for before a stop:
 
 - A cluster created with the native `container cluster create --rm` loses its nodes
@@ -147,6 +150,11 @@ context for it. **Delete** is available during this period. If the API is still
 unavailable after the minute, the row shows **API not ready** and offers
 **Write Kubeconfig** and **Restart**.
 
+If the runtime command check fails temporarily, use **Retry**. If the API check
+fails, the row and Doctor can distinguish an unreadable kubeconfig, a missing
+context, an invalid certificate authority, a timeout and an HTTP error. A refused
+or reset connection can also mean the API is still starting.
+
 The Local Network message reads:
 
 > Likely cause: the runtime has no Local Network permission. Allow container-runtime-linux
@@ -170,6 +178,10 @@ ready, and missing contexts. If the list is empty, it shows
 **Kubernetes: not supported by this runtime**. The memory check includes the
 limits of running nodes.
 
-Run one cluster change at a time. The app and separate terminal commands can write the
-same kubeconfig at the same time and lose a context. Wait for each change to finish
-before starting the next one.
+The app and `cstack` share a lock for cluster changes and kubeconfig writes.
+If another operation holds it for 30 seconds, retry when that operation finishes.
+During a runtime restart, other cluster changes through the app and CLI are blocked.
+If the active cluster list or its risks change before shutdown, review the new
+list and retry. Only one runtime restart can run at a time. Other tools, including the native
+`container` command, do not use these locks. Avoid editing kubeconfig with those
+tools while a cluster operation is in progress.

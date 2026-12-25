@@ -139,19 +139,19 @@ env PUBLISH="$PUBLISH_MODE" RELEASE_CHANNEL="$RELEASE_CHANNEL_LOWER" \
 # zamokctl the .app without --no-codesign so it signs nested code inside-out,
 # notarizes, staples, and packages the DMG itself.
 note "== staging unsigned bundle for zamokctl =="
+VENDOR_CONTAINER_RUNTIME=1 CONTAINER_RUNTIME_ROOT="" \
 APP_VERSION="$SHORT_VERSION" \
 BUILD_NUMBER="$BUILD_NUMBER" \
     "$ROOT/scripts/stage-containerstack-app.sh" "$APP_PATH"
 
 [[ -d "$APP_PATH" ]] || die "staging produced no bundle at $APP_PATH"
 
+[[ -x "$APP_PATH/Contents/Resources/container/bin/container" ]] || die "release is missing Apple Container"
+rules="$(python3 "$ROOT/scripts/runtime-entitlements.py" rules)"
 nested_args=()
-if [[ -d "$APP_PATH/Contents/Resources/container" ]]; then
-    rules="$(python3 "$ROOT/scripts/runtime-entitlements.py" rules)"
-    while IFS= read -r rule; do
-        nested_args+=(--nested-entitlements "$rule")
-    done <<< "$rules"
-fi
+while IFS= read -r rule; do
+    nested_args+=(--nested-entitlements "$rule")
+done <<< "$rules"
 
 # Read the versions back out of the staged bundle so every downstream artifact
 # describes what is actually baked into the app.
@@ -174,7 +174,7 @@ zamokctl package \
     --input "$APP_PATH" \
     --output-dir "$OUT_DIR" \
     --signing-identity-sha1 "$SIGNING_SHA1" \
-    ${nested_args[@]+"${nested_args[@]}"} \
+    "${nested_args[@]}" \
     "${notary_args[@]}" \
     --format dmg
 

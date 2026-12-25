@@ -55,6 +55,41 @@ jobs:
       - name: Test staged runtime entitlements
         run: ./scripts/test-staged-cluster-plugins.sh
 
+  bundle:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve the pinned Docker bridge
+        run: |
+          echo "SOCKTAINER_REV=$(./scripts/prepare-v1-runtime.sh pin)" >> "$GITHUB_ENV"
+          echo "SOCKTAINER_BINARY=$RUNNER_TEMP/socktainer-bin/socktainer" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v6
+        id: socktainer
+        with:
+          path: ${{ runner.temp }}/socktainer-bin
+          key: socktainer-${{ env.SOCKTAINER_REV }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build the pinned bridge
+        if: steps.socktainer.outputs.cache-hit != 'true'
+        run: |
+          ./scripts/prepare-v1-runtime.sh build-socktainer
+          mkdir -p "$RUNNER_TEMP/socktainer-bin"
+          install -m 0755 "$HOME/.local/bin/socktainer" "$SOCKTAINER_BINARY"
+
+      - name: Stage and verify the unsigned release app
+        env:
+          VENDOR_CONTAINER_RUNTIME: "1"
+          CONFIGURATION: release
+        run: |
+          ./scripts/check-socktainer.sh --strict
+          APP_VERSION="$(cat VERSION)" ./scripts/stage-containerstack-app.sh "$RUNNER_TEMP/ContainerStack.app"
+          "$RUNNER_TEMP/ContainerStack.app/Contents/MacOS/cstack" --help
+
   lint:
     # Style is machine-owned so review can spend itself on behaviour: swift-format
     # holds layout, SwiftLint holds size, complexity and naming. Leaving both on
@@ -120,6 +155,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Test runtime package and cask metadata
+        run: ./scripts/test-bundled-runtime.sh
 
       - name: Test staged cluster plugin checks
         run: ./scripts/test-staged-cluster-plugins.sh

@@ -49,7 +49,8 @@ extension RuntimeViewModel {
                 cleanup: { config.cleanupCommands(name: $0.name, endpoint: $0.apiEndpoint) },
                 inspect: { try? await client.inspectContainer(id: DockerAPIClient.pathEncoded($0)) },
                 canReachRuntime: { [weak self] in self?.clusterRuntimeReachable == true },
-                canMutate: { [weak self] in self?.clusterRuntimeReachable == true && self?.canMutate == true }
+                canMutate: { [weak self] in self?.clusterRuntimeReachable == true && self?.canMutate == true },
+                containerPath: commands.containerPath
             ))
     }
 }

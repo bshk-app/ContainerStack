@@ -51,9 +51,11 @@ enum CommandShell {
 
 private enum RuntimeControlError: Error, CustomStringConvertible {
     case incompleteRestart(failedSteps: Int)
+    case unavailable(String)
 
     var description: String {
         switch self {
+        case .unavailable(let message): return message
         case .incompleteRestart(let failedSteps):
             return "runtime restart incomplete: \(failedSteps) step(s) failed. Check with: cstack doctor"
         }
@@ -62,13 +64,16 @@ private enum RuntimeControlError: Error, CustomStringConvertible {
 
 @MainActor
 struct RuntimeCLI {
-    let preflight: () async -> ClusterRuntimeLifecycle.Preflight
-    let stopClusters: (ClusterRuntimeLifecycle.Preflight) async -> [String]
+    var preflight: () async -> ClusterRuntimeLifecycle.Preflight
+    var stopClusters: (ClusterRuntimeLifecycle.Preflight) async -> [String]?
     let runStep: (RuntimeControlStep) throws -> String?
+    var systemStatus: () -> String
     let agentRegistered: () -> Bool
     let write: (String) -> Void
     let writeError: (String) -> Void
     var readConfirmation: (() -> Bool)?
+    var acquireRestart: () throws -> ClusterRestartLease? = { nil }
+    var waitForBridge: () async -> Bool = { true }
 
     func run(_ invocation: CStackInvocation, configuration: RuntimeProcessConfiguration) async throws -> Int32 {
         switch invocation.positional.first {
@@ -84,21 +89,55 @@ struct RuntimeCLI {
                 writeError(question + " [y/N] ")
                 guard readConfirmation() else { return 1 }
             }
+            let lease = try acquireRestart()
+            defer { withExtendedLifetime(lease) {} }
             let steps = RuntimeRestartPlan.steps(
                 configuration: configuration, agentRegistered: agentRegistered(), replacingSibling: true)
             let failed = try await apply(steps, preflight: preparation)
             guard failed == 0 else { throw RuntimeControlError.incompleteRestart(failedSteps: failed) }
+            if let plan = preparation.recovery, !plan.names.isEmpty, let readConfirmation {
+                guard await waitForBridge() else {
+                    writeError("The bridge is not ready. Check stopped clusters with cstack doctor.\n")
+                    return 1
+                }
+                var selected = Set<String>()
+                for name in plan.names {
+                    writeError("Start previously running cluster \(name) again? [y/N] ")
+                    if readConfirmation() { selected.insert(name) }
+                }
+                let report = await plan.restore(selected: selected)
+                for line in report.lines { write(line + "\n") }
+                for issue in report.diagnostics { writeError(issue + "\n") }
+                if !report.succeeded { return 1 }
+            }
             write("Runtime restarted. Check with: cstack doctor\n")
         case "stop":
             _ = try await apply(RuntimeRestartPlan.stopSteps(configuration: configuration, replacingSibling: true))
             write("Docker bridge stopped. Apple Container is still running.\n")
         case "start":
-            _ = try await apply([.startBridge])
-            write("Docker bridge starting. Check with: cstack doctor\n")
+            return try start(configuration)
         case let other?:
             writeError("cstack runtime: unknown action '\(other)'\n")
             return 64
         }
+        return 0
+    }
+
+    private func start(_ configuration: RuntimeProcessConfiguration) throws -> Int32 {
+        if configuration.containerInstallRoot != nil {
+            if let conflict = configuration.compatibility(status: systemStatus()).warning {
+                writeError(conflict + "\n")
+                return 1
+            }
+            let start = RuntimeControlStep.run(
+                executablePath: configuration.containerPath, arguments: configuration.containerStartArguments)
+            if let failure = try runStep(start) {
+                writeError("Apple Container failed to start: \(failure)\n")
+                return 1
+            }
+        }
+        _ = try runStep(.startBridge)
+        write("Docker bridge starting. Check with: cstack doctor\n")
         return 0
     }
 
@@ -109,7 +148,10 @@ struct RuntimeCLI {
         for step in steps {
             defer { step.clearClusterStartEvidenceAfterStep() }
             if case .stopClusters = step {
-                for line in await stopClusters(preflight) { write(line + "\n") }
+                guard let lines = await stopClusters(preflight) else {
+                    throw RuntimeControlError.unavailable(ClusterRuntimeLifecycle.inventoryChanged)
+                }
+                for line in lines { write(line + "\n") }
             } else if try runStep(step) != nil {
                 failed += 1
             }
@@ -127,8 +169,11 @@ extension CStackCLI {
             home: FileManager.default.homeDirectoryForCurrentUser, environment: ProcessInfo.processInfo.environment)
         let cli = RuntimeCLI(
             preflight: { await clusters.preflight() },
-            stopClusters: { preparation in await clusters.stopClusters(preflight: preparation) ?? [] },
+            stopClusters: { preparation in await clusters.stopClusters(preflight: preparation) },
             runStep: { try perform($0, configuration: configuration) },
+            systemStatus: {
+                RuntimeStatusParser.read(executablePath: configuration.containerPath)
+            },
             agentRegistered: agentRegistered,
             write: writeRuntimeOutput,
             writeError: { FileHandle.standardError.write(Data($0.utf8)) },
@@ -136,7 +181,16 @@ extension CStackCLI {
                 ? {
                     let answer = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     return answer == "y" || answer == "yes"
-                } : nil
+                } : nil,
+            acquireRestart: { try ClusterRestartLease() },
+            waitForBridge: {
+                let deadline = ContinuousClock.now + .seconds(60)
+                while !Task.isCancelled, ContinuousClock.now < deadline {
+                    if (try? await client.ping()) == true { return true }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                return false
+            }
         )
         return try await cli.run(invocation, configuration: configuration)
     }
@@ -166,6 +220,15 @@ extension CStackCLI {
             writeRuntimeOutput("Running \(description)\n")
             return runRecoveryCommand(executablePath, arguments, description: description)
         case .startBridge:
+            if configuration.containerInstallRoot != nil {
+                let status = RuntimeStatusParser.read(executablePath: configuration.containerPath)
+                guard RuntimeStatusParser.isRunning(status) else {
+                    throw RuntimeControlError.unavailable("The bundled runtime is not running.")
+                }
+                if let conflict = configuration.compatibility(status: status).warning {
+                    throw RuntimeControlError.unavailable(conflict)
+                }
+            }
             writeRuntimeOutput("Starting \(configuration.socktainerPath)\n")
             try startBridge(configuration: configuration)
         case .kickstartAgent(let label):

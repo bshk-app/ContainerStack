@@ -20,7 +20,7 @@ struct SidebarRuntimePanel: View {
                     .lineLimit(1)
                     .help(footerHelp)
                 Spacer(minLength: 0)
-                if model.runtimeState.isDegraded {
+                if model.runtimeState.isDegraded || model.runtimeUpdateMessage != nil {
                     Button("Restart") {
                         Task { await model.restartRuntime(replacingSibling: true) }
                     }
@@ -49,6 +49,7 @@ struct SidebarRuntimePanel: View {
         if let serviceMessage = model.serviceMessage, !serviceMessage.isEmpty {
             return serviceMessage
         }
+        if model.runtimeUpdateMessage != nil { return "Update ready" }
         switch model.runtimeState {
         case .running:
             return "Engine running · \(RuntimeProcessConfiguration.pinnedContainerVersion)"
@@ -79,6 +80,7 @@ struct SidebarRuntimePanel: View {
         if let serviceMessage = model.serviceMessage {
             parts.append(serviceMessage)
         }
+        if let update = model.runtimeUpdateMessage { parts.append(update) }
         parts.append(model.socketPath)
         if let detail = model.statusDetail ?? unhealthyMessage {
             parts.append(detail)
@@ -156,7 +158,7 @@ struct SidebarRuntimePanel: View {
                 .controlSize(.mini)
                 .frame(width: 10, height: 10)
         case .running:
-            Circle().fill(.green).frame(width: 8, height: 8)
+            Circle().fill(model.runtimeUpdateMessage == nil ? Color.green : .yellow).frame(width: 8, height: 8)
         case .degraded, .detached, .foreignBridge:
             Circle().fill(.yellow).frame(width: 8, height: 8)
         case .offline:

@@ -114,11 +114,118 @@ struct RuntimeControlTests {
         }
     }
 
+    @Test func startUsesTheBundledRuntimeBeforeTheBridge() async throws {
+        let fake = FakeRuntimeControl()
+        let root = "/Applications/Container Stack.app/Contents/Resources/container"
+        let config = RuntimeProcessConfiguration(
+            containerPath: root + "/bin/container", socktainerPath: "/bridge", containerInstallRoot: root)
+        let start = CStackInvocation(arguments: ["runtime", "start"])
+        #expect(try await fake.cli.run(start, configuration: config) == 0)
+        #expect(
+            fake.events.prefix(2) == ["system start --enable-kernel-install --install-root \(root)", "bridge start"])
+    }
+
+    @Test func startDoesNotRewriteAnOlderServersLaunchPlist() async throws {
+        let fake = FakeRuntimeControl()
+        var cli = fake.cli
+        cli.systemStatus = { "status running\nserver.version 1.7.1" }
+        let config = RuntimeProcessConfiguration(
+            containerPath: "/app/bin/container", socktainerPath: "/bridge", containerInstallRoot: "/app")
+        #expect(try await cli.run(.init(arguments: ["runtime", "start"]), configuration: config) == 1)
+        #expect(fake.events.count == 1)
+        #expect(fake.events.first?.contains("1.7.1") == true)
+    }
+
+    @Test(arguments: ["", "status running", "status running\nserver.version 1.8.0"])
+    func uncertainServerDoesNotStartOrRewriteThePlist(status: String) async throws {
+        let fake = FakeRuntimeControl()
+        var cli = fake.cli
+        cli.systemStatus = { status }
+        let config = RuntimeProcessConfiguration(
+            containerPath: "/app/bin/container", socktainerPath: "/bridge", containerInstallRoot: "/app")
+        #expect(try await cli.run(.init(arguments: ["runtime", "start"]), configuration: config) == 1)
+        #expect(fake.events.count == 1)
+        #expect(fake.events.first?.contains("Could not verify") == true)
+    }
+
+    @Test func inventoryChangeAbortsBeforeSystemStop() async throws {
+        let fake = FakeRuntimeControl()
+        var cli = fake.cli
+        cli.readConfirmation = { true }
+        cli.stopClusters = { _ in nil }
+        await #expect(throws: (any Error).self) {
+            try await cli.run(.init(arguments: ["runtime", "restart"]), configuration: fake.configuration)
+        }
+        #expect(!fake.events.contains("bridge stop"))
+        #expect(!fake.events.contains("system stop"))
+    }
+
     @Test func stopFromAPipeOnlyStopsTheBridge() async throws {
         let fake = FakeRuntimeControl()
         let invocation = CStackInvocation(arguments: ["runtime", "stop"])
         #expect(try await fake.cli.run(invocation, configuration: fake.configuration) == 0)
         #expect(fake.events == ["bridge stop", "Docker bridge stopped. Apple Container is still running.\n"])
+    }
+
+    @Test(arguments: [(true, true), (true, false), (false, false)])
+    func interactiveRestartOffersOnlyAfterBridgeIsReady(accept: Bool, apiReady: Bool) async throws {
+        let fake = FakeRuntimeControl()
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let stopped = Mutex(false)
+        let starts = Mutex(0)
+        let commands = ClusterCommands(
+            containerPath: fake.configuration.containerPath, home: home, environment: [:],
+            spawn: { launch in
+                if launch.arguments.last == "--help" {
+                    return .init(status: 0, output: "USAGE: cluster \(launch.arguments[1])")
+                }
+                if launch.arguments.last == "json" {
+                    let state = stopped.withLock { $0 } ? "stopped" : "running"
+                    return .init(
+                        status: 0,
+                        output: """
+                            [{"configuration":{"name":"dev","creationDate":"2026-11-01T00:00:00Z",
+                            "kubernetesVersion":"v1","remove":false,"sharedImageStore":false,
+                            "nodes":[{"name":"dev","roles":["control-plane"]}]},
+                            "status":{"state":"\(state)","nodes":[{"name":"dev","status":"\(state)"}]}}]
+                            """)
+                }
+                if launch.arguments.contains("stop") { stopped.withLock { $0 = true } }
+                if launch.arguments.contains("start") {
+                    starts.withLock { $0 += 1 }
+                    stopped.withLock { $0 = false }
+                }
+                return .init(status: 0, output: "v1")
+            }, capabilityCache: .init(), lock: .init())
+        fake.clusters = ClusterRuntimeLifecycle(commands: commands)
+        var cli = fake.cli
+        var prompts = 0
+        cli.readConfirmation = {
+            prompts += 1
+            if prompts == 1 { return true }
+            #expect(fake.events.contains("ready"))
+            return accept
+        }
+        cli.waitForBridge = {
+            #expect(fake.events.contains("bridge start"))
+            fake.events.append("ready")
+            return true
+        }
+        let apiChecks = Mutex([String]())
+        let preparation = await cli.preflight()
+        preparation.recovery?.checkAPI = { cluster, _ in
+            apiChecks.withLock { $0.append(cluster.name) }
+            return apiReady ? .ready : .timedOut
+        }
+        cli.preflight = { preparation }
+        let invocation = CStackInvocation(arguments: ["runtime", "restart"])
+        let status = try await cli.run(invocation, configuration: fake.configuration)
+        #expect(status == (accept && !apiReady ? 1 : 0))
+        #expect(prompts == 2)
+        #expect(starts.withLock { $0 } == (accept ? 1 : 0))
+        #expect(apiChecks.withLock { $0 } == (accept ? ["dev"] : []))
+        #expect(fake.events.contains { $0.hasPrefix("Runtime restarted") } == (status == 0))
     }
 
     @Test func terminalPromptDefaultsToNo() async throws {
@@ -147,7 +254,7 @@ private final class FakeRuntimeControl {
             },
             stopClusters: { preparation in
                 self.events.append("clusters")
-                if let clusters = self.clusters { return await clusters.stopClusters(preflight: preparation) ?? [] }
+                if let clusters = self.clusters { return await clusters.stopClusters(preflight: preparation) }
                 return ["dev: stopped in order"]
             },
             runStep: { step in
@@ -165,6 +272,7 @@ private final class FakeRuntimeControl {
                 }
                 return nil
             },
+            systemStatus: { "apiserver is not running" },
             agentRegistered: { false },
             write: { self.events.append($0) },
             writeError: { self.events.append($0) },

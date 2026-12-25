@@ -1,163 +1,66 @@
 # Shipping Apple Container with ContainerStack
 
-ContainerStack supervises Apple Container; it does not install it. That leaves a
-question every distribution channel has to answer separately: **how does the
-user end up with the version this build was tested against?**
+Sparkle, GitHub Releases and the Homebrew cask distribute the same DMG. The app
+contains the runtime, plugins, cluster shim, Docker bridge and `cstack`. The cask
+links `cstack` and has no Apple Container formula dependency. Docker CLI and
+Compose remain separate tools.
 
-The pin lives in these places, and they must agree:
+## Upgrading from a system runtime
 
-| | |
-|---|---|
-| `scripts/prepare-v1-runtime.sh` | `SOCKTAINER_REV` — the bridge |
-| `RuntimeProcessConfiguration.pinnedContainerVersion` | Apple Container, currently `1.7.1` |
-| `scripts/prepare-container-runtime.sh`, `scripts/prepare-v1-runtime.sh`, `scripts/prepare-benchmark-host.sh`, the `container@1.7.1` formula | the fork release tag, currently `1.7.1-bshk.3` |
+The app, supervisor and `cstack` prefer `Contents/Resources/container/bin/container`
+and pass the matching `--install-root` on `system start`. An explicit
+`CONTAINERSTACK_CONTAINER_PATH` still takes precedence. Unbundled development
+builds fall back to the system search paths. The bundled bridge runs with
+`--no-auto-start` so it cannot start a second CLI from PATH.
 
-Each fork build reports `1.7.1`, so `pinnedContainerVersion` cannot tell two of
-them apart. Change the tag in all four files together, with the sha256 in
-`prepare-container-runtime.sh` and in the formula, and the commit in
-`prepare-benchmark-host.sh`. Before merging the release PR, compare the installer
-URL, version and SHA-256 in the [public tap](https://github.com/bshk-app/homebrew-tap/blob/main/Formula/container%401.7.1.rb)
-with the package in `prepare-container-runtime.sh`. The cask resolves its dependency
-from `bshk-app/tap` even if a personal tap has a newer formula with the same name.
+An app update replaces files while the old service can still be running.
+ContainerStack checks the live server version, build and install location.
+When they differ, the sidebar offers **Restart**. Save work before accepting.
+A runtime restart stops containers, removes those created with `--rm` and can
+stop Kubernetes clusters. See the [cluster guide](kubernetes.md#restart-the-runtime).
+From a terminal, use `cstack runtime restart`.
 
-## Why a plain Homebrew dependency is not enough
+No system-wide installer runs during an app update. The runtime keeps its
+default application data directory. Older Homebrew packages can stay installed.
+A bare `container` in the shell can still refer to that older installation.
+To check the runtime inside the app, use:
 
-Homebrew has no way to express a version constraint. `depends_on formula:
-"container"` installs whatever homebrew-core holds that day. When Apple
-Container's API moves, an unrelated `brew upgrade` breaks ContainerStack on a
-machine nobody touched — and it breaks *silently*, because the cask cannot state
-a version and Homebrew believes it did its job.
-
-There are exactly two ways to make the pin reach a user.
-
----
-
-## Channel 1 — Homebrew, via a versioned formula (current default)
-
-Homebrew's own answer to pinning is to put the version in the formula's **name**:
-`node@20`, `postgresql@16`. So the tap carries `container@1.7.1`.
-
-The formula installs a fork build, not Apple's release: `beshkenadze/container`,
-release `1.7.1-bshk.3`. The fork adds cluster start and stop commands and
-protects stored data when names differ only in case. It also uses containerization
-0.54.0 with a ReadStream fix and a bearer token reuse fix, and async-http-client
-with four early-response fixes. Without the dependency fixes, the memory of
-`container-core-images` grows with each image push, and each blob upload sends
-its body two times. The fork has the same XPC API as Apple's 1.7.1. Move back to
-Apple's release when an Apple Container release contains these fixes.
-
-The formula lives in `bshk-app/homebrew-tap` as `Formula/container@1.7.1.rb` and
-**only** there — a second copy in this repo would be one more pin to drift out of
-sync, which is the failure this whole page exists to prevent. The link back to
-the source is `RuntimeProcessConfiguration.pinnedContainerVersion`, which must
-name the same version. The cask depends on `bshk-app/tap/container@1.7.1`; the
-package that the formula downloads comes from `beshkenadze/container`.
-
-Note what is and is not generated. `zamokctl cask` renders and pushes the **cask**
-from `Packaging/Homebrew/cask-containerstack.json`, which `scripts/publish-cask.sh`
-hands it — so the cask's inputs live here even though the cask itself does not. The
-formula is a third-party dependency Zamok knows nothing about, so it is written
-by hand. Two properties of it matter:
-
-- **`keg_only :versioned_formula`** keeps it out of `PATH`, so it never shadows
-  or conflicts with a homebrew-core `container`. Both can be installed at once.
-- It installs the **signed and notarized release package** of the fork, not a
-  source build.
-  homebrew-core's formula runs `swift build` with Xcode 26 as a build
-  dependency — minutes on a user's machine, and a toolchain most users of a GUI
-  app do not have.
-
-The dependency is declared on the Zamok product, not in a file here: set
-`dependsOnFormulae` in `Packaging/Homebrew/cask-containerstack.json` to
-`["bshk-app/tap/container@#{container}"]` and the
-generated cask carries `depends_on formula:` on the next regeneration. The app
-finds the formula at the stable
-`/opt/homebrew/opt/container@1.7.1/bin/container`, which is first in
-`RuntimeProcessConfiguration.containerSearchPaths`.
-
-Bumping the version means a new formula file, a new `pinnedContainerVersion`, and
-one line in the cask. Users who have not upgraded keep the old formula.
-
-Cost: ~30 MB DMG, one artifact, one notarization.
-
----
-
-## Channel 2 — a standalone `.app`, via vendoring
-
-Outside Homebrew nothing can guarantee the version, so the app carries its own
-copy. Turn it on with an environment variable:
-
-```bash
-./scripts/prepare-container-runtime.sh          # fetch + verify + unpack, once
-VENDOR_CONTAINER_RUNTIME=1 task build:app       # stage an unsigned bundle
+```sh
+/Applications/ContainerStack.app/Contents/Resources/container/bin/container --version
+/Applications/ContainerStack.app/Contents/Resources/container/bin/container system status
 ```
 
-`prepare-container-runtime.sh` downloads the signed pkg of the fork, checks it against a
-pinned sha256, expands it into a cache, and adds `LICENSE` and `NOTICE.md`.
-`stage-containerstack-app.sh` copies the tree into the bundle and checks each
-Mach-O's entitlements against the fork's pinned entitlements. Zamok signs the
-bundle in both release flows. Use zamokctl 1.10.1 or later for the
-`--nested-entitlements` flag on `package`.
+## Build and verification
 
-Zamokctl 1.10.1 requires notarization for `package` and `release`. A local signing
-trial without an Apple upload requires a Zamok signing-only command.
+1. Run `scripts/prepare-v1-runtime.sh build-socktainer` or set `SOCKTAINER_BINARY`
+   to a bridge built at the pinned revision. The separate `prepare` command
+   changes the machine's runtime and is unnecessary for packaging.
+2. Run `task build:app`. Staging calls `scripts/prepare-container-runtime.sh`
+   to download the fork installer, verify its SHA-256, expand the payload
+   without installing it and add `LICENSE` and `NOTICE.md` from the same tag.
+   The cache lives under `~/Library/Application Support/ContainerStack/container-runtime`.
+   Use `CONTAINERSTACK_RUNTIME_CACHE` to select another cache.
+3. Staging checks the packaged CLI version and commit, executables, Kubernetes
+   plugin resources, shim architecture, entitlements and bridge revision.
+   Both release scripts force bundling. Only local staging accepts
+   `VENDOR_CONTAINER_RUNTIME=0` or a pre-expanded `CONTAINER_RUNTIME_ROOT`.
 
-Cost: the bundle goes from ~30 MB to **~494 MB**, and notarization takes
-proportionally longer.
+The payload lives in `Contents/Resources` because the plugin directories also
+contain non-code files such as `config.toml`. Zamok signs the nested executables
+before the app. `scripts/runtime-entitlements.py rules` supplies both packaging
+commands with explicit paths for `container-runtime-linux` and
+`container-network-vmnet`. Only those two need `com.apple.security.virtualization`.
+Verify a signed copy with `python3 scripts/runtime-entitlements.py check /path/to/ContainerStack.app`.
 
-### Four things that are not obvious
+## Updating the pins
 
-**It goes in `Contents/Resources`, not `Contents/Helpers`.** Under `Helpers`,
-codesign walks the plugin tree as nested code, reaches a `config.toml` sitting
-beside `bin/<plugin>`, and **refuses to sign the bundle at all** — leaving the
-linker's ad-hoc signature in place. Verification then fails pointing at
-`config.toml`, which is not the problem. Under `Resources` the same tree is
-sealed as resources while its Mach-O keep their own signatures.
-
-**Apple's pkg contains no licence.** Neither `LICENSE` nor `NOTICE.md` ships in
-the installer, and Apache-2.0 §4a and §4d require both to accompany a
-redistributed binary. They are fetched from the source tree at the same tag —
-pinned to the tag, not a branch, so the text matches the binaries beside it.
-`prepare-container-runtime.sh` refuses to produce a tree without them, and its
-"already prepared" check requires them too: an earlier run that died between
-unpacking and the licence fetch leaves a tree that runs fine and cannot legally
-ship.
-
-**Two binaries need the virtualization entitlement.** The fork signs
-`container-runtime-linux` and `container-network-vmnet` with
-`com.apple.security.virtualization` set to true. The other runtime Mach-O
-files have no entitlements. Both release scripts use the rules in
-`scripts/runtime-entitlements.py`, which also checks the staged signatures.
-Run `python3 scripts/runtime-entitlements.py check path/to/ContainerStack.app`
-to compare the entitlements after signing.
-
-**Zamok signs deepest-first.** It discovers loose Mach-O files under
-`Contents/Resources/container` and signs them before sealing the app.
-`--nested-entitlements` uses `fnmatch(3)` on the bundle-relative path. The
-first matching rule wins and `*` can cross directory separators. The rules
-use exact paths so an unrelated file with the same name receives no
-entitlement.
-
-### Relocation is supported, not a trick
-
-`container system start` takes `--install-root`, `--app-root` and `--log-root`;
-Homebrew's own package relocates the runtime the same way. When the vendored copy
-is present, `RuntimeProcessConfiguration.containerInstallRoot` is set and the flag
-is passed. For a system install the flag is **omitted rather than emptied** — that
-copy already knows its own root, and naming a wrong one sends the daemon looking
-for plugins that are not there.
-
----
-
-## Choosing
-
-| | Homebrew | Standalone |
-|---|---|---|
-| Artifact | ~30 MB | ~494 MB |
-| Version pinned by | formula name | the build itself |
-| Extra machinery | a formula in the tap | none |
-
-The two are not exclusive: the same source builds both, and
-`resolvedContainerPath` prefers a vendored copy when one is present and falls
-back to the search paths when it is not. What they cannot share is one DMG — a
-vendored build is the fat one by definition.
+- Set the runtime tag, package SHA-256 and CLI commit in
+  `scripts/prepare-container-runtime.sh`. Current release:
+  [1.8.0-bshk.1](https://github.com/beshkenadze/container/releases/tag/1.8.0-bshk.1).
+- Update `RuntimeProcessConfiguration.pinnedContainerVersion`, the runtime and
+  bridge pins in `scripts/prepare-v1-runtime.sh` and the benchmark host script
+  together. Check the bridge's Apple Container and Containerization dependency
+  versions against the release. The fork adds cluster start/stop and protections
+  for names differing only in case.
+- Review the runtime plugin list and entitlement rules. Run the staging checks
+  and test an upgrade from the previous release before publishing.

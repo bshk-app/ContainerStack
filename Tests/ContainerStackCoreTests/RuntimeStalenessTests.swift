@@ -21,6 +21,11 @@ struct RuntimeStalenessTests {
         #expect(RuntimeStaleness.needsRestart(isServing: true, recorded: Self.shipped, current: Self.older))
     }
 
+    @Test func appOnlyUpdateLeavesTheBridgeAlone() {
+        let update = RuntimeHelperIdentity(bundleVersion: "2.0", digest: Self.shipped.digest)
+        #expect(!RuntimeStaleness.needsRestart(isServing: true, recorded: Self.shipped, current: update))
+    }
+
     @Test("The same build is left alone")
     func sameBuildIsFresh() {
         #expect(RuntimeStaleness.needsRestart(isServing: true, recorded: Self.shipped, current: Self.shipped) == false)

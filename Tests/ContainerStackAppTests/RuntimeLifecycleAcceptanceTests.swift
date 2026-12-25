@@ -116,15 +116,39 @@ struct RuntimeLifecycleAcceptanceTests {
         #expect(runtime.performed.map(FakeRuntime.name(of:)) == ["stopBridge"])
     }
 
+    @Test(arguments: ["", "status running", "status running\nserver.version 1.7.1", "status stopped"])
+    func bridgeRestartVerifiesTheServerBeforeStoppingAnything(status: String) async {
+        let (model, runtime) = makeModel(client: Self.healthyClient())
+        model.applyState(socketResponds: true)
+        model.steps.configuration = { _ in
+            RuntimeProcessConfiguration(
+                containerPath: "/app/bin/container", socktainerPath: "/app/socktainer", containerInstallRoot: "/app")
+        }
+        model.steps.systemStatus = { _ in status }
+        #expect(await !model.restartBridge())
+        #expect(model.runtimeUpdateMessage != nil)
+        #expect(model.runtimeState.isHealthy)
+        #expect(runtime.performed.isEmpty)
+        #expect(runtime.spawned.isEmpty)
+    }
+
+    @Test func changedInventoryAbortsBeforeBridgeStop() async {
+        let (model, runtime) = makeModel(client: Self.healthyClient())
+        model.steps.stopClusters = { _, _, _, _ in nil }
+        #expect(await !model.restartRuntime())
+        #expect(runtime.performed.isEmpty)
+        #expect(model.serviceMessage == ClusterRuntimeLifecycle.inventoryChanged)
+    }
+
     @Test func bridgeRestartClearsThePreviousResultOnAdmission() async {
         let (model, runtime) = makeModel(client: Self.healthyClient())
         runtime.agentIsRegistered = true
         runtime.socketAnswers = true
         model.clusterRestartResult = ["earlier: stopped in order"]
 
-        let turn = model.admit(.restartBridge, origin: .user)
+        let turn = model.admit(.restartBridge(replacingSibling: true), origin: .user)
         #expect(model.clusterRestartResult.isEmpty)
-        #expect(await model.execute(.restartBridge, turn) == .completed(true))
+        #expect(await model.execute(.restartBridge(replacingSibling: true), turn) == .completed(true))
         #expect(model.clusterRestartResult.isEmpty)
     }
 
@@ -163,6 +187,55 @@ struct RuntimeLifecycleAcceptanceTests {
         #expect(await model.restartRuntime() == consented)
         #expect(reachedConfirmation)
         #expect(stoppedClusters == consented)
+    }
+
+    @Test(arguments: ["decline", "start failed", "api failed", "ready"])
+    func restartOffersOnlyStoppedCandidatesAfterHealthCheck(scenario: String) async throws {
+        let (model, runtime) = makeModel(client: Self.healthyClient())
+        runtime.agentIsRegistered = true
+        runtime.socketAnswers = true
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let accept = scenario != "decline"
+        let starts = Mutex([String]())
+        let commands = ClusterCommands(
+            containerPath: "/fake/container", home: home, environment: [:],
+            spawn: { launch in
+                if launch.arguments.last == "json" {
+                    let state = starts.withLock { $0.isEmpty ? "stopped" : "running" }
+                    return .init(
+                        status: 0,
+                        output: """
+                            [{"configuration":{"name":"dev","creationDate":"2026-11-23T17:23:33Z",
+                            "kubernetesVersion":"v1.35.5","remove":false,"sharedImageStore":false,
+                            "nodes":[{"name":"dev","roles":["control-plane"]},{"name":"dev-worker-1","roles":["worker"]}]},
+                            "status":{"state":"\(state)","nodes":[]}}]
+                            """)
+                }
+                starts.withLock { $0.append(launch.arguments.last ?? "") }
+                return .init(status: scenario == "start failed" ? 1 : 0, output: "")
+            }, lock: .init())
+        let dev = try clusterFixture()
+        let plan = ClusterRecovery(commands: commands, candidates: [dev, try clusterFixture(name: "other")])
+        plan.checkAPI = { _, _ in scenario == "api failed" ? .timedOut : .ready }
+        model.steps.clusterPreflight = { _, _ in .inspect(question: "Restart?", recovery: plan) }
+        model.steps.confirmClusterRestart = { _ in true }
+        model.steps.stopClusters = { _, _, _, _ in
+            plan.didStop(dev)
+            return ["dev: stopped in order"]
+        }
+        var offered = false
+        model.steps.chooseClusters = { [unowned model] names in
+            #expect(model.runtimeState.isHealthy)
+            #expect(names == ["dev"])
+            offered = true
+            return accept ? ["dev"] : []
+        }
+        #expect(await model.restartRuntime() == (scenario == "ready" || !accept))
+        #expect(model.runtimeState.isHealthy)
+        #expect(offered)
+        #expect(starts.withLock { $0 } == (accept ? ["dev"] : []))
+        #expect(model.clusterRestartResult.count == (scenario == "api failed" ? 3 : accept ? 2 : 1))
     }
 
     @Test("F-001: a Start clicked while Restart is in system stop begins only after it returned")

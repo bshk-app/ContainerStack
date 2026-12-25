@@ -37,7 +37,13 @@ public struct ClusterDiagnostics: Sendable {
             guard now() < deadline else { return timedOut(started) }
             switch capability {
             case .noClusterStart:
-                return check(.skipped, summary: Self.unsupportedSummary, detail: nil, started: started)
+                return check(
+                    .skipped, summary: Self.unsupportedSummary,
+                    detail: capability.message(containerPath: commands.containerPath), started: started)
+            case .probeUnavailable:
+                return check(
+                    .indeterminate, summary: "Kubernetes: could not check", detail: capability.description,
+                    started: started)
             case .runtimeNotRunning:
                 return check(.skipped, summary: "Kubernetes: runtime is not running", detail: nil, started: started)
             case .capable:
@@ -137,7 +143,10 @@ public struct ClusterDiagnostics: Sendable {
         } else if cluster.state == .degraded {
             issues.append("\(name): Degraded")
         } else {
-            if status != .ready { issues.append("\(name): API not ready") }
+            if status != .ready {
+                let reason = status.detail.map { ". \($0)" } ?? ""
+                issues.append("\(name): API not ready\(reason)")
+            }
             if connectionFailed {
                 issues.append(
                     persistent || commands.sawSuccessfulStart(of: cluster)

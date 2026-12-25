@@ -12,6 +12,21 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
+## [0.14.0](https://github.com/bshk-app/ContainerStack/compare/v0.13.0...v0.14.0) (2026-12-25)
+
+
+### Added
+
+* **kubernetes:** offer selective cluster recovery after runtime restart ([2e29c91](https://github.com/bshk-app/ContainerStack/commit/2e29c918b2d72650175cbb1d219662e02b2d543c))
+* **runtime:** bundle Apple Container and safely recover Kubernetes clusters ([a1e0f2f](https://github.com/bshk-app/ContainerStack/commit/a1e0f2f77caf779c555fed07dacbabbf98d533b9))
+* **runtime:** bundle Apple Container with the app and Sparkle updates ([eede39e](https://github.com/bshk-app/ContainerStack/commit/eede39ee2f067a165c740d6286041039baed4124))
+
+
+### Fixed
+
+* **kubernetes:** fail runtime restart when a restored cluster API is unreachable ([73e4244](https://github.com/bshk-app/ContainerStack/commit/73e42446cae709e6449c1e1b823af603d16b7485))
+* **runtime:** protect running workloads and verify recovered clusters ([54db8ca](https://github.com/bshk-app/ContainerStack/commit/54db8ca1c485275953450b022f02b961ce4358c8))
+
 ## [Unreleased]
 
 ### Fixed

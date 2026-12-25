@@ -12,16 +12,25 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
-## [Unreleased]
+## [0.14.0](https://github.com/bshk-app/ContainerStack/compare/v0.13.0...v0.14.0) (2026-12-25)
 
-### Fixed
+ContainerStack now ships with **Apple Container 1.8.0-bshk.1** and the Docker bridge. The in-app updater and Homebrew cask update them together. You can keep an existing Homebrew installation of Apple Container.
 
-- App updates leave running containers and clusters alone when only the Docker bridge needs to restart. ContainerStack checks the active server before stopping the bridge.
-- If the cluster list changes while you confirm a restart, ContainerStack asks you to review it again. The app and CLI now report failed cluster starts and unreachable Kubernetes APIs after recovery.
+### Before you restart
 
-### Changed
+If the sidebar shows **Update ready**, save your work before choosing **Restart**. Switching to the bundled runtime stops running containers and removes containers created with `--rm`, including their writable layers. A cluster created with `--rm` loses its nodes and their data.
 
-- ContainerStack now includes Apple Container **1.8.0-bshk.1**. The app updater and Homebrew cask update the runtime with the app. If you see **Update ready**, save your work and choose **Restart** to switch. A restart interrupts running containers and deletes the writable layers of containers created with `--rm`. You can choose which previously running Kubernetes clusters to start again.
+### Kubernetes
+
+- After a runtime restart, choose which eligible clusters to start again. By default they stay stopped. In a terminal, `cstack runtime restart` asks about each cluster. The `--yes` option leaves clusters stopped.
+- The app and CLI check the restored clusters' APIs in parallel and report incomplete recovery. Doctor gives more detail about connection, certificate and kubeconfig problems.
+- ContainerStack blocks concurrent cluster changes during a restart. If the active cluster list changes while you confirm, review it and retry.
+
+### Runtime updates
+
+Changing the app version alone no longer triggers a full runtime restart. When only the Docker bridge needs an update, containers and clusters keep running. ContainerStack checks the active server before replacing the bridge.
+
+See the [Kubernetes guide](https://github.com/bshk-app/ContainerStack/blob/v0.14.0/docs/kubernetes.md) for recovery options and troubleshooting.
 
 ## [0.13.0](https://github.com/bshk-app/ContainerStack/compare/v0.12.0...v0.13.0) (2026-12-19)
 

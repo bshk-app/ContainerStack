@@ -1,9 +1,26 @@
+import Darwin
 import Foundation
 import Testing
 
 @testable import ContainerStackCore
 
 struct ClusterFileLockTests {
+    @Test(arguments: [LOCK_EX, LOCK_SH])
+    func aDuplicateDoesNotDelayRestartAfterUnlock(mode: Int32) throws {
+        let home = try TemporaryHome()
+        let descriptor = try ClusterFileLock.openLock(home: home.url, name: "cluster-restart.lock")
+        let duplicate = try { () throws -> Int32 in
+            defer { ClusterFileLock.release(descriptor) }
+            try #require(flock(descriptor, mode | LOCK_NB) == 0)
+            #expect(throws: (any Error).self) { try ClusterRestartLease(home: home.url) }
+            let copy = dup(descriptor)
+            try #require(copy >= 0)
+            return copy
+        }()
+        defer { close(duplicate) }
+        _ = try ClusterRestartLease(home: home.url)
+    }
+
     @Test func siblingProcessAndCLIKeepBothContexts() async throws {
         let home = try TemporaryHome()
         let root = home.url

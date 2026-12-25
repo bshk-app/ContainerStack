@@ -11,13 +11,19 @@ enum ClusterFileLock {
         return descriptor
     }
 
+    static func release(_ descriptor: Int32) {
+        // A child can still hold a duplicate between fork and exec. Closing our copy alone leaves the lock held.
+        while flock(descriptor, LOCK_UN) != 0 && errno == EINTR {}
+        close(descriptor)
+    }
+
     static func run<T: Sendable>(
         home: URL, name: String, deadline: ContinuousClock.Instant,
         timeout: ProcessRunnerError, operation: @Sendable () async throws -> T
     ) async throws -> T {
         try Task.checkCancellation()
         let descriptor = try openLock(home: home, name: name)
-        defer { close(descriptor) }
+        defer { release(descriptor) }
         while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
             let code = errno
             guard code == EWOULDBLOCK || code == EINTR else {
@@ -72,7 +78,7 @@ public final class ClusterRestartLease: Sendable {
         descriptor = file
     }
 
-    deinit { close(descriptor) }
+    deinit { ClusterFileLock.release(descriptor) }
 
     private struct RestartInProgress: Error, CustomStringConvertible {
         let description = "A runtime restart or cluster operation is in progress. Try again when it finishes."

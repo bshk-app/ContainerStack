@@ -23,7 +23,7 @@ import Testing
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
         #expect(scan.outsideRootCount == 1)
         #expect(scan.processes.map(\.owner) == [.verified("ab"), .unmatched, .unmatched])
-        #expect(fake.footprintReads == [1])
+        #expect(fake.footprintReads == [1, 3, 4])
         #expect(scan.issues.isEmpty)
     }
 
@@ -63,7 +63,7 @@ import Testing
         #expect(fake.footprintReads == [1])
     }
 
-    @Test func unresolvedOwnersKeepEvidenceWithoutBytes() {
+    @Test func unresolvedOwnersKeepEvidenceAndBytes() {
         let fake = boundary()
         fake.pids = [1, 2]
         let unmatched = "\(root)/containers/builder/custom.img"
@@ -75,8 +75,8 @@ import Testing
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
         #expect(scan.processes.map(\.owner) == [.unmatched, .ambiguous(["ab", "abc"])])
         #expect(scan.processes.first?.paths == [unmatched])
-        #expect(scan.processes.allSatisfy { $0.footprint == nil })
-        #expect(fake.footprintReads.isEmpty)
+        #expect(scan.processes.map(\.footprint) == [.success(4096), .success(4096)])
+        #expect(fake.footprintReads == [1, 2])
     }
 
     @Test(arguments: [

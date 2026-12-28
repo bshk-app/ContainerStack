@@ -106,7 +106,7 @@ public struct VMFootprintReader {
         let owner = owner(for: ids, pathsComplete: paths.complete)
 
         var footprint: Result<UInt64, Failure>?
-        if case .verified = owner {
+        if paths.complete && !inRoot.isEmpty {
             do {
                 footprint = .success(try boundary.physicalFootprint(pid))
             } catch {

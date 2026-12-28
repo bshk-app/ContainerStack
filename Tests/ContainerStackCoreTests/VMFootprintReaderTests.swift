@@ -76,22 +76,34 @@ import Testing
         #expect(fake.footprintReads == [1, 2])
     }
 
-    @Test(arguments: [
-        Result<VMFootprintReader.Identity, VMFootprintReader.Failure>.failure(.processGone),
-        .success(.init(pid: 1, startSeconds: 2, startMicroseconds: 1, bsdName: FakeFootprintBoundary.vmBSDName)),
-    ])
-    func exitOrReuseDiscardsBytesAndOwner(finalIdentity: Result<VMFootprintReader.Identity, VMFootprintReader.Failure>)
-        throws
-    {
+    @Test func reusedPIDDiscardsBytesAndOwner() throws {
         let fake = boundary()
-        fake.finalIdentity = finalIdentity
+        fake.finalIdentity = .success(
+            .init(pid: 1, startSeconds: 2, startMicroseconds: 1, bsdName: FakeFootprintBoundary.vmBSDName))
 
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
         let process = try #require(scan.processes.first)
         #expect(process.owner == .unverified)
         #expect(process.footprint == nil)
         #expect(process.bundlePaths.isEmpty)
-        #expect(scan.issues.count == 1)
+        #expect(scan.issues.map(\.failure) == [.processChanged])
+        #expect(fake.footprintReads == [1])
+    }
+
+    @Test(arguments: [true, false])
+    func exitDuringFootprintOrFinalIdentityLeavesNoRecord(footprintReportsExit: Bool) {
+        let fake = boundary()
+        if footprintReportsExit {
+            fake.footprint = .failure(.processGone)
+        } else {
+            fake.footprint = .failure(.systemCall("proc_pid_rusage", EPERM))
+            fake.finalIdentity = .failure(.processGone)
+        }
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        #expect(scan.processes.isEmpty)
+        #expect(scan.issues.isEmpty)
+        #expect(scan.outsideRootCount == 0)
         #expect(fake.footprintReads == [1])
     }
 
@@ -120,6 +132,32 @@ import Testing
         #expect(scan.outsideRootCount == 1)
         #expect(scan.issues.isEmpty)
         #expect(fake.footprintReads == [1])
+    }
+
+    @Test func stalePathsProveRootAndOnlyCurrentPathsProveOwners() throws {
+        let fake = boundary()
+        let staleRoot = "\(root)/containers/stale/rootfs.ext4"
+        let staleInit = "\(root)/containers/stale/initfs.ext4"
+        let current = "\(root)/containers/current/rootfs.ext4"
+        let replaced = "\(root)/containers/replaced/initfs.ext4"
+        fake.pids = [1, 2, 3]
+        fake.paths = [
+            1: [1: staleRoot, 2: staleInit],
+            2: [1: current, 2: replaced],
+            3: [1: "/other/containers/foreign/rootfs.ext4"],
+        ]
+        fake.staleDescriptors = [1: [1, 2], 2: [2], 3: [1]]
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        #expect(scan.outsideRootCount == 1)
+        #expect(scan.processes.map(\.owner) == [.unmatched, .verified("current")])
+        #expect(scan.processes.map(\.footprint) == [.success(4096), .success(4096)])
+        let unmatched = try #require(scan.processes.first)
+        #expect(Set(unmatched.paths) == [staleRoot, staleInit])
+        #expect(unmatched.bundlePaths.isEmpty)
+        #expect(scan.processes.last?.bundlePaths == [current])
+        #expect(scan.issues.isEmpty)
+        #expect(fake.footprintReads == [1, 2])
     }
 
     @Test func unreadableExecutablesOnlyFlagCandidateVMServices() {
@@ -194,6 +232,7 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
     let vmExecutable: String
     var pids: [Int32] = [1]
     var paths: [Int32: [Int32: String]] = [:]
+    var staleDescriptors: [Int32: Set<Int32>] = [:]
     var bsdNames: [Int32: String] = [:]
     var canonicalPaths: [String: String] = [:]
     var descriptors: [Int32]?
@@ -241,9 +280,10 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
         return descriptors ?? paths[pid]?.keys.sorted() ?? []
     }
 
-    func vnodePath(_ pid: Int32, descriptor: Int32) -> String? {
+    func vnodePath(_ pid: Int32, descriptor: Int32) -> VMFootprintReader.VnodePath? {
         pathReads.append(descriptor)
-        return paths[pid]?[descriptor]
+        guard let path = paths[pid]?[descriptor] else { return nil }
+        return .init(path: path, isCurrent: staleDescriptors[pid]?.contains(descriptor) != true)
     }
 
     func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64 {

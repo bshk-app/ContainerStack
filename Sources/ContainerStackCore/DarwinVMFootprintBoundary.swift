@@ -3,6 +3,7 @@ import Darwin
 struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
     typealias Failure = VMFootprintReader.Failure
     typealias Identity = VMFootprintReader.Identity
+    typealias VnodePath = VMFootprintReader.VnodePath
 
     private let uid = getuid()
 
@@ -55,7 +56,7 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         return descriptors.filter { $0.proc_fdtype == PROX_FDTYPE_VNODE }.map(\.proc_fd)
     }
 
-    func vnodePath(_ pid: Int32, descriptor: Int32) -> String? {
+    func vnodePath(_ pid: Int32, descriptor: Int32) -> VnodePath? {
         var info = vnode_fdinfowithpath()
         let size = Int32(MemoryLayout.size(ofValue: info))
         guard proc_pidfdinfo(pid, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size) == size else { return nil }
@@ -67,10 +68,11 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
 
         var namedFile = stat()
         let openFile = info.pvip.vip_vi.vi_stat
-        guard lstat(path, &namedFile) == 0,
-            namedFile.st_ino == openFile.vst_ino, UInt32(bitPattern: namedFile.st_dev) == openFile.vst_dev
-        else { return nil }
-        return path
+        let isCurrent =
+            lstat(path, &namedFile) == 0
+            && namedFile.st_ino == openFile.vst_ino
+            && UInt32(bitPattern: namedFile.st_dev) == openFile.vst_dev
+        return VnodePath(path: path, isCurrent: isCurrent)
     }
 
     func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64 {
@@ -81,7 +83,7 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
                 proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
             }
         }
-        guard result == 0 else { throw .systemCall("proc_pid_rusage", errno) }
+        guard result == 0 else { throw processFailure("proc_pid_rusage", code: errno) }
         return usage.ri_phys_footprint
     }
 

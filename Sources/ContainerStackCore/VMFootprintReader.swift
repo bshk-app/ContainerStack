@@ -20,13 +20,23 @@ public struct VMFootprintReader {
         case processChanged
     }
 
+    public struct VnodePath: Equatable, Sendable {
+        public let path: String
+        public let isCurrent: Bool
+
+        public init(path: String, isCurrent: Bool) {
+            self.path = path
+            self.isCurrent = isCurrent
+        }
+    }
+
     public protocol Boundary {
         func canonicalPath(_ path: String) throws(Failure) -> String
         func processIDs() throws(Failure) -> [Int32]
         func identity(_ pid: Int32) throws(Failure) -> Identity
         func executable(_ pid: Int32) throws(Failure) -> String
         func vnodeDescriptors(_ pid: Int32) throws(Failure) -> [Int32]
-        func vnodePath(_ pid: Int32, descriptor: Int32) -> String?
+        func vnodePath(_ pid: Int32, descriptor: Int32) -> VnodePath?
         func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64
     }
 
@@ -121,18 +131,22 @@ public struct VMFootprintReader {
 
     private func inspectVM(_ identity: Identity, rule: BundleRule, scan: inout Scan) {
         let pid = identity.pid
-        let paths: [String]
-        let pathsComplete: Bool
+        let paths: [VnodePath]
+        var failure: Failure?
         do {
             paths = try readPaths(pid)
-            pathsComplete = true
         } catch {
+            guard error != .processGone else { return }
             paths = []
-            pathsComplete = false
-            scan.issues.append(Issue(pid: pid, failure: error))
+            failure = error
         }
-        let inRoot = paths.filter(rule.contains)
-        let matches = inRoot.compactMap { path in rule.nativeID(for: path).map { (id: $0, path: path) } }
+
+        let pathsComplete = failure == nil
+        let inRoot = paths.filter { rule.contains($0.path) }
+        let currentNames = Set(inRoot.lazy.filter(\.isCurrent).map(\.path))
+        let matches = currentNames.sorted().compactMap { path in
+            rule.nativeID(for: path).map { (id: $0, path: path) }
+        }
         let ids = Set(matches.map(\.id)).sorted()
         let owner = owner(for: ids, pathsComplete: pathsComplete)
 
@@ -141,20 +155,25 @@ public struct VMFootprintReader {
             do {
                 footprint = .success(try boundary.physicalFootprint(pid))
             } catch {
+                guard error != .processGone else { return }
                 footprint = .failure(error)
-                scan.issues.append(Issue(pid: pid, failure: error))
+                failure = error
             }
         }
 
         do throws(Failure) {
             guard try boundary.identity(pid) == identity else { throw .processChanged }
         } catch {
+            guard error != .processGone else { return }
             scan.issues.append(Issue(pid: pid, failure: error))
             scan.processes.append(
                 ProcessEvidence(identity: identity, owner: .unverified, paths: [], bundlePaths: [], footprint: nil))
             return
         }
 
+        if let failure {
+            scan.issues.append(Issue(pid: pid, failure: failure))
+        }
         if pathsComplete && inRoot.isEmpty {
             scan.outsideRootCount += 1
             return
@@ -162,7 +181,7 @@ public struct VMFootprintReader {
 
         scan.processes.append(
             ProcessEvidence(
-                identity: identity, owner: owner, paths: paths,
+                identity: identity, owner: owner, paths: Set(paths.map(\.path)).sorted(),
                 bundlePaths: matches.map(\.path), footprint: footprint))
     }
 
@@ -175,10 +194,9 @@ public struct VMFootprintReader {
         }
     }
 
-    private func readPaths(_ pid: Int32) throws(Failure) -> [String] {
+    private func readPaths(_ pid: Int32) throws(Failure) -> [VnodePath] {
         let descriptors = try boundary.vnodeDescriptors(pid)
-        let paths = Set(descriptors).sorted().compactMap { boundary.vnodePath(pid, descriptor: $0) }
-        return Set(paths).sorted()
+        return Set(descriptors).sorted().compactMap { boundary.vnodePath(pid, descriptor: $0) }
     }
 
     private func canonicalPath(_ path: String) throws(Failure) -> String {

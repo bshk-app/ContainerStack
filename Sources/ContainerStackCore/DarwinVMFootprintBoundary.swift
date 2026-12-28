@@ -66,13 +66,16 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         }
         guard let path = try? decoded.get(), path.hasPrefix("/") else { return nil }
 
-        var namedFile = stat()
         let openFile = info.pvip.vip_vi.vi_stat
-        let isCurrent =
-            lstat(path, &namedFile) == 0
-            && namedFile.st_ino == openFile.vst_ino
-            && UInt32(bitPattern: namedFile.st_dev) == openFile.vst_dev
-        return VnodePath(path: path, isCurrent: isCurrent)
+        return VnodePath(
+            path: path, isCurrent: isCurrentVnodePath(path, device: openFile.vst_dev, inode: openFile.vst_ino))
+    }
+
+    func isCurrentVnodePath(_ path: String, device: UInt32, inode: UInt64) -> Bool {
+        var namedFile = stat()
+        return lstat(path, &namedFile) == 0
+            && namedFile.st_ino == inode
+            && UInt32(bitPattern: namedFile.st_dev) == device
     }
 
     func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64 {

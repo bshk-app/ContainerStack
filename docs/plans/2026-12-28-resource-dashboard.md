@@ -78,15 +78,20 @@ Record whether the pin yields usable deltas. If L2 fails or is still open when 1
 keep node guest metrics unavailable and totals partial. In 1e, verify the running app
 preserves node identity, size and held memory. L1 validates those mappings separately.
 
+Recorded at the L3 pins: both one-shot replies matched the node's Docker ID. CPU and
+guest memory agreed with the native readings. RX and TX deltas were both 0 B.
+Positive network movement remains untested.
+
 **Live check L3 — Block I/O**
 
-The worker records the exact guest image and traces `io.stat` from the guest through
-`Server+GRPC`, `RuntimeService` and the bridge. Compare paired read/write deltas on a buildx
-VM and a regular VM with their guest cgroup device counters. Use quiet and known I/O windows.
-Record timestamps, the source of each counter and sampling skew. Reconcile the reported 2.1 TB
-observation with the same path or with a fresh controlled reproduction. Omit I/O and its row
-help in 1e if the source, deltas or anomaly cannot be reconciled. The display is guest cgroup
-block activity. L5 checks the column and narrow layout if L3 passes.
+The controlled comparison passed at app 0.14.0 build 690, runtime 1.8.0-bshk.1
+(`5b01c01`) and bridge `5c2ca40`. The bridge matched the guest sums of `rbytes`
+and `wbytes` over devices. Buildx matched the root cgroup even though exec ran in
+`/init`. VM restart reset the counters. Discards stop at guest gRPC. A controlled
+`fstrim` added about 541 GB of discards per trimmed disk in the guest and 0 B of
+those discards in the bridge. Idle, build, prune, trim and restart did not reproduce
+the historical 2.1 TB sample. Its source is unknown. L5 checks the I/O column and
+narrow layout.
 
 ### RD-103 — Guest usage, size and commitment
 
@@ -116,7 +121,7 @@ L6 adds the new bridge, cache split and Docker CLI comparison.
 ## 1b. ContainerStack Core — Disk and consumer inventory
 
 Start 1b from the tip of 1a and merge after 1a. The two parts edit the same client files.
-The Dashboard disk read, builder list with stopped entries and 60 s close test use the
+The Dashboard disk read, builder list with stopped entries and disk deadline test use the
 1a byte transport. The shipping UI keeps its existing refresh and render paths until 1e.
 CLI output stays unchanged.
 
@@ -133,7 +138,9 @@ CLI output stays unchanged.
 - `Sources/CStackCLI/CStackCommands.swift`. Return the df rows from a pure function
   callable by the CLI tests. The command renders those rows with the existing formatting.
 - `Sources/ContainerStackCore/DashboardDiskUsage.swift` (new). Calculate categories, largest
-  rows, unused counts, stopped bytes, coverage, capacity and host-volume bar data. Add the
+  rows, unused counts, stopped bytes, coverage, capacity and host-volume bar data. Take
+  running or stopped state from the published container list at render time. Match bytes
+  from the disk snapshot by container ID. Add the
   single-flight Dashboard disk coordinator with an injected clock and request function.
   Wire its visible triggers in 1e.
 
@@ -142,17 +149,20 @@ CLI output stays unchanged.
 - Use real disk replies and targeted copies. Cover missing, zero, negative and overflow
   cases, duplicate IDs, state volumes kept without their builders, plugin and helper bundle
   exclusions, ranking and ties. Test scaled bars without inventing unknown sizes.
-  Add a `cstack df` stdout golden using the shared decoder. Check populated replies and
-  missing arrays against the pre-change counts, size placeholders and units.
+  Add a golden of the df rows from `DockerDiskUsage`. Check populated replies and missing
+  arrays against the pre-change counts, size placeholders and units. Test a stop with the
+  same ID and unchanged snapshot. The stopped bytes and builder state update without a walk.
 - Build image and volume references from each consumer kind. Cover ordinary running and stopped
   objects, nodes and Apple builder, a shared parent, a session's distinct image, a volume only
   a plugin mounts and a running helper whose runtime image is filtered from the published list.
-  Assert hidden runtime images are outside N and M and their bytes remain in `LayersSize`.
+  Pass the list the app already filtered. Assert a helper reference to an unlisted image
+  changes neither N nor M, and the Images line equals `LayersSize`.
   Cover digest aliases, a moved helper tag, a failed plugin list and unknown mounts. Prove that
   conflicting Docker `Containers` and `RefCount` values do not change the result.
 - With a gated request, prove the disk trigger returns immediately and one read publishes
   the Dashboard snapshot. Run the coordinator tests in 1b and the caller tests from Table 2
-  in 1e. At 60 s the connection closes. Test timeout, disconnect, HTTP 500 and invalid JSON.
+  in 1e. Assert the disk read passes 60 s to the Dashboard transport. Test timeout, disconnect,
+  HTTP 500 and invalid JSON.
   With the HTTP 500 case, publish differing inventory and container lists each 3 s. Advance
   through the 15, 30, 60 and capped 120 s waits. Require one retry per visible wait rather
   than one per publication. Verify a socket recovery keeps the wait. Explicit Refresh
@@ -190,7 +200,8 @@ be reconciled, fix its basis or render it unavailable. A remaining subtotal must
 
 - `Sources/ContainerStackCore/DashboardConsumers.swift` (new). Build disjoint VM consumers.
   Reuse `ContainerGroup.swift` and `SharedRuntimesStatus.swift`. Separate addressable VM
-  targets from sessions, helpers and unmatched VMs. Resolve disk reference coverage per kind.
+  targets from sessions, helpers and unmatched VMs. Addressable VM targets are 1a's
+  `DashboardVM` values. Resolve disk reference coverage per kind.
   Define the consumer input value types, including held bytes, in 1b. Parts 1c and 1e
   supply the measured values. Use fixtures for held values in 1b.
 - `DockerResources.swift`, `DockerAPIClient.swift` and `DockerAPIClient+Resources.swift` in
@@ -229,8 +240,8 @@ and sorting in the installed app.
 This part keeps the current Overview. It adds a reader that can observe completed app status
 reads. Health keeps its decisions, inputs and cadence. All Dashboard forced reads and the visible
 30 s freshness check start in 1e. Merge on unit gates and L1 for kinds already running without a
-new start. The standalone case is already proven. L1 is the only live gate for 1c. Remaining
-L1 kinds still gate 1e. No view uses the reader in 1c.
+new start. Five kinds have live evidence. L1 is the only live gate for 1c. The DNS helper still
+gates 1e. No view uses the reader in 1c.
 
 ### RD-102 — Physical footprint and live root
 
@@ -279,7 +290,13 @@ measured between reads. Require the exact buildx row and sum unique PIDs.
 
 Record scan time. Use an injected fixture for an unmatched VM, unreadable footprint and changes or
 loss of the root. Resolve ambiguous mappings with evidence from the pinned runtime and repeat the
-check. A standalone-only pass leaves L1 open.
+check.
+
+Recorded at the same pins as L3: standalone, cluster node and Apple builder passed on one
+Mac. Buildx and a shared runtime with two sessions passed on another. All five followed
+`containers/<native id>/{rootfs,initfs}.ext4` under the runtime root. The first Mac lacked
+`socktainer-dns:embedded` and started no DNS helper. The second could not create the
+required network. The DNS helper check remains a 1e merge gate.
 
 ## 1d. ContainerStack App — Engine settings and action results
 
@@ -289,13 +306,29 @@ settings and result improvements work before Dashboard metrics ship.
 
 ### RD-201 and RD-202 — Shell subset
 
-**Files.** `Sources/ContainerStackApp/DashboardView.swift`, `SettingsNavigation.swift` and
-`SystemSettingsView.swift`. Move the engine detail block and introduce the action strip with
-the output sheet. Leave other sections' action behavior as supplied by their current bindings.
+**Files.** In `Sources/ContainerStackApp`, edit `DashboardView.swift`,
+`SettingsNavigation.swift`, `SystemSettingsView.swift`, `RuntimeViewModel.swift` and
+`RuntimeViewModel+Containers.swift`. Move `RuntimeDetails` to the Settings pane and add
+its sidebar and icon entries. Add `case engine` last, with raw value `engine` and title
+Engine. The pane reads `model.snapshot` and starts no request. Its empty text is
+“Start the runtime to see engine details.” No link opens it in 1d. The cluster inventory
+card and runtime hero stay until 1e.
 
-**Unit acceptance.** Test Engine routing and the Welcome socket step. Check that a container
-result opens only its output, a resource result cannot open stale container output, and dismiss
-clears the matching action result. Check status and inventory warnings stay distinct.
+Use the single-line action strip from RD-202. Show the most recently set nonempty
+container or resource message. Track message writes separately from output and bind the
+output to the exact Run result that produced it. Stop, Remove and resource actions
+cannot expose old Run output. Dismiss uses the existing shared message state. It sets
+the selected model message to nil and clears
+`containerOutput` for Run. Other sections lose the cleared message too. A
+`checkingRuntimeMessage` has no dismiss control, preserving the equality check in
+`resolveRuntimeCheck` so it can publish recovery. Reuse the log sheet layout.
+
+**Unit acceptance.** Set the stored pane value to `engine` and assert that it restores
+Engine. Assert it is the last pane. Verify the newest message wins in both write orders,
+even with repeated message text. Only a current Run result with output gets Show Output.
+Check that dismiss clears the matching message and Run output, that other sections lose
+the message, and that recovery still replaces a checking message. Test the Welcome
+socket step in L5.
 
 **Live check.** Run the corresponding Settings, Welcome, toolbar, result, keyboard and sheet
 checks in L5 before 1d merges. Obtain owner permission to use the running app on any Mac.
@@ -529,7 +562,7 @@ recovery keeps the delay.
 | Dashboard entry | No section-entry disk trigger. | Queue one visible read after all three lists have a success or failure in the current epoch. | Reenter with and without a cached snapshot. With a snapshot, show the old time and “Updating”. Backoff still applies. |
 | Published socket recovery | Recovery tick awaits full refresh and disk. | Queue one automatic read while visible after all three lists have a success or failure in the current epoch. | Recovery honors backoff. The first list publications cause no second walk. |
 | Successful container, image or volume inventory publication | Updates the list. | While visible, a difference from the newest started read's inventory queues one read. A list without a current-epoch success contributes unknown coverage. | A visible volume removal queues one read. A matching list or unknown baseline causes no second read. |
-| `CStackCLI/CStackCommands.swift:127-133`, `cstack df` | Reads through the shared disk decoder and prints the counts and image size. | Unchanged output and independent request. | Stdout golden for both populated and missing arrays. |
+| `CStackCLI/CStackCommands.swift:127-133`, `cstack df` | Decodes `DockerDiskUsage` and prints the counts and image size. | Unchanged output and independent request. | Golden of the df rows from `DockerDiskUsage` for populated and missing arrays. |
 | All other actions and callers | Keep their own action, full refresh or list behavior. | Unchanged. No direct disk trigger. The next differing successful inventory publication can queue a visible read. | Compose Up has no action trigger. Its changes can appear at the next image or volume tick. Confirm the snapshot time remains visible until publication. |
 
 The image and volume tick is due on a 60 s cadence. Work that does not publish an affected
@@ -555,12 +588,13 @@ check reads the newer published list.
 
 
 Other readers of the element types changed in 1b keep their existing request and publication behavior.
+Line numbers are at `8516518`.
 
 | Call site | Today | Change | Test |
 | --- | --- | --- | --- |
-| `CStackCLI/CStackCommands.swift:24` | Lists container summaries for CLI rows. | Decode added fields when present. Keep the command output. | Old and extended replies give the same displayed IDs, names, images and states. |
-| `CStackCLI/CStackCommands.swift:103` | Lists volume summaries for CLI rows. | Keep list and output behavior with optional added fields. | Old and extended replies give the same name, driver and mount point. |
-| `CStackCLI/CStackCommands.swift:119` | Lists network summaries for CLI rows. | Accept optional labels. Keep displayed columns. | A labeled network gives the same row as a reply without labels. |
+| `CStackCLI/CStackCommands.swift:24` | Lists container summaries for CLI rows. | Decode added fields when present. Keep the command output. | Assert the decoded ID, image, state, name and status that the CLI prints. |
+| `CStackCLI/CStackCommands.swift:103` | Lists volume summaries for CLI rows. | Keep list and output behavior with optional added fields. | Assert the decoded name, driver and mount point that the CLI prints. |
+| `CStackCLI/CStackCommands.swift:119` | Lists network summaries for CLI rows. | Accept optional labels. Keep displayed columns. | Assert the decoded ID, name, driver and subnet that the CLI prints. |
 | `ContainerStackCore/BuilderIdleStop.swift:179` | Lists running containers and selects buildx IDs by name and command. | Keep the current list path and selection. | Missing or present new fields select the same builder IDs. |
 | `ContainerStackCore/SharedContainerSweep.swift:20` | Lists all containers for shared-runtime cleanup. | Keep list and cleanup behavior. | Legacy and extended replies select the same owned leftovers. |
 | `ContainerStackCore/DockerAPIClient+Resources.swift:203` | Decodes one volume after create. | Keep the result type with optional usage data. | A create reply without usage data still decodes. |

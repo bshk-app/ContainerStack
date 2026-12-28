@@ -35,7 +35,8 @@ these totals. When no VM runs, a short status line and the disk section take the
 - At `34b085e4`, `Cgroup2Manager.readIOStats` reads guest cgroup v2 `io.stat`. `Server+GRPC`
   forwards device `rbytes` and `wbytes`. Runtime `RuntimeService` sums them over devices.
   The bridge emits the sums as one synthetic device with read and write entries. These are
-  cumulative guest cgroup block-device bytes. A sample of 2.1 TB after 11 min still needs L3.
+  cumulative guest cgroup block-device bytes. The controlled L3 comparison passed. The source
+  of a historical 2.1 TB sample after 11 min is unknown.
 - The plain Docker list omits plugin containers. List cluster nodes and the Apple builder by
   `com.apple.container.plugin=cluster` and `=builder`. `Names[0]` contains slash + native ID,
   the bundle directory name. Dashboard stats and inspect use that name. Keep Docker `Id`
@@ -331,6 +332,8 @@ these totals. When no VM runs, a short status line and the disk section take the
   be resolved, show the affected unused result as unknown. Do not infer use from a name
   prefix or use `/system/df` `RefCount` as proof.
 - Show stopped non-builder container bytes and unused non-builder volume bytes in disk detail.
+  Take running or stopped state from the published container list at render time. Take
+  container bytes from the disk snapshot by container ID.
   Show buildx state as stopped only if all known buildx VMs are stopped and none runs. Rank
   the six largest individual reported volume or container sizes, including buildx items,
   by bytes descending, then name. Keep image entries out of this ranking.
@@ -466,7 +469,8 @@ supply the measured values.
   persistence. Strip `overview` from hidden values on
   read and write, preserve other valid hidden values and omit the Dashboard hide toggle.
 - Move RuntimeDetails to Settings › Engine with API version, engine, architecture and socket
-  path. Keep sidebar badges, toolbar subtitle, footer controls and the Welcome socket popover.
+  path. Put Engine last in the Settings sidebar with raw value `engine`. Use the Settings
+  sidebar to open it. Keep sidebar badges, toolbar subtitle, footer controls and the Welcome socket popover.
   Remove the ready hero, count tiles and Recent containers. Put cluster rows in Running and
   Stopped. Keep version and endpoint in Kubernetes and put cluster inventory errors in the strip.
 - Activate a row with mouse or keyboard. Set destination, clear search and any stack editor
@@ -541,11 +545,15 @@ supply the measured values.
   disk coordinator while Dashboard is visible.
   Keep Search and the footer menu. Start Runtime calls `model.startRuntime`. Reveal Log calls
   `model.revealRuntimeLog`. Keep current action gates and confirmation text.
-- Put action messages in one dismissible top strip. Pair `containerMessage` or
-  `resourceMessage` with its own output. Show Output is a new button for a selectable,
-  scrolling sheet based on the log sheet. Show it only for that action's output. Dismiss
-  clears that result. Keep runtime status and cluster inventory errors distinct within the
-  status area. Exclude prototype-only controls, source marks and sample labels.
+- Use one message line in the top action strip. Show the most recently set nonempty
+  `containerMessage` or `resourceMessage` if both exist. Only Run produces output.
+  Show Output opens a selectable, scrolling sheet based on the log sheet. Offer it only
+  for the current Run result that produced that output. Dismiss clears the matching
+  model message and clears `containerOutput` for a Run result. Other sections that read
+  the message lose it too. A message equal to `checkingRuntimeMessage` has no dismiss
+  control, so `resolveRuntimeCheck` can still replace it with the recovery outcome.
+  Keep runtime status and cluster inventory errors distinct within the status area.
+  Exclude prototype-only controls, source marks and sample labels.
 - **Acceptance.** Cover all frames in both appearances, at normal and minimum width. L5
   confirms control wiring, focus, cancellation and result output in the live app. Record
   app and helper CPU with Dashboard visible, first with no VM, then with running VMs.
@@ -663,8 +671,28 @@ in the bridge. Keep the existing exclusion from Docker lifecycle operations.
 Stopping a helper when the last container on its network stops is later work. It needs a
 stable address because existing containers keep the helper's old address in their DNS settings.
 
-## 11. Open questions
+## 11. Live evidence
 
-No product decision remains. Owner permission is pending for live changes needed by L1
-(VM mapping), L2 (node stats), L3 (block I/O workloads), L5 (running app and actions) and L6 (runtime
-and bridge replacement). Use existing workloads for read-only evidence where available.
+The captures used app 0.14.0 build 690, runtime 1.8.0-bshk.1 (`5b01c01`) and bridge
+`5c2ca40`.
+
+- L1 proved the standalone, cluster node and Apple builder joins on one Mac and the buildx
+  and shared-runtime joins on a second Mac. The shared VM had two sessions. All five VMs
+  held open files under `containers/<native id>/{rootfs,initfs}.ext4` in the runtime root.
+  DNS helper mapping remains a 1e gate. One Mac lacked `socktainer-dns:embedded` in its
+  image store, and the other could not create the required network.
+- L2 matched the node's Docker ID in two one-shot replies. CPU and guest memory agreed
+  with native readings. Network deltas were 0 B received and 0 B sent. Positive network
+  movement remains untested.
+- L3 matched bridge read and write totals to the sum of guest device `rbytes` and
+  `wbytes` during controlled I/O. Restart reset the counters. Buildx matched the guest
+  root cgroup even though exec ran in `/init`. Discard bytes stopped at guest gRPC.
+  `fstrim` added about 541 GB of discards per trimmed disk in the guest and exposed
+  0 B of those discards in the bridge.
+
+## 12. Open questions
+
+The source of the historical 2.1 TB sample remains unknown. The tested idle, build, prune,
+trim and restart phases did not reproduce it. L1 still needs the DNS helper check. L5 and L6
+still need live evidence and permission for the associated live changes. Use existing
+workloads for read-only evidence where available.

@@ -7,7 +7,8 @@ Use Decision 9 of the design notes and the updated busy and idle-helper frames f
 Implement after review. File names marked “new” are proposed. Each pull request can ship on its
 own. Use the same runtime and bridge pins for all 1a–1e evidence. Use the owner's Mac or an
 authorized Apple silicon test Mac. Ask the owner before starting or stopping a builder, a cluster
-or the runtime, including on a test Mac. The request is pending. Reuse matching running workloads
+or the runtime, including on a test Mac. Permission for live changes in L1, L2, L3, L5 and L6 is
+pending. Reuse matching running workloads
 for read-only checks when available. Run all independent captures and tests while approval is
 pending. Use injected status results for root changes. Never change the live root for a check.
 
@@ -15,6 +16,8 @@ pending. Use injected status results for root changes. Never change the live roo
 
 This part adds Core code with no app caller. It adds the binary memory formatter for use in 1e.
 `cstack doctor` first adopts the formatter in 1e, where its output change ships with Dashboard.
+Merge on the unit gates and available read-only L2/L3 captures of running workloads. This
+part needs no new cluster or builder start.
 
 ### RD-101 — Transport, sampler and history
 
@@ -37,12 +40,13 @@ This part adds Core code with no app caller. It adds the binary memory formatter
 
 **Unit acceptance**
 
-- Run the sampler and transport suites in a separate test invocation with
-  `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`. A controlled Unix-socket test endpoint holds N
-  Dashboard requests after accepting them. While all N are pending, require an actual request
-  through the old transport to complete before releasing them. This fails if the new path
-  exhausts the cooperative pool. Use a gated test endpoint with I/O outside the cooperative
-  pool and a bounded test deadline.
+- Put the regression in the default `swift test` suite used by CI. A controlled Unix-socket
+  endpoint accepts and holds `activeProcessorCount + 1` Dashboard requests. Require an actual
+  old-transport request to finish while all held connections are pending. Set a watchdog
+  outside the cooperative pool for both acceptance and completion. On expiry, close the
+  held sockets and fail the test. The regression must fail under plain `swift test` if
+  the new path blocks the pool. Also run the sampler and transport suites with
+  `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`.
 - Inject readiness for a stalled connect and blocked write. Use a trickled response to prove
   the 4 s budget covers the whole request and is independent of per-read progress. Cancel
   before connect and during each phase. Observe peer closure and one completion. Check empty
@@ -50,20 +54,26 @@ This part adds Core code with no app caller. It adds the binary memory formatter
 - With a fake clock, prove N parallel requests, zero for an empty inventory, no duplicate
   per target and no catch-up. Check one timeout with good replies from the others. Assert
   backoff at 10, 20, 40 and 60 s and recovery to 5 s with a fresh baseline.
-- Test zero as the start and end for each of CPU, block read, block write, RX and TX. A later
-  large value must not produce a spike. Test equal positive counters, CPU above host cores,
+- Test CPU zero as an absent endpoint and baseline. Follow it with a large total and check
+  there is no spike. For block read, block write, RX and TX, check absence versus a real zero,
+  zero-to-positive movement, a zero direction paired with a moving direction, a VM without
+  network activity, and empty `io.stat`. Verify known zero rates and sums without partial
+  marks. Test equal positive CPU totals, CPU above host cores,
   real elapsed time, exactly 1 s clock difference and a difference above 1 s. Test restart,
   reappearance, empty first sample, missing data, cancellation, stale reply and history gaps.
   Keep builder idle-stop tests green.
 
 **Live check L2 — Cluster stats**
 
-The worker reads two one-shot replies for a running cluster node. Use the Docker ID and verify
+The worker reads two one-shot replies for a running cluster node. Use a cluster already running
+when 1a is under review. If none is available, defer this check to the 1e verification window.
+Use a cluster already running then, or request permission for a dedicated L2 cluster in that
+window. L2 does not depend on the cluster from L1. Use the Docker ID and verify
 its resolved native name against the cluster record. Compare CPU, guest memory and network
 counters with the pinned native stats path. The current bridge takes two samples per reply.
-Record whether the pin yields usable deltas. If no supported lookup returns valid stats, keep
-node guest metrics unavailable and totals partial. In 1e, verify that the running app preserves
-node identity, size and held memory. Use the one-node cluster from L1 if new setup is authorized.
+Record whether the pin yields usable deltas. If L2 fails or is still open when 1e merges,
+keep node guest metrics unavailable and totals partial. In 1e, verify the running app
+preserves node identity, size and held memory. L1 validates those mappings separately.
 
 **Live check L3 — Block I/O**
 
@@ -84,7 +94,8 @@ block activity. L5 checks the column and narrow layout if L3 passes.
 - `Sources/ContainerStackCore/MemoryCommitment.swift` and `ByteSize.swift` in the same directory.
   Reuse size bands and host RAM. Add binary memory formatting. Add no diagnostic UI check.
 - `DockerAPIClient+Resources.swift`. Make the existing inspect decode available through the
-  Dashboard read path. Provide a cache keyed by runtime and VM incarnation for the 1e caller.
+  Dashboard transport. Set a 4 s absolute deadline and no immediate retry. Provide a cache
+  keyed by runtime and VM incarnation for the 1e caller.
 
 **Unit acceptance.** Test an installed old-bridge fixture, all cache states, mixed group coverage,
 exactly 90% and just below it. A known no-limit VM has no bar and increments the no-limit count.
@@ -109,11 +120,12 @@ refresh and render paths until 1e.
 
 - `Sources/ContainerStackCore/DockerResources.swift`, `DockerAPIClient.swift` and
   `DockerAPIClient+Resources.swift`. Preserve optional size data, volume mount evidence and
-  missing arrays. Add a Dashboard disk read with a 60 s absolute deadline and shared framing.
+  missing arrays. Add the coordinated app disk read with a 60 s absolute deadline and shared
+  framing. Add the bounded image read used while Dashboard is visible in 1e.
   Keep the existing CLI transport.
 - `Sources/ContainerStackCore/DashboardDiskUsage.swift` (new). Calculate categories, largest
   rows, unused counts, stopped bytes, coverage, capacity and host-volume bar data. Add the
-  single-flight disk coordinator. Wire it to app actions and visibility in 1e.
+  single-flight disk coordinator. Wire every app disk caller to it in 1e.
 
 **Unit acceptance**
 
@@ -125,12 +137,15 @@ refresh and render paths until 1e.
   a plugin mounts and a running helper with the embedded image. Cover digest aliases, a moved
   helper tag, a plugin omitted by a failed list and an unknown mount inventory. Prove that
   conflicting Docker `Containers` and `RefCount` values do not change the result.
-- With a gated request, prove single flight across entry, Refresh, action and ordinary app
-  refresh. A storage change during a read schedules one follow-up after the reply. A slow
-  response can take more than 5 s. At 60 s the connection closes. If server completion is
-  unknown, no new app read starts against the same bridge instance. Verify that socket
-  toggling alone does not clear the gate, and a confirmed bridge replacement does. Check stale
-  timestamps, late results, first failure and capacity for a relocated root.
+- With a gated request, prove single flight across all app refresh and action paths while
+  Dashboard is visible and while hidden. A storage change during a read schedules one
+  follow-up. At 60 s the connection closes. Advance a fake clock through 15, 30, 60 and
+  120 s waits and verify one retry per wait, the cap, success reset and immediate explicit
+  Refresh. Verify socket toggling or a missing PID keeps the delay and a confirmed different
+  holder PID clears it. Check stale and first-failure screen states and ignore late results.
+- Test live capacity on the current mount, the snapshot's recorded path while offline,
+  loss of that path, a newer successful root replacing it and absent session history.
+  Check no root or snapshot is persisted. Keep fallback capacity separate from held memory.
 
 **Live check L4 — Reconcile disk**
 
@@ -155,7 +170,9 @@ be reconciled, fix its basis or render it unavailable. A remaining subtotal must
   inventory including stopped entries. Retain the session IDs and image references the bridge
   returns. Decode `Labels` in `DockerNetworkSummary`. Use the stopped and running helper
   bundle evidence under the root for disk accounting.
-  Read only helper configuration identity, image and mount facts. Keep unknown coverage explicit.
+  Decode only `labels`, `image.reference` and `image.descriptor.digest` from helper
+  `config.json`. Cache each successful read by verified bundle identity. Retry failed reads
+  on the next round. Keep unknown reference coverage explicit.
 - `Sources/ContainerStackApp/ClusterSectionModel.swift` supplies live cluster records in 1e.
   Bind nodes by full native name. Resolve helper ownership with the full verified network ID
   and the network's Compose label. Read the stored ID even when name shortening hides it.
@@ -168,7 +185,10 @@ Require helpers to stay last within their stack under every sort. In a held sort
 network helpers follow their held value. In other sorts they follow valued rows. Check the
 stack appears in Running and Stopped for separate measures without double counting. Require no
 stats or inspect for helpers. Empty inventory and failed inventory must lead to different
-presentation. Verify unknowns and Other VMs last.
+presentation. Verify unknowns and Other VMs last. With a partial config write, verify a
+temporary “Identifying VM” row counts its bytes exactly once and stays outside Other VMs.
+Check the successful retry moves that value to the helper row, failed reads retry and
+successful reads are reused until bundle replacement. For an unlisted network show the full ID.
 
 **Live check.** L1 proves the VM identities and session count and L2 proves node measurements
 or their explicit unavailable state. L4 confirms image and mount coverage. L5 checks grouping
@@ -178,6 +198,8 @@ and sorting in the installed app.
 
 This part keeps the current Overview. It adds a reader and shares status reads among health
 callers. Health keeps its decisions and ordinary cadence. 1e adds Dashboard visibility triggers.
+Merge on unit gates and L1 for kinds already running without a new start. The standalone
+case is already proven. Any remaining L1 kind still gates 1e. No view uses the reader in 1c.
 
 ### RD-102 — Physical footprint and live root
 
@@ -192,20 +214,24 @@ callers. Health keeps its decisions and ordinary cadence. 1e adds Dashboard visi
   generation checks. Keep the ordinary 30 s cadence. Feed the same result to both parsers.
   The visible Dashboard in 1e supplies entry and offline cadence. Process sampling receives
   the current result. It never launches the CLI.
-- `Sources/ContainerStackApp/DashboardMetricsModel.swift` in 1e owns the join and makes a scan
-  ineligible as soon as the status read changes, fails or becomes superseded.
+- `Sources/ContainerStackApp/DashboardMetricsModel.swift` in 1e owns the join. Keep its scan
+  and held values during a routine read. Invalidate at a generation or socket transition,
+  or when a settled read fails, has no path or reports a new root. Schedule the fresh scan
+  when the accepted read settles and guard publication against a stale root.
 
 **Unit acceptance.** Fake descriptors to cover exact root boundaries, symlinks, repeated FDs/PIDs,
 shared VM, exit, PID reuse, permission failures, unmatched VM and foreign paths. Count a known
 in-root VM even if its footprint fails. Assert the raw header equals its top-level rows. With a
 fake clock and injected status, cover entry, Refresh, lifecycle changes, up/down transitions,
 30 s offline cadence, coalescing, a superseded read and a new root. Assert zero CLI reads by
-5 s sampling rounds and no reuse or late publish from discarded status.
+5 s sampling rounds and no reuse or late publish from discarded status. Hold a routine read
+open with a waiting poll. Assert the existing advisory, held snapshot and helper rows stay
+visible, then check settlement triggers a scan. Cover failure, missing root and changed root.
 
 **Live check L1 — Held memory**
 
-Use the spike or an implementation harness in 1c. Verify the same mapping in the signed running
-app in 1e. For each kind, record the PID, root, bundle evidence, list name or network identity,
+Use the spike or an implementation harness in 1c for kinds already running. Verify every
+kind in the signed running app in 1e. For each kind, record the PID, root, bundle evidence, list name or network identity,
 row and footprint. Compare bytes with an adjacent `footprint -p` read and account for changes
 measured between reads. Require the exact buildx row and sum unique PIDs.
 
@@ -213,7 +239,8 @@ measured between reads. Require the exact buildx row and sum unique PIDs.
 - A buildx builder under a new name.
 - Apple builder `buildkit`. Use the one fixed instance. Only start and stop it with permission.
   Never remove it or its owner's cache volume.
-- A one-node cluster under a new name.
+- A one-node cluster under a new name if L1 needs its own setup. This cluster supplies L1
+  held-memory mapping. L2 has its own check window.
 - A shared runtime with two active sessions. Verify one VM and one held value.
 - A Compose project on a named network, first running and then stopped. Measure the helper's
   physical footprint and verify the PID-to-bundle-to-network join during both states. Record the
@@ -250,6 +277,11 @@ Move, rename and default the section in the same change that replaces its conten
 metrics except I/O if L3 stays open. Use the current bridge's old-stats fallback. Switch the
 `cstack doctor` memory commitment output to binary units in this part.
 
+Merge only after L1 passes for all six kinds: standalone, buildx, Apple builder, cluster
+node, shared runtime and DNS helper. If permission or evidence is missing, keep 1e open
+unless the owner explicitly changes that gate. An open or failed L2 leaves node guest
+metrics unavailable; it does not waive the L1 node mapping.
+
 ### RD-201 — Entry, sidebar and destination
 
 **Files.** `Sources/ContainerStackApp/DashboardView.swift`, `AppChrome.swift`,
@@ -273,10 +305,18 @@ inspector selection, including from a hidden destination. Verify that a chevron 
 - `Sources/ContainerStackApp/DashboardMetricsModel.swift`, `ResourceDashboardView.swift` and
   `ResourceDashboardTables.swift` (new). Wire the Core components to the app and implement the
   budgets, chart, rows, status, disk detail and popover. Follow the mockup for the DNS helper row.
-- `DashboardView.swift`, `RuntimeViewModel+Monitoring.swift` and
+- `DashboardView.swift`, `RuntimeViewModel.swift`, `RuntimeViewModel+Monitoring.swift` and
   `RuntimeViewModel+Resources.swift` in the same directory. Add `isResourceDashboardVisible`
-  and wire the shared status, stats and disk reads. Make existing app action/refresh disk
-  requests join the active Dashboard request. Keep one disk coordinator across hide and reopen.
+  and wire the shared status and stats. Use one app disk coordinator at all times. Route the
+  full refresh and the four resource action calls through it. Remove the direct
+  `client.diskUsage()` call and the separate disk snapshot. Use the coordinator even when
+  Overview's successor is hidden and when the window closes.
+- Start the two plugin inventory lists on entry, recovery and Refresh, then every 5 s while
+  visible. Use one bounded request per filter. Route the shared visible Images refresh through
+  the new byte transport on entry, recovery, Refresh, relevant actions and its 30 s cadence.
+  Give plugin lists, image reads and inspects 4 s absolute deadlines and no immediate retry.
+  Inspect new running targets once per incarnation. Keep existing callers outside the visible
+  feed on their existing paths, apart from the shared disk coordinator.
 - `AppChrome.swift` and `SidebarRuntimePanel.swift` in the same directory. Add the three theme
   tokens and connect the existing actions and result sheet from 1d.
 - `Sources/ContainerStackCore/DiagnosticRunner+Projection.swift` and the existing CLI diagnostic
@@ -289,7 +329,12 @@ the Name, To stop it and Held on Mac columns, managed and external network instr
 the stopped stack's disk row. Check the exact helper count, gray coverage note, excluded size
 note, row navigation and layout with a missing network ID. Include disk before the first
 measurement and stale disk, first stats result,
-a target in backoff, all five zero counters, held root failures and action responses. Check
+a target in backoff, CPU absence versus real transfer zero, held root failures and action responses.
+Count two plugin-list requests per 5 s, image reads at most once per 30 s apart from explicit
+events, and one inspect per VM incarnation. Start a node and a builder in the inventory fake
+while Dashboard stays selected and verify both rows appear independently of other sections.
+Verify all app sections consume the same disk snapshot and explicit Refresh breaks backoff
+without opening a second in-flight request. Check
 widths on either side of the I/O threshold. Verify that switching sections, hiding, minimizing,
 closing and runtime changes stop visible stats and that a visible unfocused window still samples.
 Test CLI memory commitment text and exact unchanged UI Doctor check membership.
@@ -330,13 +375,18 @@ new runtime is available.
 `Tests/socktainerTests/Routes/ContainerStatsRouteTests.swift` and
 `Tests/socktainerTests/Routes/ContainerStatsTests.swift`. Use public XPC APIs from the current
 Apple dependency. Add a bridge-local stats decoder and change the route's sampler injection and
-REST builder to use it. Pass `responseTimeout` to XPC and close the dedicated connection at the
-deadline or on cancellation so the reply continuation can finish. Keep Package.swift and
+REST builder to use it. On both non-stream paths pass `responseTimeout` to XPC and close the
+dedicated connection at the deadline or on cancellation so the reply continuation can finish.
+The stream path uses no response timeout and waits for a slow sample. Keep Package.swift and
 Package.resolved as pinned.
 
-**Unit acceptance.** Assert the native ID and XPC response timeout. Hold a sample reply at a
-test seam beyond its deadline and prove the request-owned close releases the stalled reply and
-the HTTP response ends. Use both payloads with and
+**Unit acceptance.** Assert the native ID and the non-stream XPC response timeout. Use a
+real anonymous XPC listener that receives the request and never replies. Construct the
+client with `XPCClient.init(connection:label:)`. Wait until the listener receives the
+request, call `close()` on the sending connection, and assert its awaiting `send` returns
+before a bounded test deadline. Keep the listener and peer alive through the close. In the
+route tests prove both non-stream forms end promptly when their sample fails and a streaming
+sample taking more than 2 s still reaches the client. Use both payloads with and
 without cache fields. Check exact keys, partial and omitted map, real zero and unchanged usage.
 Assert a single guest call and zero previous fields for `stream=false&one-shot=true`, two guest
 calls for the old one-shot form, prompt completion on failure and normal streaming disconnect.

@@ -60,7 +60,6 @@ these totals. When no VM runs, a short status line and the disk section take the
 - The unsandboxed app can read same-user VM processes. The spike matched one standalone VM
   through its open bundle files and read `ri_phys_footprint` equal to `footprint -p`. It measured
   693 MiB held, 309 MiB guest usage with cache and a 2 GiB VM size. One pass took about 3 ms.
-  L1 covers builders, cluster nodes and a shared VM.
 - `SystemDFRoute` emits `LayersSize`, inventory, equal container `SizeRw` and `SizeRootFs`, and
   volume `UsageData`. The pinned runtime measures allocated bytes in the bundle or volume
   directory. Its walk skips hidden files and can count shared allocations more than once.
@@ -333,7 +332,8 @@ these totals. When no VM runs, a short status line and the disk section take the
   prefix or use `/system/df` `RefCount` as proof.
 - Show stopped non-builder container bytes and unused non-builder volume bytes in disk detail.
   Take running or stopped state from the published container list at render time. Take
-  container bytes from the disk snapshot by container ID.
+  container bytes from the disk snapshot by container ID. A snapshot container absent
+  from the published list adds no stopped bytes.
   Show buildx state as stopped only if all known buildx VMs are stopped and none runs. Rank
   the six largest individual reported volume or container sizes, including buildx items,
   by bytes descending, then name. Keep image entries out of this ranking.
@@ -472,7 +472,7 @@ supply the measured values.
   path. Put Engine last in the Settings sidebar with raw value `engine`. Use the Settings
   sidebar to open it. Keep sidebar badges, toolbar subtitle, footer controls and the Welcome socket popover.
   Remove the ready hero, count tiles and Recent containers. Put cluster rows in Running and
-  Stopped. Keep version and endpoint in Kubernetes and put cluster inventory errors in the strip.
+  Stopped. Keep version and endpoint in Kubernetes and put cluster inventory errors in the runtime status area.
 - Activate a row with mouse or keyboard. Set destination, clear search and any stack editor
   selection, set the exact resource selection and open the inspector in one navigation action.
   Container, stack member, buildx and shared VM go to Containers. Stack goes to Stacks. Cluster
@@ -548,10 +548,12 @@ supply the measured values.
 - Use one message line in the top action strip. Show the most recently set nonempty
   `containerMessage` or `resourceMessage` if both exist. Only Run produces output.
   Show Output opens a selectable, scrolling sheet based on the log sheet. Offer it only
-  for the current Run result that produced that output. Dismiss clears the matching
-  model message and clears `containerOutput` for a Run result. Other sections that read
-  the message lose it too. A message equal to `checkingRuntimeMessage` has no dismiss
-  control, so `resolveRuntimeCheck` can still replace it with the recovery outcome.
+  for the current Run result with nonempty output. Dismiss clears both model messages
+  and `containerOutput`, so the strip goes away without revealing an older result.
+  Other sections lose the cleared messages and Images loses its output card. Only Run
+  and this dismissal clear `containerOutput`. Dismiss preserves any message equal to
+  `checkingRuntimeMessage`. If one remains, show it without a dismiss control so
+  `resolveRuntimeCheck` can still replace it with the recovery outcome.
   Keep runtime status and cluster inventory errors distinct within the status area.
   Exclude prototype-only controls, source marks and sample labels.
 - **Acceptance.** Cover all frames in both appearances, at normal and minimum width. L5
@@ -630,13 +632,13 @@ Parts 1a–1e use the current bridge. PR 4 follows 1e and both fork changes.
 - **PR 1a, ContainerStack Core.** Add Dashboard byte transport, stats decode, cadence, rates,
    history and memory calculations. No production caller. Merge after unit gates and available
    read-only L2/L3 captures from workloads already running. A cluster start is not a gate
-   for 1a. Record node support and enable I/O in 1e only if L3 passes.
+   for 1a. L2 passed for node identity, CPU and guest memory. L3 passed for block I/O.
 - **PR 1b, ContainerStack Core.** Add disk fields, accounting and consumer inventory including
    DNS helpers. Start from the tip of 1a and merge after it. Use its byte transport for
    the Dashboard disk read and the builder list with stopped entries. Run unit gates and L4.
 - **PR 1c, ContainerStack.** Add the footprint reader and offer completed app status reads
    to Dashboard in one direction. Preserve existing status callers. Merge after unit
-   gates and L1 checks for kinds already running. Existing standalone evidence counts.
+   gates and L1 checks for kinds already running. The five recorded VM kinds count.
    The reader has no visible consumer before 1e.
 - **PR 1d, ContainerStack App.** Move engine details to Settings and give Overview the action
    strip and output sheet. These are useful before Dashboard ships. Keep Overview's role and
@@ -645,11 +647,11 @@ Parts 1a–1e use the current bridge. PR 4 follows 1e and both fork changes.
 - **PR 1e, ContainerStack App.** Wire metrics and replace Overview content. Rename and move
    the row, select it by default and enable row navigation in the same commit. Switch memory
    figures in `cstack doctor` to binary units here so the two surfaces change together.
-   Run L5 and verify L1–L4 evidence. L1 must pass for standalone containers, buildx, the
-   Apple builder, a cluster node, a shared runtime and a DNS helper before merge. Only an
-   explicit owner decision can change this. L2 uses a cluster available for its own check
-   during 1a or before the 1e merge. Without a passing L2, node guest metrics ship unavailable
-   and their aggregates show incomplete coverage.
+   The five recorded kinds satisfy their L1 mapping gate. Verify DNS helper mapping
+   before merge. Check the rows in the signed app under L5. Ship node CPU and guest
+   memory. In the 1e verification window capture a node sample with network traffic
+   that proves a positive rate. Until that passes, node rows show network as not
+   measured and network aggregates show incomplete coverage. Ship the I/O column.
 - **PR 2, runtime fork.** Merge additive XPC fields on unit tests and fork CI. Produce the
    signed package for PR 4.
 - **PR 3, bridge fork.** Ship optional Docker keys and true one-shot sampling. Run L6 bridge
@@ -680,11 +682,14 @@ The captures used app 0.14.0 build 690, runtime 1.8.0-bshk.1 (`5b01c01`) and bri
   and shared-runtime joins on a second Mac. The shared VM had two sessions. All five VMs
   held open files under `containers/<native id>/{rootfs,initfs}.ext4` in the runtime root.
   DNS helper mapping remains a 1e gate. One Mac lacked `socktainer-dns:embedded` in its
-  image store, and the other could not create the required network.
-- L2 matched the node's Docker ID in two one-shot replies. CPU and guest memory agreed
-  with native readings. Network deltas were 0 B received and 0 B sent. Positive network
-  movement remains untested.
-- L3 matched bridge read and write totals to the sum of guest device `rbytes` and
+  image store, and the other could not create the required network. Check the rows
+  in the signed app under L5.
+- L2 passed for node identity, CPU and guest memory. Two one-shot replies matched the
+  Docker ID, and CPU and guest memory agreed with native readings. Network deltas were
+  0 B received and 0 B sent. A sample with traffic in the 1e verification window still
+  needs to prove the node network rate. Until then, show it as not measured.
+- L3 passed. The I/O column ships. The unknown source of the historical 2.1 TB sample
+  does not gate it. L3 matched bridge read and write totals to the sum of guest device `rbytes` and
   `wbytes` during controlled I/O. Restart reset the counters. Buildx matched the guest
   root cgroup even though exec ran in `/init`. Discard bytes stopped at guest gRPC.
   `fstrim` added about 541 GB of discards per trimmed disk in the guest and exposed
@@ -693,6 +698,6 @@ The captures used app 0.14.0 build 690, runtime 1.8.0-bshk.1 (`5b01c01`) and bri
 ## 12. Open questions
 
 The source of the historical 2.1 TB sample remains unknown. The tested idle, build, prune,
-trim and restart phases did not reproduce it. L1 still needs the DNS helper check. L5 and L6
-still need live evidence and permission for the associated live changes. Use existing
+trim and restart phases did not reproduce it. L1 still needs the DNS helper check. L4, L5 and L6
+still need live evidence. L5 and L6 need permission for their live changes. Use existing
 workloads for read-only evidence where available.

@@ -7,8 +7,7 @@ Use Decision 9 of the design notes and the updated busy and idle-helper frames f
 Implement after review. File names marked “new” are proposed. Part 1b starts from the tip of 1a and merges after it.
 Parts 1c and 1d start from `main`. Use the same runtime and bridge pins for all 1a–1e evidence. Use the owner's Mac or an
 authorized Apple silicon test Mac. Ask the owner before starting or stopping a builder, a cluster
-or the runtime, including on a test Mac. Permission for live changes in L1, L2, L3, L5 and L6 is
-pending. Reuse matching running workloads
+or the runtime, including on a test Mac. Permission is pending for live changes in L1 (DNS helper), L5 and L6. Reuse matching running workloads
 for read-only checks when available. Run all independent captures and tests while approval is
 pending. Use injected status results for root changes. Never change the live root for a check.
 
@@ -68,19 +67,11 @@ part needs no new cluster or builder start.
 
 **Live check L2 — Cluster stats**
 
-The worker reads two one-shot replies for a running cluster node. Use a cluster already running
-when 1a is under review. If none is available, defer this check to the 1e verification window.
-Use a cluster already running then, or request permission for a dedicated L2 cluster in that
-window. L2 does not depend on the cluster from L1. Use the native name from the cluster
-record and verify the reply's Docker ID against inventory. Compare CPU, guest memory and network
-counters with the pinned native stats path. The current bridge takes two samples per reply.
-Record whether the pin yields usable deltas. If L2 fails or is still open when 1e merges,
-keep node guest metrics unavailable and totals partial. In 1e, verify the running app
-preserves node identity, size and held memory. L1 validates those mappings separately.
-
-Recorded at the L3 pins: both one-shot replies matched the node's Docker ID. CPU and
-guest memory agreed with the native readings. RX and TX deltas were both 0 B.
-Positive network movement remains untested.
+L2 passed for identity, CPU and guest memory at the L3 pins. Both one-shot replies
+matched the node's Docker ID. CPU and guest memory agreed with the native readings.
+RX and TX deltas were both 0 B. In the 1e verification window, capture a node sample
+with network traffic that demonstrates a positive rate. Until it passes, show the
+node network rate as not measured and mark aggregate network coverage incomplete.
 
 **Live check L3 — Block I/O**
 
@@ -90,8 +81,8 @@ and `wbytes` over devices. Buildx matched the root cgroup even though exec ran i
 `/init`. VM restart reset the counters. Discards stop at guest gRPC. A controlled
 `fstrim` added about 541 GB of discards per trimmed disk in the guest and 0 B of
 those discards in the bridge. Idle, build, prune, trim and restart did not reproduce
-the historical 2.1 TB sample. Its source is unknown. L5 checks the I/O column and
-narrow layout.
+the historical 2.1 TB sample. Its source is unknown and does not gate the I/O column.
+L3 passed. The column ships. L5 checks the column and narrow layout.
 
 ### RD-103 — Guest usage, size and commitment
 
@@ -140,7 +131,8 @@ CLI output stays unchanged.
 - `Sources/ContainerStackCore/DashboardDiskUsage.swift` (new). Calculate categories, largest
   rows, unused counts, stopped bytes, coverage, capacity and host-volume bar data. Take
   running or stopped state from the published container list at render time. Match bytes
-  from the disk snapshot by container ID. Add the
+  from the disk snapshot by container ID. A snapshot container absent from the published
+  list adds no stopped bytes. Add the
   single-flight Dashboard disk coordinator with an injected clock and request function.
   Wire its visible triggers in 1e.
 
@@ -152,6 +144,7 @@ CLI output stays unchanged.
   Add a golden of the df rows from `DockerDiskUsage`. Check populated replies and missing
   arrays against the pre-change counts, size placeholders and units. Test a stop with the
   same ID and unchanged snapshot. The stopped bytes and builder state update without a walk.
+  Remove the ID from the published list and verify the snapshot entry adds no stopped bytes.
 - Build image and volume references from each consumer kind. Cover ordinary running and stopped
   objects, nodes and Apple builder, a shared parent, a session's distinct image, a volume only
   a plugin mounts and a running helper whose runtime image is filtered from the published list.
@@ -270,8 +263,8 @@ completion and never satisfies a forced trigger with a read that predates it.
 
 **Live check L1 — Held memory**
 
-Use the spike or an implementation harness in 1c for kinds already running. Verify every
-kind in the signed running app in 1e. For each kind, record the PID, root, bundle evidence, list name or network identity,
+Use the spike or an implementation harness for the remaining DNS helper mapping in 1e.
+The other five recorded kinds satisfy L1. Check the rows in the signed app under L5. For each kind, record the PID, root, bundle evidence, list name or network identity,
 row and footprint. Compare bytes with an adjacent `footprint -p` read and account for changes
 measured between reads. Require the exact buildx row and sum unique PIDs.
 
@@ -314,21 +307,27 @@ Engine. The pane reads `model.snapshot` and starts no request. Its empty text is
 “Start the runtime to see engine details.” No link opens it in 1d. The cluster inventory
 card and runtime hero stay until 1e.
 
-Use the single-line action strip from RD-202. Show the most recently set nonempty
-container or resource message. Track message writes separately from output and bind the
-output to the exact Run result that produced it. Stop, Remove and resource actions
-cannot expose old Run output. Dismiss uses the existing shared message state. It sets
-the selected model message to nil and clears
-`containerOutput` for Run. Other sections lose the cleared message too. A
-`checkingRuntimeMessage` has no dismiss control, preserving the equality check in
-`resolveRuntimeCheck` so it can publish recovery. Reuse the log sheet layout.
+Use the single-line action strip from RD-202. In `RuntimeViewModel.swift`, a `didSet`
+on each message advances one shared `actionMessageWriteSequence` and stores its value
+as that message's write sequence. Recovery replacements count as writes. Run stores
+the sequence of its result message with `containerOutput`. Show the newest nonempty
+message. A matching Run result with nonempty output gets Show Output. Reuse the log
+sheet layout.
+
+Dismiss clears both model messages and `containerOutput`. No older result reappears.
+Other sections lose the cleared messages and Images loses its output card. Only Run
+and dismissal clear that output. The dismiss function preserves any message equal to
+`checkingRuntimeMessage`. If one remains, it stays in the strip without a dismiss
+control so `resolveRuntimeCheck` can still replace it.
 
 **Unit acceptance.** Set the stored pane value to `engine` and assert that it restores
 Engine. Assert it is the last pane. Verify the newest message wins in both write orders,
-even with repeated message text. Only a current Run result with output gets Show Output.
-Check that dismiss clears the matching message and Run output, that other sections lose
-the message, and that recovery still replaces a checking message. Test the Welcome
-socket step in L5.
+even with repeated message text. Only a current Run result with nonempty output gets
+Show Output. Dismiss with both ordinary messages present and verify both clear, the
+output clears and the strip disappears. Call the model dismiss function with a
+`checkingRuntimeMessage` in either message property and verify it stays, the other
+message and output clear, the strip has no dismiss control, and recovery then replaces
+the checking message. Test the Welcome socket step in L5.
 
 **Live check.** Run the corresponding Settings, Welcome, toolbar, result, keyboard and sheet
 checks in L5 before 1d merges. Obtain owner permission to use the running app on any Mac.
@@ -336,14 +335,13 @@ An open L5 shell check blocks 1d. Repeat these checks on the new Dashboard in 1e
 
 ## 1e. ContainerStack App — Replace Overview and ship Dashboard
 
-Move, rename and default the section in the same change that replaces its content. Enable all
-metrics except I/O if L3 stays open. Use the current bridge's old-stats fallback. Switch the
+Move, rename and default the section in the same change that replaces its content. Ship
+the I/O column. Use the current bridge's old-stats fallback. Switch the
 `cstack doctor` memory commitment output to binary units in this part.
 
-Merge only after L1 passes for all six kinds: standalone, buildx, Apple builder, cluster
-node, shared runtime and DNS helper. If permission or evidence is missing, keep 1e open
-unless the owner explicitly changes that gate. An open or failed L2 leaves node guest
-metrics unavailable; it does not waive the L1 node mapping.
+The five recorded kinds satisfy their L1 mapping gate. Merge after L1 verifies the
+DNS helper. Check all rows in the signed app under L5. Ship node CPU and guest memory.
+Keep the node network rate not measured until a positive traffic sample passes in 1e.
 
 ### RD-201 — Entry, sidebar and destination
 
@@ -427,7 +425,8 @@ Test CLI memory commitment text and exact unchanged UI Doctor check membership.
 **Live check L5 — Running app**
 
 The worker runs the staged signed app. Compare light and dark at normal and 1040 × 680 with the
-widest sidebar. Verify the measured paths from L1–L4. Compare the updated busy and idle-helper
+widest sidebar. Check the rendered rows for all six VM kinds against the L1 mappings.
+Verify the measured paths from L2–L4. Compare the updated busy and idle-helper
 frames. In 2b open a helper's Network inspector. Verify “also removes its containers” by the
 Compose command, and “Remove the network” for an external network. Exercise a stack in both
 Running and Stopped. Use controlled presentation inputs for

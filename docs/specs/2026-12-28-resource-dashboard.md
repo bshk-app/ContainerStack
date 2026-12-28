@@ -39,7 +39,10 @@ these totals. When no VM runs, a short status line and the disk section take the
   cumulative guest cgroup block-device bytes. A sample of 2.1 TB after 11 min still needs L3.
 - The plain Docker list omits plugin containers. List cluster nodes and the Apple builder by
   `com.apple.container.plugin=cluster` and `=builder`. `Names[0]` contains slash + native ID,
-  the bundle directory name. Docker `Id` is a separate identity. Use it for API calls.
+  the bundle directory name. Dashboard stats and inspect use that name. Keep Docker `Id`
+  to verify the reply. At the pin, `getContainerWithoutPreparationWait` tries a native
+  get first. A Docker ID for an existing VM normally costs a failed get and a full list
+  (`ClientContainerService.swift:565-577`).
 - The app lets the bridge use its default `socktainer-dns` mode. On a named network the bridge
   can start a VM with the name derived from `socktainer-dns-<networkId>`, one CPU and 256 MiB.
   `NetworkDNSManager.createSidecar` uses `ContainerNameUtility.sanitize`, which shortens
@@ -73,8 +76,9 @@ these totals. When no VM runs, a short status line and the disk section take the
 
 ## 3. Decisions
 
-- Ship host-held memory in v1. Share a live status read with runtime health. Keep the accepted
-  result in memory until a replacement settles or a runtime transition invalidates it.
+- Ship host-held memory in v1. Dashboard can observe completed app status reads. Existing
+  callers keep their own reads and cache behavior. Keep the accepted Dashboard result in
+  memory until a replacement settles or a runtime transition invalidates it.
 - Sample one-shot stats every 5 s while Dashboard is visible. Keep 5 minutes of history in memory.
   Dashboard rates use the app's own consecutive samples. The first answer gives guest memory.
 - Use `file` as cache, including shared memory such as PostgreSQL `shared_buffers`. A full
@@ -88,7 +92,9 @@ these totals. When no VM runs, a short status line and the disk section take the
 
 - Start immediately on visibility and on socket recovery. Use a monotonic 5 s start cadence.
   Snapshot the running VM targets under RD-105. Send one parallel GET per distinct eligible
-  target to `/containers/{id}/stats?stream=false&one-shot=true`. Skip a tick if work from the
+  target to `/containers/{name}/stats?stream=false&one-shot=true`. Use the escaped native
+  name from `Names[0]` without its leading slash. Check the reply `id` against the Docker
+  ID from inventory. Skip a tick if work from the
   previous round is still settling. Use no automatic immediate retry, stream or catch-up burst.
 - Route Dashboard reads through a new Unix byte transport. Use nonblocking Darwin descriptors
   and Dispatch read, write and timer sources. They provide readiness at each I/O phase and let
@@ -99,6 +105,11 @@ these totals. When no VM runs, a short status line and the disk section take the
   mapping. Share that code between both byte transports.
 - For N addressable running VMs outside backoff, send N stats requests per 5 s. The current
   bridge ignores `one-shot` and takes up to 2N guest samples. The new bridge takes up to N.
+  Each request pays for admission to the pre-start slot and one native get on a successful
+  lookup. A native get that returns not found can still cause the bridge's full-list fallback.
+  A rebuild holding the slot can time out the whole round. Each target backs off on its own.
+  Affected rows show “No data” and their retry time. Keep held memory and cached sizes and
+  show missing guest totals and a CPU chart gap.
   Empty inventory costs zero stats requests. DNS helpers and Other VMs without an addressable
   target use host-held measurement only. RD-103, RD-104 and RD-105 set separate request
   budgets for limits, images, disk and plugin lists.
@@ -149,23 +160,33 @@ these totals. When no VM runs, a short status line and the disk section take the
 
 ### RD-102 — Read host-held memory
 
-- Use one single-flight `container system status` read for health and Dashboard. Keep the latest
-  result, its monotonic read time and generation in memory. Use the same output for
-  `RuntimeStatusParser.missingAppRoot` and `RuntimeStatusParser.appRoot`. Force a read on Dashboard
-  entry, a lifecycle generation change, either socket transition and Refresh. Otherwise read
-  at most once per 30 s, including with the socket down while Dashboard is visible.
-- Keep the usable root, held snapshot and health advisory while a status read is in flight.
-  Only a lifecycle generation change or socket transition invalidates them at read start.
-  When an accepted read settles, replace its predecessor. Failure or no path clears the
-  usable root and held snapshot. A different root discards the old held snapshot and any
-  scan using the old path. Schedule a scan on settlement with the accepted root. Publish
-  unavailable when there is no root. A same-root success keeps held values until that scan
-  publishes. Preserve the existing health decision and publication rules in 1c.
-- If a force event supersedes an in-flight read, ignore that result and run one fresh read
-  after it settles. Callers for the current trigger can share its read. Persist no root
-  and use no default for VM attribution. The 5 s in-process scan uses the accepted result
-  between reads. It starts no subprocess. A stopped native API server emits no root
-  (`SystemStatus.swift`). The bridge can be down while that server still answers.
+- Table 1 in the plan is the status caller contract. Part 1c exposes the output and monotonic
+  start time of completed app status reads to the Dashboard reader. A caller that starts a
+  read still awaits its own read. The missing-root advisory keeps its existing cache and
+  supersession. Restart proof and update checks keep their separate fresh calls. Part 1c
+  changes no health decision and activates no Dashboard trigger.
+- In 1e, on Dashboard entry or, while visible, an explicit Refresh, a lifecycle generation
+  change or a change of published runtime health, the reader needs a read started after
+  that trigger.
+  Use a qualifying completed app read or start a read through `systemStatusOutput()`.
+  Otherwise start a read only when the latest result is older than 30 s while visible.
+  Maintain at most one Dashboard-owned read in flight. Coalesce forced triggers, discarding
+  a result that predates the latest trigger, before starting follow-up work. An existing
+  caller receives no Dashboard result.
+- A socket transition is a change in published socket health (`runtimeState.isHealthy`)
+  after the liveness filter. One failed ping does not count. A change to another published
+  health case requests a fresh read without clearing Dashboard held values at its start.
+  Clear the usable root and held snapshot immediately on a lifecycle generation or socket
+  transition. Otherwise retain them during a status read. Failure or no path clears them
+  when the accepted read settles. A different root discards the old snapshot and any scan
+  using the old path. Scan on accepted settlement with a usable root. Keep the previous
+  same-root held values until that scan publishes.
+- Steady-state extra subprocess starts per minute for Dashboard are zero when hidden,
+  zero to two when visible with the socket up, and up to two when visible with it down.
+  Reuse of completed reads can reduce either visible count. Add at most one extra start
+  per coalesced forced refresh that no qualifying completed read satisfies. The 5 s scan
+  starts no subprocess. Persist no root for attribution. A stopped native API server emits
+  no root (`SystemStatus.swift`). The bridge can be down while that server still answers.
 - Canonicalize the absolute root. Enumerate same-user PIDs with `proc_listpids`. Identify
   Virtualization VM executables by the executable path used by the spike. Read
   `PROC_PIDLISTFDS`, `PROC_PIDFDVNODEPATHINFO` and `proc_pid_rusage(RUSAGE_INFO_V4)`.
@@ -183,11 +204,11 @@ these totals. When no VM runs, a short status line and the disk section take the
   Compute the header and rows from the same raw bytes. Sum disjoint top-level rows including
   Other VMs before rounding. Filtering and expanding rows do not change the accounting.
 - **Acceptance.** Inject process and status readers. Cover duplicate paths, shared PID, exits,
-  prefix collisions, unknown owner, unreadable footprint and a failed enumeration. Hold a
-  routine read open and verify the advisory, helper rows and held values stay visible.
-  Prove single flight, forced events, offline cadence, a scan on settlement and invalidation
-  on failure, missing or different root and runtime transitions. L1 checks the helper of
-  a stopped project.
+  prefix collisions, unknown owner, unreadable footprint and a failed enumeration. In 1c
+  assert accepted status, root, start time and unchanged results and cadence for the existing
+  status callers. L1 is the only live gate for 1c. In 1e verify forced events, offline cadence,
+  scan on settlement, retention during routine reads and held and helper rows across failure,
+  root change and runtime transitions.
 
 ### RD-103 — Use one memory calculation
 
@@ -200,13 +221,16 @@ these totals. When no VM runs, a short status line and the disk section take the
   cache” and “Memory used, with file cache / VM size”. Never mark this value near its limit.
   In a mixed group or header, add the reported raw usage for every member, label it “with file
   cache”, and use one segment. Keep each leaf's own label and warning rule.
-- Get VM size from positive `HostConfig.Memory`. Inspect once per running VM incarnation.
-  Use the RD-101 transport and a 4 s absolute deadline per inspect, without a retry.
-  At N addressable running VMs, a cold Dashboard makes N inspect requests and steady-state
-  samples make zero. Keep success and failure outcomes for the incarnation. Invalidate on a
-  known update, removal, replacement, runtime change or explicit Refresh. Inspect only the
-  affected targets after invalidation. Do not retry on inventory ticks. DNS helpers and sessions
-  receive no inspect. Successful inspect with no positive limit gives used bytes without a bar.
+- Get VM size from positive `HostConfig.Memory`. Inspect once per running VM incarnation
+  until an HTTP answer. Address `/containers/{name}/json` by the escaped native name from
+  `Names[0]` without its leading slash and verify a successful reply's Docker ID. Each
+  inspect pays the same lookup cost as stats. Use the RD-101 transport and a 4 s absolute
+  deadline and no transport retry. At N addressable running VMs a cold Dashboard starts
+  N inspects. Steady-state samples make zero inspect requests for cached targets. Part 1a
+  supplies the single-attempt request path and the cache. RD-202 governs what the 1e
+  caller caches and retries. Invalidate on known update, removal, replacement, runtime
+  change or explicit Refresh. Inspect only affected targets. DNS helpers and sessions receive no
+  inspect. Successful inspect with no positive limit gives used bytes without a bar.
   Add Dashboard's own “N VM(s) without a limit” count and say those VMs are excluded from the
   size total. Leave failed inspects out of `MemoryCommitment.measure` and count them separately
   as size unknown. The Docker stats limit can include a host-RAM fallback.
@@ -236,21 +260,31 @@ these totals. When no VM runs, a short status line and the disk section take the
 - Use `GET /system/df` on Dashboard entry, on Refresh, after an action that can change
   storage, and when the socket becomes usable again. Use RD-101's byte transport with a 60 s
   absolute deadline. Route every app disk read through one coordinator, in every section
-  and while Dashboard is hidden. Give all sections its one snapshot. Coalesce triggers and
-  keep the request in flight if the section hides. A storage change during the read queues
-  one follow-up. Use no periodic disk-size read. Keep the latest good snapshot and time in
-  memory across start and stop. Mark it stale on failure or disconnect.
+  and while Dashboard is hidden. Table 2 in the plan is the caller contract. Each trigger
+  returns immediately. No caller awaits the read. All sections consume the published
+  snapshot. Coalesce triggers and keep the request in flight if the section hides.
+  Snapshot the container, volume and image inventories used at request start. When a
+  successful inventory publication differs from the snapshot's inventory, show the snapshot
+  time, mark it stale and queue one read for the newer inventory. Coalesce changes during
+  a walk into one follow-up. Compare stable identities and accounting-relevant fields,
+  independent of ordering. A failed list is unknown, not an empty inventory. Use no periodic
+  disk-size read. Keep the latest good snapshot and time in memory across start and stop.
+  Mark it stale on failure or disconnect.
 - The pinned `SystemDFRoute` awaits its directory walks before returning a response and has no
   client-disconnect cancellation or status probe for a walk. A client timeout can leave work
   in the old bridge. Do not start a second app read while the first is in flight. If a timeout
   or disconnect leaves completion unknown, suppress new app disk reads on that bridge
-  instance until a retry delay expires. Use the socket holder PID from `BridgeOwnership`
-  for bridge identity. Allow one retry when the socket answers and the wait expires. Start
+  instance until a retry delay expires. Use the full holder PID set from `BridgeOwnership.holders`.
+  Allow one retry when the socket answers and the wait expires. Start
   with 15 s after the failure and double to 30, 60 and at most 120 s on successive timeouts
-  or disconnects. Coalesce pending automatic triggers. Clear the delay on success or a
-  confirmed new holder PID. An unverified PID or socket bounce alone keeps the delay.
-  Explicit Refresh can start one immediate read if the socket answers and no read is in
-  flight. While waiting, show the prior measurement with its time and a delayed retry
+  or disconnects. Coalesce pending automatic triggers. Clear the delay on success or
+  when the current verified holder set contains a PID absent from the set known at
+  backoff entry. If that set was unavailable, establish it on the next verified
+  observation without clearing the delay. A missing set, a removed PID or a socket
+  bounce with the same holders keeps the delay.
+  Only a Refresh button sends an explicit trigger. It can start one immediate read if
+  the socket answers and no read is in flight. All automatic triggers honor the delay.
+  While waiting, show the prior measurement with its time and a delayed retry
   status, or “Disk sizes unavailable” with the same status on first failure.
 - The “up to” figure is `LayersSize + Σ SizeRw + Σ UsageData.Size` over the reported scope.
   Count each container ID and volume name once. Ignore `SizeRootFs` and `BuildCache` in the
@@ -273,8 +307,12 @@ these totals. When no VM runs, a short status line and the disk section take the
   moved. Use no `/system/df` `Containers` count for this calculation. While Dashboard is
   visible, refresh the shared Images inventory once on entry, on explicit Refresh, on
   socket recovery, after an image-changing action and at most once per 30 s otherwise.
-  Use RD-101's transport, a 4 s absolute deadline and no immediate retry. Share one
-  in-flight image request and cadence with the app's image refresh callers while visible.
+  Use RD-101's transport, a 4 s absolute deadline and no immediate retry. Table 3 in the
+  plan maps every app image reader. While Dashboard is visible all readers join one
+  in-flight image request. If an action needs a result started after its mutation and
+  joins an older read, coalesce one follow-up after the current read. Publish by
+  request-start order and discard old results that would overwrite newer inventory.
+  While hidden, keep today's per-caller behavior.
 - Use the app's volume inventory and actual named volume mounts from the same complete
   consumer inventory for unused volume count and reported bytes. A volume used only by a
   plugin still counts as used. Preserve mount type, presence and name in the decoders.
@@ -429,6 +467,11 @@ these totals. When no VM runs, a short status line and the disk section take the
   Mark partial subtotals and name missing CPU contributors. Show CPU chart gaps. For unreadable
   held values show “—” and name missing owners. With an unknown root, hide Held on Mac,
   promote VM sizes and state “Memory held on this Mac is not available”.
+- In 1e, an inspect timeout or transport failure leaves size unknown and schedules
+  another single attempt on the 10, 20, 40 and capped 60 s stats backoff steps. Track the
+  delay independently from stats for that target. Cache an HTTP answer for the matching
+  incarnation, including a terminal HTTP error. Discard a superseded or mismatched reply.
+  The 1a request path itself still makes one attempt.
 - Follow the mockup's `dns-helper`, `helper-note` and `helper-idle` elements. When the main
   Running table shows a helper, add one line below it explaining that it resolves container
   names and runs until its network is removed. Point to `docker compose down` for a stack's
@@ -531,7 +574,7 @@ disk reads off the main actor. Keep lifecycle and builder idle-stop separate.
 Use sanitized raw replies from the installed pin. The plan defines unit acceptance and L1–L6.
 Run the three product builds, Swift tests, strict swift-format and SwiftLint, and the comment gate.
 
-Each part can merge and ship on its own. Parts 1a–1e use the current bridge.
+Parts 1a–1e use the current bridge. PR 4 follows 1e and both fork changes.
 
 - **PR 1a, ContainerStack Core.** Add Dashboard byte transport, stats decode, cadence, rates,
    history and memory calculations. No production caller. Merge after unit gates and available
@@ -539,13 +582,14 @@ Each part can merge and ship on its own. Parts 1a–1e use the current bridge.
    for 1a. Record node support and enable I/O in 1e only if L3 passes.
 - **PR 1b, ContainerStack Core.** Add disk fields, accounting and consumer inventory including
    DNS helpers. No production caller. Run unit gates and L4.
-- **PR 1c, ContainerStack.** Add the footprint reader and share status reads for current
-   health callers. Preserve health decisions and steady-state cadence. Merge after unit
+- **PR 1c, ContainerStack.** Add the footprint reader and offer completed app status reads
+   to Dashboard in one direction. Preserve existing status callers. Merge after unit
    gates and L1 checks for kinds already running. Existing standalone evidence counts.
    The reader has no visible consumer before 1e.
 - **PR 1d, ContainerStack App.** Move engine details to Settings and give Overview the action
    strip and output sheet. These are useful before Dashboard ships. Keep Overview's role and
-   default navigation until the new content arrives. Run the relevant L5 shell checks.
+   default navigation until the new content arrives. Merge after unit gates and the L5 shell
+   checks in the running app with owner permission on any Mac. An open L5 blocks merge.
 - **PR 1e, ContainerStack App.** Wire metrics and replace Overview content. Rename and move
    the row, select it by default and enable row navigation in the same commit. Switch memory
    figures in `cstack doctor` to binary units here so the two surfaces change together.
@@ -554,10 +598,14 @@ Each part can merge and ship on its own. Parts 1a–1e use the current bridge.
    explicit owner decision can change this. L2 uses a cluster available for its own check
    during 1a or before the 1e merge. Without a passing L2, node guest metrics ship unavailable
    and their aggregates show incomplete coverage.
-- **PR 2, runtime fork.** Ship additive XPC fields and the signed package. Run L6 runtime checks.
+- **PR 2, runtime fork.** Merge additive XPC fields on unit tests and fork CI. Produce the
+   signed package for PR 4.
 - **PR 3, bridge fork.** Ship optional Docker keys and true one-shot sampling. Run L6 bridge
-   checks. The additive bridge code can merge before the runtime package is published.
-- **PR 4, ContainerStack.** Pin the pair, verify the release bundle and run L6 app and CLI checks.
+   checks before PR 4. Merge in the fork on unit tests and fork CI. The additive bridge
+   code can merge before the runtime package is published.
+- **PR 4, ContainerStack.** After 1e and both fork changes, pin the pair and verify the
+   release bundle. L6 runtime, bridge, app and CLI checks block PR 4 only. This is the
+   release path to ContainerStack users for both fork changes.
 
 ## 10. Non-goals and later
 
@@ -574,5 +622,5 @@ stable address because existing containers keep the helper's old address in thei
 ## 11. Open questions
 
 No product decision remains. Owner permission is pending for live changes needed by L1
-(VM mapping), L2 (node stats), L3 (block I/O workloads), L5 (app actions) and L6 (runtime
+(VM mapping), L2 (node stats), L3 (block I/O workloads), L5 (running app and actions) and L6 (runtime
 and bridge replacement). Use existing workloads for read-only evidence where available.

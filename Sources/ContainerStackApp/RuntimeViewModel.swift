@@ -24,6 +24,7 @@ final class RuntimeViewModel {
     internal(set) var isStopping = false
     var runtimeLogHandle: FileHandle?
     @ObservationIgnored var monitorTask: Task<Void, Never>?
+    let dashboardRootReader = DashboardRootReader()
     @ObservationIgnored var inventoryPollCadence = DiagnosticCadence(interval: .seconds(60))
     /// Both cost far more than a socket read -- `container system status` is a CLI spawn plus an
     /// XPC round trip, and answering "who holds the socket" is an `lsof` and a `ps` -- so the 3s

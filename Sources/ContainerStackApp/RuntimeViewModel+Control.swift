@@ -139,7 +139,18 @@ extension RuntimeViewModel {
     /// The single witness behind both the missing-app-root banner and the API-server proof that
     /// gates a restart.
     func systemStatusOutput() async -> String {
-        await steps.systemStatus(runtimeConfiguration().containerPath)
+        await systemStatusOutput(executable: runtimeConfiguration().containerPath)
+    }
+
+    func systemStatusOutput(executable: String) async -> String {
+        let generation = lifecycle.generation
+        let startedAt = ContinuousClock.now
+        let output = await steps.systemStatus(executable)
+        let read = DashboardStatusRead(
+            output: output, startedAt: startedAt, executable: executable, generation: generation)
+        let reader = dashboardRootReader
+        Task { await reader.accept(read) }
+        return output
     }
 
     func message(for step: RuntimeControlStep) -> String {

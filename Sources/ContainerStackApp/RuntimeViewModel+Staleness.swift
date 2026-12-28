@@ -51,7 +51,7 @@ extension RuntimeViewModel {
     func deferBundledUpdate(_ configuration: RuntimeProcessConfiguration, adoptingBridge: Bool = false) async -> Bool {
         guard configuration.containerInstallRoot != nil else { return false }
         let observed = (lifecycle.generation, lifecycle.latest)
-        let status = await steps.systemStatus(configuration.containerPath)
+        let status = await systemStatusOutput(executable: configuration.containerPath)
         guard observed == (lifecycle.generation, lifecycle.latest), !Task.isCancelled else { return true }
         let compatibility = configuration.compatibility(status: status)
         runtimeUpdateMessage =

@@ -13,20 +13,21 @@ final class DashboardSocketFixture: @unchecked Sendable {
     private let replyAfterBytes: Int
     private let reply: Data?
     private let fragment: Bool
-    private let trickle: Bool
+    private let trickleFor: DispatchTimeInterval?
     private var listener: (any DispatchSourceRead)?
     private var peers: [Int32: any DispatchSourceRead] = [:]
     private var received = 0
     private var sent = 0
 
-    init(expected: Int = 1, reply: Data? = nil, fragment: Bool = false, trickle: Bool = false, replyAfterBytes: Int = 1)
-        throws
-    {
+    init(
+        expected: Int = 1, reply: Data? = nil, fragment: Bool = false, trickleFor: DispatchTimeInterval? = nil,
+        replyAfterBytes: Int = 1
+    ) throws {
         self.expected = expected
         self.replyAfterBytes = replyAfterBytes
         self.reply = reply
         self.fragment = fragment
-        self.trickle = trickle
+        self.trickleFor = trickleFor
         directory = URL(fileURLWithPath: "/tmp/ds-\(UUID().uuidString.prefix(12))", isDirectory: true)
         path = directory.appendingPathComponent("socket").path
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -142,16 +143,16 @@ final class DashboardSocketFixture: @unchecked Sendable {
             } else {
                 finishReply(reply, to: descriptor)
             }
-        } else if trickle {
-            trickleByte(to: descriptor)
+        } else if let trickleFor {
+            trickleByte(to: descriptor, until: .now() + trickleFor)
         }
     }
 
-    private func trickleByte(to descriptor: Int32) {
-        guard peers[descriptor] != nil else { return }
+    private func trickleByte(to descriptor: Int32, until end: DispatchTime) {
+        guard peers[descriptor] != nil, DispatchTime.now() < end else { return }
         write(Data([65]), to: descriptor)
         queue.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
-            self?.trickleByte(to: descriptor)
+            self?.trickleByte(to: descriptor, until: end)
         }
     }
 

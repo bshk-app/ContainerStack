@@ -66,12 +66,14 @@ struct DashboardUnixSocketTransportTests {
 
     @Test
     func absoluteDeadlineIgnoresTrickle() async throws {
-        let endpoint = try DashboardSocketFixture(trickle: true)
+        let endpoint = try DashboardSocketFixture(trickleFor: .seconds(18))
         defer { endpoint.stop() }
         let transport = DashboardUnixSocketTransport(path: endpoint.path)
+        let start = ContinuousClock.now
         await #expect(throws: UnixSocketError.timedOut) {
             try await transport.send(request: Data("GET".utf8), timeout: .seconds(4))
         }
+        #expect(ContinuousClock.now - start < .seconds(15))
         #expect(await endpoint.peerClosed())
         #expect(await endpoint.bytesSent() > 1)
     }

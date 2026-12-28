@@ -30,8 +30,9 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         let size = Int32(MemoryLayout.size(ofValue: info))
         errno = 0
         let bytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
-        guard bytes == size else { throw .systemCall("PROC_PIDTBSDINFO", errno) }
+        guard bytes == size else { throw processFailure("PROC_PIDTBSDINFO", code: errno) }
         guard info.pbi_uid == uid else { throw .systemCall("PROC_PIDTBSDINFO", EPERM) }
+        guard info.pbi_status != UInt32(SZOMB) else { throw .processGone }
         return Identity(pid: pid, startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec)
     }
 
@@ -39,7 +40,7 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         errno = 0
         let size = proc_pidpath(pid, &buffer, UInt32(buffer.count))
-        guard size > 0 else { throw .systemCall("proc_pidpath", errno) }
+        guard size > 0 else { throw processFailure("proc_pidpath", code: errno) }
         return try decodePath(buffer).get()
     }
 
@@ -50,15 +51,22 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         return descriptors.filter { $0.proc_fdtype == PROX_FDTYPE_VNODE }.map(\.proc_fd)
     }
 
-    func vnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> String {
+    func vnodePath(_ pid: Int32, descriptor: Int32) -> String? {
         var info = vnode_fdinfowithpath()
         let size = Int32(MemoryLayout.size(ofValue: info))
-        errno = 0
-        let bytes = proc_pidfdinfo(pid, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size)
-        guard bytes == size else { throw .systemCall("PROC_PIDFDVNODEPATHINFO", errno) }
-        return try withUnsafeBytes(of: &info.pvip.vip_path) { buffer in
+        guard proc_pidfdinfo(pid, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size) == size else { return nil }
+
+        let decoded = withUnsafeBytes(of: &info.pvip.vip_path) { buffer in
             decodePath(buffer.bindMemory(to: CChar.self))
-        }.get()
+        }
+        guard let path = try? decoded.get(), path.hasPrefix("/") else { return nil }
+
+        var namedFile = stat()
+        let openFile = info.pvip.vip_vi.vi_stat
+        guard lstat(path, &namedFile) == 0,
+            namedFile.st_ino == openFile.vst_ino, UInt32(bitPattern: namedFile.st_dev) == openFile.vst_dev
+        else { return nil }
+        return path
     }
 
     func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64 {
@@ -71,6 +79,10 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         }
         guard result == 0 else { throw .systemCall("proc_pid_rusage", errno) }
         return usage.ri_phys_footprint
+    }
+
+    private func processFailure(_ operation: String, code: Int32) -> Failure {
+        code == ESRCH ? .processGone : .systemCall(operation, code)
     }
 
     private func decodePath(_ bytes: some Collection<CChar>) -> Result<String, Failure> {

@@ -14,10 +14,10 @@ import Testing
         let root = "\(self.root)/containers/ab"
         fake.pids = [1, 2, 3, 4]
         fake.paths = [
-            1: [1: .success("\(root)/containers/ab/rootfs.ext4")],
-            2: [1: .success("\(root)c/containers/ab/rootfs.ext4")],
-            3: [1: .success("\(root)/containers/abc/ab/rootfs.ext4")],
-            4: [1: .success("\(root)/containers-other/ab/rootfs.ext4")],
+            1: [1: "\(root)/containers/ab/rootfs.ext4"],
+            2: [1: "\(root)c/containers/ab/rootfs.ext4"],
+            3: [1: "\(root)/containers/abc/ab/rootfs.ext4"],
+            4: [1: "\(root)/containers-other/ab/rootfs.ext4"],
         ]
 
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
@@ -31,18 +31,15 @@ import Testing
         let fake = boundary()
         fake.pids = [1, 2]
         let realRoot = "/fixture/canonical"
-        let alias = "\(root)/containers/alice/rootfs.ext4"
-        let escape = "\(root)/containers/bob/initfs.ext4"
-        fake.canonicalPaths = [
-            root: realRoot, alias: "\(realRoot)/containers/alice/rootfs.ext4",
-            escape: "/fixture/foreign/containers/bob/initfs.ext4",
-        ]
-        fake.paths = [1: [1: .success(alias)], 2: [1: .success(escape)]]
+        let target = "\(realRoot)/containers/alice/rootfs.ext4"
+        let escapedTarget = "/fixture/foreign/containers/bob/initfs.ext4"
+        fake.canonicalPaths = [root: realRoot]
+        fake.paths = [1: [1: target], 2: [1: escapedTarget]]
 
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
         #expect(scan.root == realRoot)
         #expect(scan.outsideRootCount == 1)
-        #expect(try #require(scan.processes.first).bundlePaths == ["\(realRoot)/containers/alice/rootfs.ext4"])
+        #expect(try #require(scan.processes.first).bundlePaths == [target])
         #expect(fake.footprintReads == [1])
     }
 
@@ -50,7 +47,7 @@ import Testing
         let fake = boundary()
         fake.pids = [1, 1, 1]
         let path = "\(root)/containers/shared/rootfs.ext4"
-        fake.paths = [1: [4: .success(path), 8: .success(path), 9: .success("\(root)/containers/shared/initfs.ext4")]]
+        fake.paths = [1: [4: path, 8: path, 9: "\(root)/containers/shared/initfs.ext4"]]
         fake.descriptors = [4, 4, 8, 9]
 
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
@@ -68,8 +65,8 @@ import Testing
         fake.pids = [1, 2]
         let unmatched = "\(root)/containers/builder/custom.img"
         fake.paths = [
-            1: [1: .success(unmatched)],
-            2: [1: .success("\(root)/containers/ab/rootfs.ext4"), 2: .success("\(root)/containers/abc/initfs.ext4")],
+            1: [1: unmatched],
+            2: [1: "\(root)/containers/ab/rootfs.ext4", 2: "\(root)/containers/abc/initfs.ext4"],
         ]
 
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
@@ -80,7 +77,7 @@ import Testing
     }
 
     @Test(arguments: [
-        Result<VMFootprintReader.Identity, VMFootprintReader.Failure>.failure(.systemCall("PROC_PIDTBSDINFO", ESRCH)),
+        Result<VMFootprintReader.Identity, VMFootprintReader.Failure>.failure(.processGone),
         .success(.init(pid: 1, startSeconds: 2, startMicroseconds: 1)),
     ])
     func exitOrReuseDiscardsBytesAndOwner(finalIdentity: Result<VMFootprintReader.Identity, VMFootprintReader.Failure>)
@@ -110,18 +107,34 @@ import Testing
         #expect(scan.issues.map(\.failure) == [failure])
     }
 
-    @Test func unreadableDescriptorCannotProveUniqueOwnerOrForeignProcess() {
+    @Test func descriptorsWithoutPathsDoNotHideInRootOrForeignVMs() {
         let fake = boundary()
-        let failure = VMFootprintReader.Failure.systemCall("PROC_PIDFDVNODEPATHINFO", EACCES)
         fake.pids = [1, 2]
-        fake.paths[1]?[2] = .failure(failure)
-        fake.paths[2] = [1: .success("/foreign/rootfs.ext4"), 2: .failure(failure)]
+        fake.descriptors = [1, 2, 3]
+        fake.paths[2] = [1: "/foreign/rootfs.ext4"]
 
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
-        #expect(scan.processes.map(\.owner) == [.unverified, .unverified])
+        #expect(scan.processes.map(\.owner) == [.verified("ab")])
         #expect(scan.processes.first?.paths == ["\(root)/containers/ab/rootfs.ext4"])
-        #expect(scan.outsideRootCount == 0)
-        #expect(scan.issues.map(\.failure) == [failure, failure])
+        #expect(scan.processes.first?.footprint == .success(4096))
+        #expect(scan.outsideRootCount == 1)
+        #expect(scan.issues.isEmpty)
+        #expect(fake.footprintReads == [1])
+    }
+
+    @Test func processChurnDoesNotHideLiveExecutableLookupErrors() {
+        let fake = boundary()
+        fake.pids = [1, 2, 3, 4]
+        fake.identityFailures[1] = .processGone
+        fake.executableFailures[2] = .processGone
+        fake.executableFailures[3] = .systemCall("proc_pidpath", ENOENT)
+        fake.executableFailures[4] = .systemCall("proc_pidpath", ENOENT)
+        fake.followUpIdentityFailures[3] = .processGone
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        #expect(scan.issues.map(\.pid) == [4])
+        #expect(scan.issues.map(\.failure) == [.systemCall("proc_pidpath", ENOENT)])
+        #expect(scan.processes.isEmpty)
         #expect(fake.footprintReads.isEmpty)
     }
 
@@ -148,12 +161,13 @@ import Testing
         #expect(scan.processes.map(\.identity.pid) == [2])
         #expect(scan.processes.map(\.owner) == [.unverified])
         #expect(scan.issues.map(\.pid) == [1, 2])
+        #expect(scan.outsideRootCount == 0)
         #expect(fake.footprintReads.isEmpty)
     }
 
     private func boundary() -> FakeFootprintBoundary {
         let fake = FakeFootprintBoundary(vmExecutable: vm)
-        fake.paths = [1: [1: .success("\(root)/containers/ab/rootfs.ext4")]]
+        fake.paths = [1: [1: "\(root)/containers/ab/rootfs.ext4"]]
         return fake
     }
 }
@@ -164,12 +178,14 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
 
     let vmExecutable: String
     var pids: [Int32] = [1]
-    var paths: [Int32: [Int32: Result<String, Failure>]] = [:]
+    var paths: [Int32: [Int32: String]] = [:]
     var canonicalPaths: [String: String] = [:]
     var descriptors: [Int32]?
     var finalIdentity: Result<Identity, Failure>?
     var footprint: Result<UInt64, Failure> = .success(4096)
     var enumerationFailure: Failure?
+    var identityFailures: [Int32: Failure] = [:]
+    var followUpIdentityFailures: [Int32: Failure] = [:]
     var executableFailures: [Int32: Failure] = [:]
     var executables: [Int32: String] = [:]
     var descriptorListFailure: Failure?
@@ -191,7 +207,11 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
     }
 
     func identity(_ pid: Int32) throws(Failure) -> Identity {
-        if !identified.insert(pid).inserted, let finalIdentity { return try finalIdentity.get() }
+        if let failure = identityFailures[pid] { throw failure }
+        if !identified.insert(pid).inserted {
+            if let failure = followUpIdentityFailures[pid] { throw failure }
+            if let finalIdentity { return try finalIdentity.get() }
+        }
         return Identity(pid: pid, startSeconds: 1, startMicroseconds: 1)
     }
 
@@ -205,9 +225,9 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
         return descriptors ?? paths[pid]?.keys.sorted() ?? []
     }
 
-    func vnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> String {
+    func vnodePath(_ pid: Int32, descriptor: Int32) -> String? {
         pathReads.append(descriptor)
-        return try (paths[pid]?[descriptor] ?? .failure(.systemCall("PROC_PIDFDVNODEPATHINFO", EBADF))).get()
+        return paths[pid]?[descriptor]
     }
 
     func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64 {

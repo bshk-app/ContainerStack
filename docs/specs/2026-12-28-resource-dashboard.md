@@ -257,33 +257,41 @@ these totals. When no VM runs, a short status line and the disk section take the
 
 ### RD-104 — Account for disk
 
-- Use `GET /system/df` on Dashboard entry, on Refresh, after an action that can change
-  storage, and when the socket becomes usable again. Use RD-101's byte transport with a 60 s
-  absolute deadline. Route every app disk read through one coordinator, in every section
-  and while Dashboard is hidden. Table 2 in the plan is the caller contract. Each trigger
-  returns immediately. No caller awaits the read. All sections consume the published
-  snapshot. Coalesce triggers and keep the request in flight if the section hides.
-  Snapshot the container, volume and image inventories used at request start. When a
-  successful inventory publication differs from the snapshot's inventory, show the snapshot
-  time, mark it stale and queue one read for the newer inventory. Coalesce changes during
-  a walk into one follow-up. Compare stable identities and accounting-relevant fields,
-  independent of ordering. A failed list is unknown, not an empty inventory. Use no periodic
-  disk-size read. Keep the latest good snapshot and time in memory across start and stop.
-  Mark it stale on failure or disconnect.
+- Dashboard is the app's sole disk consumer. In 1e remove `diskUsage`, `storageSummary`,
+  `refreshDiskUsage` and its five calls with the Overview tile. Resource actions and
+  `refresh()` keep their existing inventory work. They end without a disk read or await.
+- The Dashboard coordinator uses `GET /system/df` through RD-101's byte transport with a
+  60 s absolute deadline. Accept triggers only while Dashboard is visible. Dashboard entry
+  always queues one read. Refresh buttons, published socket recovery and a changed successful
+  inventory publication also queue a read. Each trigger returns immediately. Keep one read
+  in flight and let it finish if Dashboard hides. Start no read or follow-up while hidden.
+  Table 2 maps all callers.
+- Record the container, volume and image inventories used at request start. While visible,
+  when a successful publication differs from the snapshot's inventory, show its measurement
+  time, mark it stale and queue one read. Coalesce changes during a walk into one follow-up.
+  Compare stable identities and accounting-relevant fields, independent of ordering.
+  Failed lists give unknown coverage. Keep the latest good snapshot and time in memory
+  across start and stop and mark it stale on failure or disconnect. Show its measurement
+  time even before a changed inventory has arrived. Use no periodic disk-size read or
+  per-action trigger. After an action without a relevant list refresh, such as Compose Up,
+  an image or volume change may first appear on the existing 60 s inventory cadence.
+  Disk can lag until that list and the subsequent walk finish. Backoff or failed lists can
+  extend the wait.
 - The pinned `SystemDFRoute` awaits its directory walks before returning a response and has no
   client-disconnect cancellation or status probe for a walk. A client timeout can leave work
   in the old bridge. Do not start a second app read while the first is in flight. If a timeout
   or disconnect leaves completion unknown, suppress new app disk reads on that bridge
   instance until a retry delay expires. Use the full holder PID set from `BridgeOwnership.holders`.
-  Allow one retry when the socket answers and the wait expires. Start
+  Allow one retry when Dashboard is visible, the socket answers and the wait expires. Start
   with 15 s after the failure and double to 30, 60 and at most 120 s on successive timeouts
   or disconnects. Coalesce pending automatic triggers. Clear the delay on success or
   when the current verified holder set contains a PID absent from the set known at
   backoff entry. If that set was unavailable, establish it on the next verified
   observation without clearing the delay. A missing set, a removed PID or a socket
   bounce with the same holders keeps the delay.
-  Only a Refresh button sends an explicit trigger. It can start one immediate read if
-  the socket answers and no read is in flight. All automatic triggers honor the delay.
+  Only a Refresh button sends an explicit trigger. While Dashboard is visible, it can start
+  one immediate read if the socket answers and no read is in flight. All automatic triggers
+  honor the delay.
   While waiting, show the prior measurement with its time and a delayed retry
   status, or “Disk sizes unavailable” with the same status on first failure.
 - The “up to” figure is `LayersSize + Σ SizeRw + Σ UsageData.Size` over the reported scope.
@@ -299,20 +307,16 @@ these totals. When no VM runs, a short status line and the disk section take the
   coverage is unknown. Clones can
   share blocks. The estimate can overcount reported allocations and can miss space on the Mac.
   The estimate does not give bytes that Reclaim Space will free.
-- Use the displayed `/images/json` set, deduplicated by digest, for “N of M unused”. Compute
+- Use the app's published `images` inventory, deduplicated by digest, for “N of M unused”. Compute
   references from regular containers, plugin containers, sessions and DNS helpers. Include
   stopped objects still in inventory. Match the immutable image ID first and a uniquely
   resolved canonical reference only when no ID is available. The visible helper image is in
   use while a helper runs. Use the helper's verified bundle image identity even if its tag
-  moved. Use no `/system/df` `Containers` count for this calculation. While Dashboard is
-  visible, refresh the shared Images inventory once on entry, on explicit Refresh, on
-  socket recovery, after an image-changing action and at most once per 30 s otherwise.
-  Use RD-101's transport, a 4 s absolute deadline and no immediate retry. Table 3 in the
-  plan maps every app image reader. While Dashboard is visible all readers join one
-  in-flight image request. If an action needs a result started after its mutation and
-  joins an older read, coalesce one follow-up after the current read. Publish by
-  request-start order and discard old results that would overwrite newer inventory.
-  While hidden, keep today's per-caller behavior.
+  moved. Use no `/system/df` `Containers` count for this calculation. Dashboard starts no
+  image request. Existing image readers keep their cadence, transport and awaits in both
+  visibility states. The unused-image count can lag by one existing 60 s inventory interval
+  plus the time for the list to complete. Refresh buttons still run the full refresh,
+  which reads images. Table 3 maps these callers.
 - Use the app's volume inventory and actual named volume mounts from the same complete
   consumer inventory for unused volume count and reported bytes. A volume used only by a
   plugin still counts as used. Preserve mount type, presence and name in the decoders.
@@ -340,8 +344,10 @@ these totals. When no VM runs, a short status line and the disk section take the
   percentages if the capacity read fails.
 - **Acceptance.** Test ordinary, plugin, shared-parent, session and helper references including
   stopped objects, missing lists, moved tags and mounts used by only one kind. Test arithmetic,
-  deadlines, coalescing across every app entry point, retry delays, explicit Refresh, PID
-  change and late completion. Test image call counts and capacity fallback, including a
+  the deadline, single flight, hidden triggers and retries, explicit Refresh while visible
+  and hidden, PID change and late completion. Hold a walk open and finish an action and
+  monitor tick. Verify visible volume removal queues one read through inventory publication.
+  Test capacity fallback, including a
   missing path and a new mount. L4 reconciles sizes and the buildx state-volume naming
   convention against live evidence.
 
@@ -353,15 +359,27 @@ these totals. When no VM runs, a short status line and the disk section take the
   A cluster row groups nodes by exact runtime record membership. Keep a degraded cluster in
   Running if any node runs. A shared-runtime row counts the parent VM once and shows the
   running session count. Synthetic sessions never receive stats or limit reads.
-- While Dashboard is visible and the local socket is usable, list cluster nodes and Apple
-  builders separately with `/containers/json?all=1` and the respective plugin label filters.
-  Start on entry, socket recovery and explicit Refresh. Otherwise refresh each list every
-  5 s. Use the RD-101 transport with a 4 s absolute deadline per list and no immediate
-  retry. Allow one in-flight request per filter. Coalesce triggers and skip missed ticks.
-  Publish new plugin rows when their own inventory arrives. Inspect new running targets
-  once and start their stats on the next eligible round. Reuse the cluster record feed
-  while Dashboard is selected. Do not depend on Kubernetes, Settings or the builder
-  idle-stop loop to supply these lists.
+- Read published container and network inventory from the existing 3 s health tick, and
+  published images and volumes from the existing 60 s inventory cadence. Continue to
+  consume their action and full-refresh publications. Dashboard starts none of these lists.
+  In `refreshContainers`, `refreshNetworks`, `refreshImages` and `refreshVolumes`, give each
+  request its start order. Drop a result that started before the last published outcome
+  for that list. Apply the existing runtime epoch guard as well. Keep the four call paths
+  and their waits. Test a late older result for each list.
+- Reuse the existing cluster inventory publisher and its 5 s poll, which already runs
+  on Overview and Kubernetes. Keep the full node summaries from the existing
+  `listClusterNodes()` call in the same accepted publication as the cluster records.
+  The base retains only the node names. Preserve its transport, cadence, guards and
+  waits. Dashboard starts no additional cluster or node list. Keep the publisher's
+  request-start token and mark node coverage unknown if its inventory fails.
+- Apple builder summaries have no app inventory publisher. While Dashboard is visible
+  and the local socket is usable, list `/containers/json?all=1` with the builder plugin
+  filter on entry, socket recovery and explicit Refresh, then every 5 s. Use the RD-101
+  transport, a 4 s absolute deadline and no immediate retry. Allow one in-flight request.
+  Coalesce triggers, skip missed ticks and discard older outcomes when visibility or
+  the runtime changes. Keep Doctor and builder idle-stop requests independent.
+  Use the published cluster nodes and the builder results for new plugin rows. Inspect
+  new running targets once and start stats on the next eligible round.
 - Assign an addressable VM to one consumer before summing. Resolve explicit shared identity
   and plugin ownership before Compose. Present buildx builders individually and label the
   Apple builder “Image builder”. If a VM represents several real containers, query the
@@ -410,9 +428,10 @@ these totals. When no VM runs, a short status line and the disk section take the
   helper runs”. Stopped member bytes still contribute to disk accounting.
   In Stopped, rank by known disk bytes descending. Put unknown sizes last and break ties by name.
 - **Acceptance.** Check precedence, deduplication, mixed and stopped states, counts,
-  partial sums and stable sort. Count two plugin-list requests per 5 s, image reads at the
-  RD-104 cadence and one inspect per VM incarnation. Verify a node and a builder started
-  during visibility appear without another section. Test metadata retry, cache invalidation
+  partial sums and stable sort. Count one Dashboard-owned builder list per 5 s and no
+  extra Dashboard reads for cluster nodes, containers, networks, images or volumes.
+  Verify a published new node and a newly listed builder appear during visibility without
+  opening another section. Test metadata retry, cache invalidation
   and unchanged held accounting when the candidate becomes a DNS helper. L1 verifies
   live identities. L2 verifies node guest metrics separately.
 
@@ -496,7 +515,8 @@ these totals. When no VM runs, a short status line and the disk section take the
   disk snapshot with time or an unavailable size on first launch. Keep free space live per RD-104.
 - Run… opens the existing `RunContainerSheet` and calls `model.run`. More › Reclaim Space
   and the idle Disk button share the existing prune confirmation and `model.pruneSystem`.
-  More › Refresh and footer Refresh Now use `model.refresh` and the single disk refresh path.
+  More › Refresh and footer Refresh Now use `model.refresh`. The button also triggers the
+  disk coordinator while Dashboard is visible.
   Keep Search and the footer menu. Start Runtime calls `model.startRuntime`. Reveal Log calls
   `model.revealRuntimeLog`. Keep current action gates and confirmation text.
 - Put action messages in one dismissible top strip. Pair `containerMessage` or

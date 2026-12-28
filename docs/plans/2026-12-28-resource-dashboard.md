@@ -124,12 +124,11 @@ refresh and render paths until 1e.
 
 - `Sources/ContainerStackCore/DockerResources.swift`, `DockerAPIClient.swift` and
   `DockerAPIClient+Resources.swift`. Preserve optional size data, volume mount evidence and
-  missing arrays. Add the coordinated app disk read with a 60 s absolute deadline and shared
-  framing. Add the bounded image read used while Dashboard is visible in 1e.
-  Keep the existing CLI transport.
+  missing arrays. Add the Dashboard disk read with a 60 s absolute deadline and shared framing.
+  Keep the existing CLI transport and app image list path.
 - `Sources/ContainerStackCore/DashboardDiskUsage.swift` (new). Calculate categories, largest
   rows, unused counts, stopped bytes, coverage, capacity and host-volume bar data. Add the
-  single-flight disk coordinator. Wire every app disk caller to it in 1e.
+  single-flight Dashboard disk coordinator. Wire its visible triggers in 1e.
 
 **Unit acceptance**
 
@@ -142,10 +141,12 @@ refresh and render paths until 1e.
   helper tag, a plugin omitted by a failed list and an unknown mount inventory. Prove that
   conflicting Docker `Containers` and `RefCount` values do not change the result.
 - With a gated request, prove the disk trigger returns immediately and one read publishes
-  to the shared snapshot. Run the coordinator tests in 1b and the real app caller tests from
-  Table 2 in 1e. Inventory churn during a read schedules one follow-up. At 60 s the
+  the Dashboard snapshot. Run the coordinator tests in 1b and the caller tests from Table 2
+  in 1e. Visible inventory churn schedules one follow-up. Hiding lets a read finish and
+  prevents new starts, including retries. Entry queues a read again. At 60 s the
   connection closes. Advance a fake clock through 15, 30, 60 and 120 s waits and verify one
-  retry per wait, the cap, success reset and immediate explicit Refresh. Verify a missing
+  retry per visible wait, the cap, success reset and immediate explicit Refresh while visible.
+  A Refresh pressed while hidden starts no disk read. Verify a missing
   holder list, socket bounce or removal-only change keeps the delay. Verify `[A, B]`
   clears the delay after entering backoff with `[A]` even when A is still listed first.
   Ignore late results.
@@ -179,8 +180,10 @@ be reconciled, fix its basis or render it unavailable. A remaining subtotal must
   Decode only `labels`, `image.reference` and `image.descriptor.digest` from helper
   `config.json`. Cache each successful read by verified bundle identity. Retry failed reads
   on the next round. Keep unknown reference coverage explicit.
-- `Sources/ContainerStackApp/ClusterSectionModel.swift` supplies live cluster records in 1e.
-  Bind nodes by full native name. Resolve helper ownership with the full verified network ID
+- `Sources/ContainerStackApp/RuntimeViewModel+Clusters.swift` and `ClusterSectionModel.swift`
+  supply the existing cluster publication in 1e. Retain the node summaries the existing poll
+  already fetches, alongside names and cluster records. Bind nodes by full native name.
+  Keep the existing requests and poll. Resolve helper ownership with the full verified network ID
   and the network's Compose label. Read the stored ID even when name shortening hides it.
 
 **Unit acceptance.** Cover dual labels, missing owner, duplicate rows, regular and shared Compose
@@ -313,16 +316,16 @@ inspector selection, including from a hidden destination. Verify that a chevron 
   budgets, chart, rows, status, disk detail and popover. Follow the mockup for the DNS helper row.
 - `DashboardView.swift`, `RuntimeViewModel.swift`, `RuntimeViewModel+Monitoring.swift` and
   `RuntimeViewModel+Resources.swift` in the same directory. Add `isResourceDashboardVisible`
-  and wire the status observer and stats. Implement Tables 1–3. Use one app disk coordinator
-  in every section and across window close. Remove the app's direct `client.diskUsage()`
-  call and separate disk snapshot. Triggers return immediately and snapshot publication
-  reaches all sections.
-- Start the two plugin inventory lists on entry, recovery and Refresh, then every 5 s while
-  visible. Use one bounded request per filter. Route the shared visible Images refresh through
-  the new byte transport on entry, recovery, Refresh, relevant actions and its 30 s cadence.
-  Give plugin lists, image reads and inspects 4 s absolute deadlines and no immediate retry.
-  All image readers join the same request while Dashboard is visible. While hidden each
-  keeps its existing behavior. Publish visible image results in request-start order.
+  and wire the status observer and stats. Implement Tables 1–3. Dashboard owns the disk
+  coordinator and starts reads only while visible. Remove `refreshDiskUsage`, its five
+  calls, `diskUsage` and `storageSummary` with the Overview tile.
+- Start the Apple builder list on entry, recovery and Refresh, then every 5 s while visible.
+  Give that list and inspects 4 s absolute deadlines with no immediate transport retry.
+  Reuse the published containers, networks, images, volumes, cluster records and node summaries.
+  In `RuntimeViewModel+Containers.swift` and `RuntimeViewModel+Resources.swift` in the same
+  directory, guard image, container, volume and network publications by request-start order
+  as well as runtime epoch. Keep the existing list readers, transport, cadence and awaits.
+  Retain the cluster publisher's existing request-start guard.
   Schedule inspect retries only in the 1e caller, per RD-202. Cache matching HTTP answers
   for the incarnation and use 10, 20, 40 and capped 60 s delays for transport failure or timeout.
 - `AppChrome.swift` and `SidebarRuntimePanel.swift` in the same directory. Add the three theme
@@ -338,15 +341,18 @@ the stopped stack's disk row. Check the exact helper count, gray coverage note, 
 note, row navigation and layout with a missing network ID. Include disk before the first
 measurement and stale disk, first stats result,
 a target in backoff, CPU absence versus real transfer zero, held root failures and action responses.
-Count two plugin-list requests per 5 s, image reads at most once per 30 s apart from explicit
-events, and one initial inspect per VM incarnation. Check the inspect retry steps, terminal
+Count one Dashboard-owned builder list per 5 s and one initial inspect per VM incarnation.
+Verify Dashboard adds no image, container, volume, network, cluster record or cluster node
+list. Exercise each inventory guard with a late older result. Check the inspect retry steps, terminal
 HTTP answer and size unknown while waiting. A stats success does not clear inspect backoff.
 Start a node and a builder in the inventory fake
 while Dashboard stays selected and verify both rows appear independently of other sections.
 Hold a disk read open and require a recovery monitor tick and a resource action to complete,
-with their busy flags cleared, before publication. Verify all app sections consume the same
-snapshot and only Refresh buttons break backoff. Publish a differing volume, container or
-image inventory and verify the time, stale marker and one queued read. Hold a routine status
+with their busy flags cleared, before publication. Remove a volume with Dashboard visible
+and verify its list publication queues one read. Refresh with Dashboard hidden and prove no
+disk start. Test visible entry, recovery, explicit Refresh and inventory change under backoff.
+Publish a differing volume, container or image inventory and verify the time, stale marker
+and one queued read. Hold a routine status
 read open and verify the held snapshot and helper rows stay visible. A filtered single
 failed ping must schedule no transition work. A published up/down transition must trigger
 the new read and a scan on settlement. Check
@@ -462,78 +468,50 @@ and supersession inside `CachedAdvisory`. Dashboard never writes to that cache.
 | `ContainerStackRuntime/ContainerStackRuntime.swift:330-346` | Helper starts a new status probe on each startup wait attempt, with a 1 s pause, up to 30 attempts. | Independent helper wait. | Automatic helper startup wait | Existing wait checks still detect a fresh running status. |
 | Dashboard root reader, new | No status caller. | 1c implements the reader and observation. 1e adds entry, Refresh, lifecycle generation and published health changes as forced triggers. Reuse an already completed read only if it started after the trigger. Otherwise call the same status function. Check freshness every 30 s by read-start time while visible, including offline. | Automatic except Refresh buttons | In 1c assert the accepted output, root and start time. In 1e assert zero extra starts while hidden and at most two cadence starts per minute while visible in either socket state. Count at most one extra start per coalesced unsatisfied force trigger. Prove a single failed ping schedules none. |
 
-### Table 2 — Full refresh callers and disk triggers
+### Table 2 — Dashboard disk reads
 
-Today the full refresh and the four direct action callers await `refreshDiskUsage`. That
-uses the 5 s default for I/O and can replace a snapshot with nil on failure. In 1e each
-disk trigger returns immediately. Existing inventory requests and action results still
-complete through their own paths. The 60 s absolute disk request belongs only to the
-coordinator. Only rows marked “Explicit Refresh” can bypass the retry delay. User
-actions that change resources are automatic disk triggers. “Inventory change” refers to
-RD-104's comparison with the last disk snapshot, including while Dashboard is hidden.
-For actions that can partly succeed, enqueue once after the outcome is known if any
-step changed storage. A later inventory publication can also detect the change.
+Remove the Overview storage tile, `refreshDiskUsage`, `diskUsage`, `storageSummary` and
+the five call sites below in 1e. Dashboard is the app's only disk consumer. All Dashboard
+triggers return immediately. The 60 s absolute request may finish while hidden. New
+requests and retries require visibility. Use the existing holder-PID backoff rules.
 
-| Call site | Today | After | Origin | RD-104 trigger or none | Test |
-| --- | --- | --- | --- | --- | --- |
-| `RuntimeViewModel+Resources.swift:85-89`, `refreshDiskUsage` | Awaits the direct disk call at the 5 s default, assigns its result or nil. | Remove this direct call and its state assignment. Read the coordinator's publication. | Per caller | None from this method | Only coordinator makes app disk requests. |
-| `RuntimeViewModel+Resources.swift:138`, pull image | Awaits disk after images while `busyResource` is held. | Enqueue after mutation and existing image refresh. | Automatic action | Storage change | Hold the walk open and finish the pull action. |
-| `RuntimeViewModel+Resources.swift:148`, remove image | Awaits disk after images while busy. | Enqueue after mutation and image refresh. | Automatic action | Storage change | Remove completes with a pending read and honors backoff. |
-| `RuntimeViewModel+Resources.swift:209`, prune stopped containers and images | Awaits disk after container and image refreshes while busy. | Enqueue after any successful prune. Coalesce with published lists. | Automatic action | Storage change | One trigger if both prune steps succeed, including one follow-up when an older walk is pending. |
-| `RuntimeViewModel+Resources.swift:221`, prune unused volumes | Awaits disk after volumes while busy. | Enqueue after the prune and volume refresh. | Automatic action | Storage change | Volume prune completes while a walk is pending. |
-| `RuntimeViewModel.swift:441-442,447-477`, full refresh | Holds `isLoading` through disk after health and lists. The failed health path starts no disk read. | Accept an explicit origin from the named buttons. Inventory and health completion remain independent of disk. A successful list publication can enqueue a changed inventory. | Per caller | Explicit Refresh only when passed. Otherwise use the caller's trigger below. | Finish full refresh and clear `isLoading` while a disk read is held. |
-| `RuntimeViewModel.swift:298`, monitor recovery | Awaits the full refresh including disk. | Continue health and inventory without waiting for disk. Drive disk from the published up transition. | Automatic recovery | Socket recovery | Hold disk open and require the recovery tick to complete. One ping failure never generates a recovery trigger. |
-| `RuntimeViewModel+Lifecycle.swift:163`, Start after helper launch | Awaits full refresh including disk. | Keep inventory and health awaits. Use the published up transition and inventory changes. | Automatic lifecycle | Socket recovery or inventory change | Start does not wait on disk or bypass its delay. |
-| `RuntimeViewModel+Lifecycle.swift:180`, Start adopts serving socket | Awaits full refresh including disk. | Keep refresh. If health was already up, disk can follow inventory change only. | Automatic lifecycle | Socket recovery or inventory change | Adoption with unchanged inventory and no up transition starts no walk. |
-| `RuntimeViewModel+Control.swift:86`, restart refresh with injected health | Awaits full refresh including disk. | Complete restart health checks before disk publication. | Automatic lifecycle | Socket recovery or inventory change | Restart seam can finish while disk is pending. |
-| `RuntimeViewModel+Control.swift:88`, restart refresh with live health | Awaits full refresh including disk. | Same as injected branch. | Automatic lifecycle | Socket recovery or inventory change | Restart preserves retry delay when the holder set has no new PID. |
-| `DashboardView.swift:251`, window opens | Awaits full refresh including disk before starting later tasks. | Full refresh remains automatic. Opening with Dashboard selected triggers its own entry. | Automatic window open | Dashboard entry if visible, otherwise inventory change only | Window setup finishes with disk pending. Reopening respects backoff. |
-| `ContainerStackApp.swift:223`, menu-bar opens | Awaits full refresh including disk on each open. | Refresh health and lists. No disk request for the menu opening itself. | Automatic menu open | Inventory change only | Unchanged menu opens neither read disk nor bypass backoff. |
-| `DashboardView.swift:166`, toolbar Refresh | Awaits full refresh including disk. | Send explicit intent from the button and refresh existing lists. | Explicit Refresh | Refresh | A serving socket can start one immediate read in backoff. |
-| `SidebarRuntimePanel.swift:98`, Refresh Now | Awaits full refresh including disk. | Send explicit intent from the button. | Explicit Refresh | Refresh | The shared coordinator joins an existing walk. |
-| `ContainerStackApp.swift:204`, menu-bar Refresh | Awaits full refresh including disk. | Send explicit intent from the button even when the main window is hidden. | Explicit Refresh | Refresh | The same immediate read rule works while hidden. |
-| Dashboard section entry, new | Window appearance may refresh. Switching sections does not request disk. | Entering visible Dashboard enqueues once. | Automatic section entry | Dashboard entry | Selecting Dashboard during a walk coalesces. |
-| `RuntimeViewModel+Resources.swift:152-160`, create volume | Awaits volume list only. | Enqueue after creation and list refresh. | Automatic action | Storage change | Counts one queued walk for the new volume. |
-| `RuntimeViewModel+Resources.swift:163-168`, remove volume | Awaits volume list only. | Enqueue after successful removal and list refresh. | Automatic action | Storage change | The old snapshot immediately carries its time and removal queues one read. |
-| `RuntimeViewModel+Containers.swift:6-29`, Run | Awaits container refresh after the run. | Enqueue when the run finishes and coalesce with inventory publication. | Automatic action | Storage change | A transient container can finish without staying in the inventory and still trigger the read. |
-| `RuntimeViewModel+Containers.swift:56-64`, remove container | Awaits container list through `withContainer`. | Enqueue after successful removal. | Automatic action | Storage change | Removing one container queues one walk. |
-| `RuntimeViewModel+Resources.swift:36-44`, remove group | Awaits container list on success, no disk. | Enqueue after removal and coalesce with inventory publication. | Automatic action | Storage change | Multiple members removed produce one queued walk for the action. |
-| `RuntimeViewModel+Containers.swift:37-54`, container Start or Stop | Awaits container list, no disk. | Use the published state change, including a disappearing disposable container. | Automatic action | Inventory change | Running-to-stopped or removed inventory marks the old disk snapshot stale. |
-| `RuntimeViewModel+Resources.swift:92-97`, container restart | Awaits container list, no disk. | Use published inventory change. | Automatic action | Inventory change | Recreated identity queues a read. |
-| `RuntimeViewModel+Resources.swift:10-18`, Compose group Start | Awaits container list, no disk. | Use published inventory change. | Automatic action | Inventory change | Group state changes queue one read. |
-| `RuntimeViewModel+Resources.swift:25-33`, Compose group Stop | Awaits container list, no disk. | Use published inventory change. | Automatic action | Inventory change | Multiple stopped members coalesce. |
-| `RuntimeViewModel+Resources.swift:47-52`, stop shared VM | Awaits container list through `withContainer`, no disk. | Use published inventory change. | Automatic action | Inventory change | A disappearing parent or session set refreshes disk accounting once. |
-| `RuntimeViewModel+Stacks.swift:112-117`, Compose Up | Awaits the stack action and stack status, no disk. | Enqueue when the action completes. | Automatic action | Storage change | An Up that creates an image, volume or container enqueues without waiting for the global poll. |
-| `RuntimeViewModel+Stacks.swift:133-143`, Compose Down | Awaits the stack action and stack status, no disk. | Enqueue after Down, including the remove-volumes variant. | Automatic action | Storage change | Both Down variants return while the walk is pending. |
-| `RuntimeViewModel+Stacks.swift:119-124`, Compose Stop | Awaits stack status, no disk. | Use published container inventory change. | Automatic action | Inventory change | Stopped totals become stale on the next list. |
-| `RuntimeViewModel+Stacks.swift:150-155`, Compose Restart | Awaits stack status, no disk. | Use published container inventory change. | Automatic action | Inventory change | No duplicate walk for unchanged inventory. |
-| `RuntimeViewModel+Stacks.swift:201,216,233,297-345`, register, unregister, create or edit Compose file | Changes files or registrations, never applies runtime storage changes. | Keep file and configuration actions independent of runtime disk reads. | User action | None | A file-only edit does not queue a walk. |
-| `RuntimeViewModel+Resources.swift:171-179`, create network | Awaits networks only. | Update network labels and owner mapping on publication. | User action | None | Creating a network alone does not queue a walk. |
-| `RuntimeViewModel+Resources.swift:182-194`, remove network | Awaits networks only. May remove a DNS helper. | Refresh helper coverage on scan. The estimate excludes helper bundles. | User action | None from network removal alone | Removed helper leaves the coverage line; the capacity read can still change. |
-| `ClusterSectionModel.swift:285-301`, create cluster | Awaits cluster operation and inventory, no disk. | Enqueue after successful create, which can add images. | Automatic action | Storage change | Creation can add measured layers without waiting on the walk. |
-| `ClusterSectionModel.swift:253-282`, start, stop, restart or delete cluster | Awaits cluster operation and inventory, no disk. | Enqueue for completed lifecycle work that can change storage, coalescing any inventory trigger. Keep kubeconfig-only writes separate. | Automatic action | Storage change | Node deletion completes with walk pending; kubeconfig write triggers none. |
-| `KubernetesView.swift:44`, cluster Retry | Refreshes cluster records via `ClusterSectionModel`; it never calls the full app refresh. | Keep it a cluster-only retry. | User action | None | It cannot bypass disk backoff. |
-| `RuntimeViewModel+Containers.swift:68-93` and `RuntimeViewModel+Resources.swift:59-69`, successful inventory publications | Update the image, container or volume inventory without comparing it with disk. | Feed accounting-relevant differences to the coordinator. Keep times for stale snapshots. | Automatic inventory change | Inventory change | A terminal pull, volume removal or changed container state enqueues once. Reorder alone and failed lists do not enqueue removal. |
-| `CStackCLI/CStackCommands.swift:128`, CLI disk command | Makes its own Docker disk request. | Keep the separate CLI transport and request. | Explicit CLI command | None in app | The CLI remains independent. |
+| Call site | Today | After or trigger | Test |
+| --- | --- | --- | --- |
+| `RuntimeViewModel+Resources.swift:138`, pull image | Awaits the disk walk after image refresh. | Remove the disk call. Keep image refresh. | Pull and its busy state finish while the Dashboard walk stays open. |
+| `RuntimeViewModel+Resources.swift:148`, remove image | Awaits the disk walk after image refresh. | Remove the disk call. Keep image refresh. | Image removal completes while the walk is pending. |
+| `RuntimeViewModel+Resources.swift:209`, prune stopped containers and images | Awaits the disk walk after list refreshes. | Remove the disk call. Keep container and image refreshes. | A changed publication queues one visible read. |
+| `RuntimeViewModel+Resources.swift:221`, prune unused volumes | Awaits the disk walk after volume refresh. | Remove the disk call. Keep volume refresh. | The action completes while the walk is pending. |
+| `RuntimeViewModel.swift:477`, full refresh | Holds `isLoading` through the disk walk. | Remove the disk call. Keep health and list awaits. | A recovery monitor tick and a full refresh finish with the walk held open. |
+| `DashboardView.swift:166`, toolbar Refresh | Runs full refresh. | Keep full refresh and send an explicit disk trigger only while Dashboard is visible. | Can bypass delay while visible. Starts no disk request from another section. |
+| `SidebarRuntimePanel.swift:98`, Refresh Now | Runs full refresh. | Keep full refresh and send an explicit disk trigger only while Dashboard is visible. | Joins or queues work without starting a second walk. Starts no disk request while hidden. |
+| `ContainerStackApp.swift:204`, menu-bar Refresh | Runs full refresh. | Keep full refresh and send an explicit disk trigger only while Dashboard is visible. | Refresh with the main window hidden starts no disk request. |
+| Dashboard entry | No section-entry disk trigger. | Always queue one read on visible entry, subject to single flight and automatic backoff. | Reenter with and without a cached snapshot. Neither entry nor a hidden retry bypasses backoff. |
+| Published socket recovery | Recovery tick awaits full refresh and disk. | Queue an automatic read only if Dashboard is visible. Use the published transition. | Recovery honors the delay and a single failed ping creates no recovery trigger. |
+| Successful container, image or volume inventory publication | Updates the list. | While Dashboard is visible, a difference from the disk snapshot shows its time, marks it stale and queues one read. | Removing a volume while visible queues one read through the volume list. Multiple changes coalesce. A failed list or reorder cannot look like deletion. |
+| All other actions and automatic callers | Keep their own action, full refresh or list behavior. | Unchanged. No direct disk trigger. The next differing successful inventory publication can queue a visible read. | Compose Up has no action trigger. Its changes can appear at the next image or volume tick. Confirm the snapshot time remains visible until publication. |
+
+The image and volume tick is due on a 60 s cadence. Work that does not publish an affected
+list, such as Compose Up, can wait for that cadence plus list and walk completion. Retry delay
+and list failures can extend the wait.
 
 ### Table 3 — Image list readers
 
-The app's image read currently decodes and filters the image inventory at
-`RuntimeViewModel+Containers.swift:68-78`. While Dashboard is visible, all app rows
-below use one in-flight request, RD-101 transport and a 4 s absolute deadline.
-Coalesce a post-mutation read that needs newer data behind any already-running read
-started before the mutation. Publish in request-start order. An older response or
-failure cannot overwrite newer accepted inventory, including across visibility changes.
+The app decodes and filters the image inventory at `RuntimeViewModel+Containers.swift:68-78`.
+Keep the existing calls, transport and awaits whether Dashboard is visible or hidden.
+Add a publication guard there and in the existing container, volume and network list methods:
+an outcome older by request-start order than the last published outcome cannot overwrite it.
+Keep runtime epoch checks. The cluster publisher already guards by its refresh token.
+Dashboard reads the published inventory. It starts no image request.
 
 | Reader | Visible Dashboard | Dashboard hidden | Test |
 | --- | --- | --- | --- |
-| `RuntimeViewModel.swift:27,316-318`, 60 s health tick | Join the visible image cadence. An overlapping 60 s tick joins the shared request or skips if the 30 s cadence already served it. | Existing 60 s tick uses the existing image path. | No extra request at an overlapping tick. |
-| `RuntimeViewModel+Resources.swift:137`, pull image | Join the shared image read. Ensure one result from after the mutation. | Await its existing image refresh. | An older response cannot hide the pulled image after the newer response. |
-| `RuntimeViewModel+Resources.swift:147`, remove image | Join the shared image read and coalesce any needed post-mutation read. | Await its existing image refresh. | A removed tag does not reappear after a late response. |
-| `RuntimeViewModel+Resources.swift:208`, system prune | Join the same shared read with the action's inventory requirement. | Await its existing image refresh. | Pull and prune triggers never open two visible requests at once. |
-| `RuntimeViewModel.swift:473`, full refresh | Join the shared read. Retain the full refresh's inventory epoch guard. | Run its existing image refresh. | An overlapping Dashboard entry and full refresh use one response. |
-| Dashboard image consumer, new | Start on entry, recovery, explicit Refresh and image-changing action. Otherwise use its 30 s cadence. | No Dashboard image request. | Count starts, assert one in flight and ignore an older completion on hide or reopen. |
-| `CStackCLI/CStackCommands.swift:66`, CLI image list | Independent CLI request. | Independent CLI request. | The CLI remains outside the app feed. |
+| `RuntimeViewModel.swift:27,316-318`, 60 s health tick | Unchanged. | Unchanged. | Same calls and cadence in each visibility state. |
+| `RuntimeViewModel+Resources.swift:137`, pull image | Unchanged. | Unchanged. | Late pre-pull list cannot overwrite the published post-pull list. |
+| `RuntimeViewModel+Resources.swift:147`, remove image | Unchanged. | Unchanged. | The older list cannot restore a removed tag. |
+| `RuntimeViewModel+Resources.swift:208`, system prune | Unchanged. | Unchanged. | The existing image refresh is still awaited. |
+| `RuntimeViewModel.swift:473`, full refresh | Unchanged. | Unchanged. | Refresh buttons still get a fresh image inventory without a new Dashboard image path. |
+| Dashboard image consumer, new | Reads the published inventory. | No Dashboard read. | Opening Dashboard adds zero image requests. The unused count changes when the app publishes the next list. |
+| `CStackCLI/CStackCommands.swift:66`, CLI image list | Unchanged. | Unchanged. | CLI remains independent. |
 
 ## Evidence and merge gates
 

@@ -135,6 +135,8 @@ refresh and render paths until 1e.
 - Use real disk replies and targeted copies. Cover missing, zero, negative and overflow
   cases, duplicate IDs, state volumes kept without their builders, plugin and helper bundle
   exclusions, ranking and ties. Test scaled bars without inventing unknown sizes.
+  Add a `cstack df` stdout golden using the shared decoder. Check populated replies and
+  missing arrays against the pre-change counts, size placeholders and units.
 - Build image and volume references from each consumer kind. Cover ordinary running and stopped
   objects, nodes and Apple builder, a shared parent, a session's distinct image, a volume only
   a plugin mounts and a running helper with the embedded image. Cover digest aliases, a moved
@@ -142,14 +144,19 @@ refresh and render paths until 1e.
   conflicting Docker `Containers` and `RefCount` values do not change the result.
 - With a gated request, prove the disk trigger returns immediately and one read publishes
   the Dashboard snapshot. Run the coordinator tests in 1b and the caller tests from Table 2
-  in 1e. Visible inventory churn schedules one follow-up. Hiding lets a read finish and
-  prevents new starts, including retries. Entry queues a read again. At 60 s the
-  connection closes. Advance a fake clock through 15, 30, 60 and 120 s waits and verify one
-  retry per visible wait, the cap, success reset and immediate explicit Refresh while visible.
-  A Refresh pressed while hidden starts no disk read. Verify a missing
-  holder list, socket bounce or removal-only change keeps the delay. Verify `[A, B]`
-  clears the delay after entering backoff with `[A]` even when A is still listed first.
-  Ignore late results.
+  in 1e. At 60 s the connection closes. Test timeout, disconnect, HTTP 500 and invalid JSON.
+  With the HTTP 500 case, publish differing inventory and container lists each 3 s. Advance
+  through the 15, 30, 60 and capped 120 s waits. Require one retry per visible wait rather
+  than one per publication. Verify a socket recovery keeps the wait. Explicit Refresh
+  can start one immediate read while visible. A successful read clears backoff and replaces
+  “Disk sizes unavailable” with the measurement and time. Hiding lets a read finish;
+  neither a timer nor a Refresh pressed while hidden starts a read.
+- Gate entry and recovery on the current epoch's full refresh settling the three lists.
+  Test sequential first publications and assert one walk after recovery with no follow-up
+  from those publications. Test an initial list failure as unknown coverage with no
+  comparison. Reenter with an old snapshot and changed inventory. Assert the old time
+  and “Updating” through the entry read, and one follow-up only for a change from the
+  newest started read's inventory. Later matching publications must not queue a second walk.
 - Test live capacity on the current mount, the snapshot's recorded path while offline,
   loss of that path, a newer successful root replacing it and absent session history.
   Check no root or snapshot is persisted. Keep fallback capacity separate from held memory.
@@ -318,13 +325,16 @@ inspector selection, including from a hidden destination. Verify that a chevron 
   `RuntimeViewModel+Resources.swift` in the same directory. Add `isResourceDashboardVisible`
   and wire the status observer and stats. Implement Tables 1–3. Dashboard owns the disk
   coordinator and starts reads only while visible. Remove `refreshDiskUsage`, its five
-  calls, `diskUsage` and `storageSummary` with the Overview tile.
+  calls, `diskUsage` and `storageSummary` with the Overview tile. Remove `diskUsage = nil`
+  from `clearInventory`. Let the Dashboard branch of `clusterPollKey` use the visibility
+  signal. Keep the Kubernetes branch as it is.
 - Start the Apple builder list on entry, recovery and Refresh, then every 5 s while visible.
   Give that list and inspects 4 s absolute deadlines with no immediate transport retry.
   Reuse the published containers, networks, images, volumes, cluster records and node summaries.
   In `RuntimeViewModel+Containers.swift` and `RuntimeViewModel+Resources.swift` in the same
-  directory, guard image, container, volume and network publications by request-start order
-  as well as runtime epoch. Keep the existing list readers, transport, cadence and awaits.
+  directory, apply the existing runtime epoch guard to all results. Order only successful
+  publications by request start. Leave failures on their existing error path. Keep the
+  existing list readers, transport, cadence and awaits.
   Retain the cluster publisher's existing request-start guard.
   Schedule inspect retries only in the 1e caller, per RD-202. Cache matching HTTP answers
   for the incarnation and use 10, 20, 40 and capped 60 s delays for transport failure or timeout.
@@ -343,7 +353,11 @@ measurement and stale disk, first stats result,
 a target in backoff, CPU absence versus real transfer zero, held root failures and action responses.
 Count one Dashboard-owned builder list per 5 s and one initial inspect per VM incarnation.
 Verify Dashboard adds no image, container, volume, network, cluster record or cluster node
-list. Exercise each inventory guard with a late older result. Check the inspect retry steps, terminal
+list. Exercise each inventory guard with a late older success. Verify a newer failure does
+not prevent an older success from publishing if there is no newer published success.
+An older failure still reports its error under the existing epoch guard and leaves the list
+in place. After dropping a success, the tick's route check reads the newer published list.
+Check the inspect retry steps, terminal
 HTTP answer and size unknown while waiting. A stats success does not clear inspect backoff.
 Start a node and a builder in the inventory fake
 while Dashboard stays selected and verify both rows appear independently of other sections.
@@ -351,13 +365,16 @@ Hold a disk read open and require a recovery monitor tick and a resource action 
 with their busy flags cleared, before publication. Remove a volume with Dashboard visible
 and verify its list publication queues one read. Refresh with Dashboard hidden and prove no
 disk start. Test visible entry, recovery, explicit Refresh and inventory change under backoff.
-Publish a differing volume, container or image inventory and verify the time, stale marker
-and one queued read. Hold a routine status
+Recovery waits for the full refresh lists to settle and starts one walk. Verify entry shows
+the old time and “Updating”. A publication that matches the newest started read's inventory
+queues no second walk. Verify a failed list has unknown coverage. Hold a routine status
 read open and verify the held snapshot and helper rows stay visible. A filtered single
 failed ping must schedule no transition work. A published up/down transition must trigger
 the new read and a scan on settlement. Check
 widths on either side of the I/O threshold. Verify that switching sections, hiding, minimizing,
 closing and runtime changes stop visible stats and that a visible unfocused window still samples.
+Assert the Dashboard cluster poll stops when hidden or minimized and the Kubernetes branch
+still follows its existing selection key.
 Test CLI memory commitment text and exact unchanged UI Doctor check membership.
 
 **Live check L5 — Running app**
@@ -371,6 +388,8 @@ fault states. Check chart gaps, held column, scroll, search, hit targets, contex
 focus. Check toolbar Run, More, Refresh, footer, prune confirmation, Reveal Log, Start Runtime
 gating, Settings, Welcome popover and the action result sheet. Use an authorized disposable
 stand for mutations. Compare units and common memory commitment inputs with `cstack doctor`.
+Record the app and helper CPU for a visible Dashboard with no VMs and with running VMs.
+Count cluster poll subprocess starts in both scenarios and compare with the RD-105 budget.
 Offscreen captures prove colors and rows. The worker and reviewer use the running app to verify
 navigation, toolbar and focus.
 
@@ -465,7 +484,7 @@ and supersession inside `CachedAdvisory`. Dashboard never writes to that cache.
 | `ContainerStackCore/ClusterCapability.swift:74` | New status probe per capability check. Only the later command capability is cached by build. | Keep the separate cluster probe. | Cluster polling or an explicit cluster check | A cached build capability still checks live server status first. |
 | `ContainerStackCore/ClusterRuntimeLifecycle.swift:143-149` | New status probe for each budgeted inventory preflight. | Keep lifecycle's separate probe and budget. | Restart or stop preflight | Existing preflight tests still distinguish stopped from unavailable. |
 | `ContainerStackRuntime/ContainerStackRuntime.swift:152` | Helper reads fresh bundled-runtime compatibility before starting the runtime. | Independent helper process. | Helper launch | Existing compatibility tests pass. |
-| `ContainerStackRuntime/ContainerStackRuntime.swift:330-346` | Helper starts a new status probe on each startup wait attempt, with a 1 s pause, up to 30 attempts. | Independent helper wait. | Automatic helper startup wait | Existing wait checks still detect a fresh running status. |
+| `ContainerStackRuntime/ContainerStackRuntime.swift:330-346` | Helper starts a new status probe on each startup wait attempt, with a 1 s pause, up to 30 attempts. | Independent helper wait. | Automatic helper startup wait | File not changed in 1c. |
 | Dashboard root reader, new | No status caller. | 1c implements the reader and observation. 1e adds entry, Refresh, lifecycle generation and published health changes as forced triggers. Reuse an already completed read only if it started after the trigger. Otherwise call the same status function. Check freshness every 30 s by read-start time while visible, including offline. | Automatic except Refresh buttons | In 1c assert the accepted output, root and start time. In 1e assert zero extra starts while hidden and at most two cadence starts per minute while visible in either socket state. Count at most one extra start per coalesced unsatisfied force trigger. Prove a single failed ping schedules none. |
 
 ### Table 2 — Dashboard disk reads
@@ -473,7 +492,8 @@ and supersession inside `CachedAdvisory`. Dashboard never writes to that cache.
 Remove the Overview storage tile, `refreshDiskUsage`, `diskUsage`, `storageSummary` and
 the five call sites below in 1e. Dashboard is the app's only disk consumer. All Dashboard
 triggers return immediately. The 60 s absolute request may finish while hidden. New
-requests and retries require visibility. Use the existing holder-PID backoff rules.
+requests and retries require visibility. Every failure enters backoff and socket
+recovery keeps the delay.
 
 | Call site | Today | After or trigger | Test |
 | --- | --- | --- | --- |
@@ -485,33 +505,39 @@ requests and retries require visibility. Use the existing holder-PID backoff rul
 | `DashboardView.swift:166`, toolbar Refresh | Runs full refresh. | Keep full refresh and send an explicit disk trigger only while Dashboard is visible. | Can bypass delay while visible. Starts no disk request from another section. |
 | `SidebarRuntimePanel.swift:98`, Refresh Now | Runs full refresh. | Keep full refresh and send an explicit disk trigger only while Dashboard is visible. | Joins or queues work without starting a second walk. Starts no disk request while hidden. |
 | `ContainerStackApp.swift:204`, menu-bar Refresh | Runs full refresh. | Keep full refresh and send an explicit disk trigger only while Dashboard is visible. | Refresh with the main window hidden starts no disk request. |
-| Dashboard entry | No section-entry disk trigger. | Always queue one read on visible entry, subject to single flight and automatic backoff. | Reenter with and without a cached snapshot. Neither entry nor a hidden retry bypasses backoff. |
-| Published socket recovery | Recovery tick awaits full refresh and disk. | Queue an automatic read only if Dashboard is visible. Use the published transition. | Recovery honors the delay and a single failed ping creates no recovery trigger. |
-| Successful container, image or volume inventory publication | Updates the list. | While Dashboard is visible, a difference from the disk snapshot shows its time, marks it stale and queues one read. | Removing a volume while visible queues one read through the volume list. Multiple changes coalesce. A failed list or reorder cannot look like deletion. |
-| All other actions and automatic callers | Keep their own action, full refresh or list behavior. | Unchanged. No direct disk trigger. The next differing successful inventory publication can queue a visible read. | Compose Up has no action trigger. Its changes can appear at the next image or volume tick. Confirm the snapshot time remains visible until publication. |
+| `DashboardView.swift:251`, window opens | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Opening during backoff cannot bypass it. |
+| `ContainerStackApp.swift:223`, menu-bar opens | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Opening the menu cannot bypass backoff. |
+| `RuntimeViewModel.swift:298`, monitor recovery | Automatic full refresh after publishing recovery. | Keep it automatic. The published recovery trigger waits for the lists. | The tick and list refresh finish without waiting for disk. |
+| `RuntimeViewModel+Lifecycle.swift:163`, Start after helper launch | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Start does not bypass backoff. |
+| `RuntimeViewModel+Lifecycle.swift:180`, Start adopts socket | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Adoption does not bypass backoff. |
+| `RuntimeViewModel+Control.swift:86`, restart with injected health | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | The restart seam does not bypass backoff. |
+| `RuntimeViewModel+Control.swift:88`, restart with live health | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Restart does not bypass backoff. |
+| Dashboard entry | No section-entry disk trigger. | Queue one visible read after the current epoch's full refresh lists settle. | Reenter with and without a cached snapshot. With a snapshot, show the old time and “Updating”. Backoff still applies. |
+| Published socket recovery | Recovery tick awaits full refresh and disk. | Queue one automatic read while visible after the epoch's full refresh lists settle. | Recovery honors backoff. The first list publications cause no second walk. |
+| Successful container, image or volume inventory publication | Updates the list. | While visible, a difference from the newest started read's inventory queues one read. A list without a current-epoch success contributes unknown coverage. | A visible volume removal queues one read. A matching list or unknown baseline causes no second read. |
+| `CStackCLI/CStackCommands.swift:127-133`, `cstack df` | Reads through the shared disk decoder and prints the counts and image size. | Unchanged output and independent request. | Stdout golden for both populated and missing arrays. |
+| All other actions and callers | Keep their own action, full refresh or list behavior. | Unchanged. No direct disk trigger. The next differing successful inventory publication can queue a visible read. | Compose Up has no action trigger. Its changes can appear at the next image or volume tick. Confirm the snapshot time remains visible until publication. |
 
 The image and volume tick is due on a 60 s cadence. Work that does not publish an affected
 list, such as Compose Up, can wait for that cadence plus list and walk completion. Retry delay
 and list failures can extend the wait.
 
-### Table 3 — Image list readers
+### Table 3 — Inventory list methods
 
-The app decodes and filters the image inventory at `RuntimeViewModel+Containers.swift:68-78`.
 Keep the existing calls, transport and awaits whether Dashboard is visible or hidden.
-Add a publication guard there and in the existing container, volume and network list methods:
-an outcome older by request-start order than the last published outcome cannot overwrite it.
-Keep runtime epoch checks. The cluster publisher already guards by its refresh token.
-Dashboard reads the published inventory. It starts no image request.
+Keep runtime epoch checks on all results. Drop an older success only when a later-started
+success for that list has already published in the epoch. Failed requests still follow
+their existing error path, regardless of success order. After a drop, the tick's route
+check reads the newer published list.
 
-| Reader | Visible Dashboard | Dashboard hidden | Test |
+| List method | Existing call sites | After | Test |
 | --- | --- | --- | --- |
-| `RuntimeViewModel.swift:27,316-318`, 60 s health tick | Unchanged. | Unchanged. | Same calls and cadence in each visibility state. |
-| `RuntimeViewModel+Resources.swift:137`, pull image | Unchanged. | Unchanged. | Late pre-pull list cannot overwrite the published post-pull list. |
-| `RuntimeViewModel+Resources.swift:147`, remove image | Unchanged. | Unchanged. | The older list cannot restore a removed tag. |
-| `RuntimeViewModel+Resources.swift:208`, system prune | Unchanged. | Unchanged. | The existing image refresh is still awaited. |
-| `RuntimeViewModel.swift:473`, full refresh | Unchanged. | Unchanged. | Refresh buttons still get a fresh image inventory without a new Dashboard image path. |
-| Dashboard image consumer, new | Reads the published inventory. | No Dashboard read. | Opening Dashboard adds zero image requests. The unused count changes when the app publishes the next list. |
-| `CStackCLI/CStackCommands.swift:66`, CLI image list | Unchanged. | Unchanged. | CLI remains independent. |
+| `refreshImages` (`RuntimeViewModel+Containers.swift:68`) | `RuntimeViewModel.swift:317,473`; `RuntimeViewModel+Resources.swift:137,147,208`. | Unchanged, except that an older success is dropped. | A late pre-pull success cannot overwrite the post-pull list. A newer failure alone cannot block an older success. |
+| `refreshContainers` (`RuntimeViewModel+Containers.swift:81`) | `RuntimeViewModel.swift:314,474`; `RuntimeViewModel+Resources.swift:17,32,43,207,253`; `RuntimeViewModel+Containers.swift:25`. | Unchanged, except that an older success is dropped. | Hold a tick's list while a newer list publishes. Release the tick and check it uses the newer list for route health. |
+| `refreshVolumes` (`RuntimeViewModel+Resources.swift:59`) | `RuntimeViewModel.swift:318,475`; `RuntimeViewModel+Resources.swift:159,167,220`. | Unchanged, except that an older success is dropped. | A late success cannot restore a removed volume after a newer success publishes. |
+| `refreshNetworks` (`RuntimeViewModel+Resources.swift:72`) | `RuntimeViewModel.swift:315,476`; `RuntimeViewModel+Resources.swift:178,193`. | Unchanged, except that an older success is dropped. | A late success cannot restore old routes. An older failure still reports its error under the epoch guard. |
+| Dashboard inventory consumer, new | Reads the published lists. | No direct requests for these four lists. | Opening Dashboard adds zero requests for them. |
+| CLI image list, `CStackCLI/CStackCommands.swift:66` | Independent CLI request. | Unchanged. | CLI remains independent. |
 
 ## Evidence and merge gates
 

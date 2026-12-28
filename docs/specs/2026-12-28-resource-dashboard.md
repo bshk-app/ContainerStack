@@ -258,42 +258,47 @@ these totals. When no VM runs, a short status line and the disk section take the
 ### RD-104 — Account for disk
 
 - Dashboard is the app's sole disk consumer. In 1e remove `diskUsage`, `storageSummary`,
-  `refreshDiskUsage` and its five calls with the Overview tile. Resource actions and
-  `refresh()` keep their existing inventory work. They end without a disk read or await.
+  `refreshDiskUsage` and its five calls with the Overview tile. Remove `diskUsage = nil`
+  from `clearInventory` with the property. Resource actions and `refresh()` keep their
+  existing inventory work. They end without a disk read or await.
 - The Dashboard coordinator uses `GET /system/df` through RD-101's byte transport with a
   60 s absolute deadline. Accept triggers only while Dashboard is visible. Dashboard entry
   always queues one read. Refresh buttons, published socket recovery and a changed successful
   inventory publication also queue a read. Each trigger returns immediately. Keep one read
   in flight and let it finish if Dashboard hides. Start no read or follow-up while hidden.
   Table 2 maps all callers.
-- Record the container, volume and image inventories used at request start. While visible,
-  when a successful publication differs from the snapshot's inventory, show its measurement
-  time, mark it stale and queue one read. Coalesce changes during a walk into one follow-up.
+- Hold the entry or recovery trigger until the full refresh for the current inventory
+  epoch has settled the container, image and volume lists. Use that result if the refresh
+  already finished. A list with no successful publication in that epoch is unknown.
+  A list that fails in that refresh gives unknown coverage and no comparison for that list.
+  Coalesce those first publications with the pending trigger into one disk read.
+- Record the container, volume and image inventories when a disk read starts. Compare
+  current inventory once on entry, and compare each later successful publication with
+  the inventory of the newest started disk read. Use only known lists for comparison.
   Compare stable identities and accounting-relevant fields, independent of ordering.
-  Failed lists give unknown coverage. Keep the latest good snapshot and time in memory
-  across start and stop and mark it stale on failure or disconnect. Show its measurement
-  time even before a changed inventory has arrived. Use no periodic disk-size read or
+  A difference while visible marks the displayed value stale and queues one read.
+  Coalesce changes during a walk into one follow-up. Keep the latest good snapshot in
+  memory across start and stop and mark it stale on failure or disconnect. Always show
+  the measurement time. On entry show the old snapshot as “Updating” through the entry read,
+  or show the retry delay if the read is waiting on backoff. Use no periodic disk-size read or
   per-action trigger. After an action without a relevant list refresh, such as Compose Up,
   an image or volume change may first appear on the existing 60 s inventory cadence.
   Disk can lag until that list and the subsequent walk finish. Backoff or failed lists can
   extend the wait.
 - The pinned `SystemDFRoute` awaits its directory walks before returning a response and has no
   client-disconnect cancellation or status probe for a walk. A client timeout can leave work
-  in the old bridge. Do not start a second app read while the first is in flight. If a timeout
-  or disconnect leaves completion unknown, suppress new app disk reads on that bridge
-  instance until a retry delay expires. Use the full holder PID set from `BridgeOwnership.holders`.
-  Allow one retry when Dashboard is visible, the socket answers and the wait expires. Start
-  with 15 s after the failure and double to 30, 60 and at most 120 s on successive timeouts
-  or disconnects. Coalesce pending automatic triggers. Clear the delay on success or
-  when the current verified holder set contains a PID absent from the set known at
-  backoff entry. If that set was unavailable, establish it on the next verified
-  observation without clearing the delay. A missing set, a removed PID or a socket
-  bounce with the same holders keeps the delay.
-  Only a Refresh button sends an explicit trigger. While Dashboard is visible, it can start
-  one immediate read if the socket answers and no read is in flight. All automatic triggers
-  honor the delay.
-  While waiting, show the prior measurement with its time and a delayed retry
-  status, or “Disk sizes unavailable” with the same status on first failure.
+  in the old bridge. Do not start a second read while the app's first read is in flight.
+  Every failed read starts an automatic retry delay, including timeout, disconnect,
+  HTTP error and undecodable body. Start at 15 s and double to 30, 60 and at most 120 s
+  on successive failures. Coalesce automatic triggers. After the wait allow one read
+  while Dashboard is visible and the socket answers. Success resets the delay.
+  A published socket recovery does not reset it. After a bridge restart during a delay,
+  an automatic read can wait up to 120 s. A Refresh button can start one immediate read
+  while Dashboard is visible, the socket answers and no read is in flight.
+  While waiting, show the prior measurement with its time and delayed retry status.
+  If there is no prior measurement, show “Disk sizes unavailable” with that status.
+  A retry in flight shows “Updating”. A successful reply replaces it with the sizes
+  and their measurement time. If the retry fails, return to the delayed retry state.
 - The “up to” figure is `LayersSize + Σ SizeRw + Σ UsageData.Size` over the reported scope.
   Count each container ID and volume name once. Ignore `SizeRootFs` and `BuildCache` in the
   calculation. Missing or negative inputs stay unknown. Label their subtotal as incomplete
@@ -339,13 +344,16 @@ these totals. When no VM runs, a short status line and the disk section take the
   time and root. Without a live root or a usable fallback from this session, show free
   space unavailable. Persist neither the snapshot nor either path. The fallback supplies
   only capacity. On the host bar, cap the reported ContainerStack segment
-  at occupied space, show the rest as estimated other files, and show free space. A stale
-  snapshot carries its time. Without a usable estimate, show used and free only. Hide capacity
+  at occupied space, show the rest as estimated other files, and show free space.
+  Without a usable estimate, show used and free only. Hide capacity
   percentages if the capacity read fails.
 - **Acceptance.** Test ordinary, plugin, shared-parent, session and helper references including
   stopped objects, missing lists, moved tags and mounts used by only one kind. Test arithmetic,
-  the deadline, single flight, hidden triggers and retries, explicit Refresh while visible
-  and hidden, PID change and late completion. Hold a walk open and finish an action and
+  the deadline, single flight, hidden triggers and retries after every failure type, and
+  explicit Refresh while visible and hidden. Prove HTTP 500 plus differing publications
+  every 3 s permits one read per delay step. Prove one walk after visible recovery and
+  no second walk from the first publications. Verify entry shows the old time and
+  “Updating” and compares later lists with the newest started read. Hold a walk open and finish an action and
   monitor tick. Verify visible volume removal queues one read through inventory publication.
   Test capacity fallback, including a
   missing path and a new mount. L4 reconciles sizes and the buildx state-volume naming
@@ -363,15 +371,27 @@ these totals. When no VM runs, a short status line and the disk section take the
   published images and volumes from the existing 60 s inventory cadence. Continue to
   consume their action and full-refresh publications. Dashboard starts none of these lists.
   In `refreshContainers`, `refreshNetworks`, `refreshImages` and `refreshVolumes`, give each
-  request its start order. Drop a result that started before the last published outcome
-  for that list. Apply the existing runtime epoch guard as well. Keep the four call paths
-  and their waits. Test a late older result for each list.
+  request its start order. Drop a success that started before the last published success
+  for that list. Only a published success advances this order. Failures still use the
+  existing epoch guard and error reporting. They neither advance the success order nor
+  get dropped by it. Keep the four call paths and their waits. After a drop, the tick's
+  route check reads the newer published list. Test a late older success for each list.
 - Reuse the existing cluster inventory publisher and its 5 s poll, which already runs
   on Overview and Kubernetes. Keep the full node summaries from the existing
   `listClusterNodes()` call in the same accepted publication as the cluster records.
   The base retains only the node names. Preserve its transport, cadence, guards and
-  waits. Dashboard starts no additional cluster or node list. Keep the publisher's
+  waits. In 1e keep the Dashboard branch of `clusterPollKey` active only while
+  `isResourceDashboardVisible`. Cancel the poll when this signal clears and retain its
+  existing cancellation guards. Leave the Kubernetes case unchanged. Dashboard starts
+  no additional cluster or node list. Keep the publisher's
   request-start token and mark node coverage unknown if its inventory fails.
+- Budget the Dashboard cluster poll at up to 12 rounds per uninterrupted visible minute
+  while reachable.
+  With cached capability and a responsive runtime, each round starts `system status`,
+  `--version` and `cluster list`, up to 36 CLI starts per minute including the list.
+  An uncached capability check can add up to four help starts. Slower rounds reduce the
+  cadence. When runtime reachability fails before capability, the round starts none.
+  The Dashboard case starts no rounds while hidden or minimized.
 - Apple builder summaries have no app inventory publisher. While Dashboard is visible
   and the local socket is usable, list `/containers/json?all=1` with the builder plugin
   filter on entry, socket recovery and explicit Refresh, then every 5 s. Use the RD-101
@@ -525,7 +545,8 @@ these totals. When no VM runs, a short status line and the disk section take the
   clears that result. Keep runtime status and cluster inventory errors distinct within the
   status area. Exclude prototype-only controls, source marks and sample labels.
 - **Acceptance.** Cover all frames in both appearances, at normal and minimum width. L5
-  confirms control wiring, focus, cancellation and result output in the live app.
+  confirms control wiring, focus, cancellation and result output in the live app. Record
+  app and helper CPU with Dashboard visible, first with no VM, then with running VMs.
 
 ## 6. Requirements — Runtime fork
 

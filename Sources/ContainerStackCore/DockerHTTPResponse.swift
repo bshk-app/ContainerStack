@@ -162,14 +162,16 @@ public enum DockerHTTPResponseParser {
 }
 
 extension DockerAPIClient {
-    static func parseSuccessful(_ data: Data) throws -> DockerHTTPResponse {
-        let response = try DockerHTTPResponseParser.parse(data)
+    static func requireSuccessful(_ response: DockerHTTPResponse) throws -> DockerHTTPResponse {
         guard (200..<300).contains(response.statusCode) else {
             throw DockerAPIError.httpStatus(response.statusCode, message: failureMessage(in: response.body))
         }
         return response
     }
 
+    /// Docker error bodies are `{"message": "..."}` and socktainer matches that shape (#18). A few of
+    /// its routes still answer with bare text, so fall back to the body itself rather than dropping a
+    /// sentence that was written for the person reading it.
     static func failureMessage(in body: Data) -> String? {
         struct Failure: Decodable { let message: String? }
         if let decoded = try? JSONDecoder().decode(Failure.self, from: body),

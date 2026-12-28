@@ -111,6 +111,54 @@ struct DashboardClientTests {
         #expect(await transport.timeouts == [.seconds(4), .seconds(4)])
     }
 
+    @Test(arguments: [false, true])
+    func truncatedInspectIsRetryableTransportFailure(chunked: Bool) async throws {
+        let response =
+            chunked
+            ? "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na0\r\n{"
+            : "HTTP/1.1 200 OK\r\nContent-Length: 160\r\n\r\n{"
+        let transport = StubDockerTransport(responses: [
+            Data(response.utf8), httpResponse(status: 200, body: try Self.fixture("inspect")),
+        ])
+        let client = DockerAPIClient(transport: transport, dashboardTransport: transport)
+        let cache = DashboardInspectCache { try await client.dashboardMemoryLimit(target: $0) }
+        let vm = DashboardVM(target: target)
+        await cache.configure(runtime: "runtime", visible: true, targets: [vm])
+
+        #expect(await cache.size(for: vm) == .unknown)
+        #expect(await cache.state(for: vm) == .transportFailed)
+        #expect(await transport.paths.count == 1)
+        #expect(await cache.size(for: vm) == .known(2_147_483_648))
+        #expect(await transport.paths.count == 2)
+    }
+
+    @Test
+    func truncatedStatsAreRejectedEvenWithDecodableJSON() async throws {
+        let body = try Self.fixture("stats")
+        let header = "HTTP/1.1 200 OK\r\nContent-Length: \(body.count + 1)\r\n\r\n"
+        let transport = StubDockerTransport(responses: [Data(header.utf8) + body])
+        let client = DockerAPIClient(transport: transport, dashboardTransport: transport)
+        let sampler = DashboardSampler(hostCPUCount: 8) { try await client.dashboardStats(target: $0) }
+        let vm = DashboardVM(target: target)
+        await sampler.configure(runtime: "runtime", visible: true, targets: [vm])
+
+        let round = try #require(await sampler.sample())
+        #expect(round.measurements[vm]?.stats == nil)
+        #expect(await transport.paths.count == 1)
+    }
+
+    @Test
+    func decodesValidFileCache() throws {
+        let body = Data(
+            """
+            {"id":"fixture","read":"2026-12-28T00:00:00Z","memory_stats":{"usage":900,"stats":{"file":300}}}
+            """.utf8
+        )
+        let stats = try JSONDecoder().decode(DashboardStats.self, from: body)
+        #expect(stats.memoryUsage == 900)
+        #expect(stats.fileCache == 300)
+    }
+
     private static func fixture(_ name: String) throws -> Data {
         try Data(
             contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()

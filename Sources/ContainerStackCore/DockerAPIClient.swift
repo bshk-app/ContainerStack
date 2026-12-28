@@ -485,20 +485,28 @@ public actor DockerAPIClient {
         body: Data? = nil,
         timeout: Duration? = .seconds(5)
     ) async throws -> DockerHTTPResponse {
-        try await Self.exchange(transport: transport, method: method, path: path, body: body, timeout: timeout)
+        try await Self.requireSuccessful(
+            Self.exchange(transport: transport, method: method, path: path, body: body, timeout: timeout)
+        )
     }
 
     public func dashboardRead(path: String, timeout: Duration = .seconds(4)) async throws -> DockerHTTPResponse {
         guard let dashboardTransport else { throw DockerAPIError.invalidRequestBody }
-        return try await Self.exchange(
+        let response = try await Self.exchange(
             transport: dashboardTransport, method: "GET", path: path, body: nil, timeout: timeout)
+        if let length = response.headers["content-length"].flatMap(UInt64.init),
+            response.body.count < length
+        {
+            throw URLError(.networkConnectionLost)
+        }
+        return try Self.requireSuccessful(response)
     }
 
     private static func exchange(
         transport: any DockerAPITransport, method: String, path: String, body: Data?, timeout: Duration?
     ) async throws -> DockerHTTPResponse {
         let request = DockerHTTPRequest.bytes(method: method, path: path, body: body)
-        return try await Self.parseSuccessful(transport.send(request: request, timeout: timeout))
+        return try await DockerHTTPResponseParser.parse(transport.send(request: request, timeout: timeout))
     }
 
     static func decodeLogs(_ body: Data) -> String {

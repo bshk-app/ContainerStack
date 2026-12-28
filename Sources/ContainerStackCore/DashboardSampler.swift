@@ -198,7 +198,7 @@ public actor DashboardSampler {
     private func tickAndPublish() async -> ContinuousClock.Instant? {
         if let active = settling { _ = await active.value }
         guard !Task.isCancelled else { return nil }
-        if let round = await sample(), !Task.isCancelled, isCurrent(round) {
+        if let round = await sample(), !Task.isCancelled {
             observer?.yield(round)
         }
         return nextTick ?? now()

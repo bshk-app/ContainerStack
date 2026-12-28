@@ -1,0 +1,72 @@
+{
+  "blkio_stats": {
+    "io_service_bytes_recursive": [
+      {
+        "major": 8,
+        "minor": 0,
+        "op": "read",
+        "value": 110392320
+      },
+      {
+        "major": 8,
+        "minor": 0,
+        "op": "write",
+        "value": 472838144
+      }
+    ]
+  },
+  "cpu_stats": {
+    "cpu_usage": {
+      "total_usage": 303902136000,
+      "usage_in_kernelmode": 0,
+      "usage_in_usermode": 303902136000
+    },
+    "online_cpus": 10,
+    "system_cpu_usage": 10679430960,
+    "throttling_data": {
+      "throttled_periods": 0,
+      "throttled_time": 0,
+      "throttling_periods": 0
+    }
+  },
+  "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "memory_stats": {
+    "limit": 2147483648,
+    "usage": 324509696
+  },
+  "name": "/dashboard-fixture",
+  "networks": {
+    "eth0": {
+      "rx_bytes": 109280490,
+      "rx_dropped": 0,
+      "rx_errors": 0,
+      "rx_packets": 0,
+      "tx_bytes": 76548029,
+      "tx_dropped": 0,
+      "tx_errors": 0,
+      "tx_packets": 0
+    }
+  },
+  "num_procs": 0,
+  "os_type": "linux",
+  "pids_stats": {
+    "current": 9
+  },
+  "precpu_stats": {
+    "cpu_usage": {
+      "total_usage": 303902136000,
+      "usage_in_kernelmode": 0,
+      "usage_in_usermode": 303902136000
+    },
+    "online_cpus": 10,
+    "system_cpu_usage": 0,
+    "throttling_data": {
+      "throttled_periods": 0,
+      "throttled_time": 0,
+      "throttling_periods": 0
+    }
+  },
+  "preread": "2026-12-28T18:56:32.200Z",
+  "read": "2026-12-28T18:56:33.267Z",
+  "storage_stats": {}
+}

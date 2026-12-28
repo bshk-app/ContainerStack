@@ -294,6 +294,7 @@ extension DockerAPIError: LocalizedError, CustomStringConvertible {
 
 public actor DockerAPIClient {
     private let transport: any DockerAPITransport
+    private let dashboardTransport: (any DockerAPITransport)?
     private let retryPolicy: DockerRetryPolicy
     static let streamingRequestTimeout: Duration? = nil
     /// Starting, restarting and removing a container boot or tear down a virtual machine.
@@ -305,11 +306,16 @@ public actor DockerAPIClient {
     static let gracefulStopRequestTimeout: Duration? = .seconds(30)
     public init(socketPath: String, retryPolicy: DockerRetryPolicy = DockerRetryPolicy()) {
         self.transport = UnixSocketTransport(path: socketPath)
+        self.dashboardTransport = DashboardUnixSocketTransport(path: socketPath)
         self.retryPolicy = retryPolicy
     }
 
-    public init(transport: any DockerAPITransport, retryPolicy: DockerRetryPolicy = DockerRetryPolicy()) {
+    public init(
+        transport: any DockerAPITransport, retryPolicy: DockerRetryPolicy = DockerRetryPolicy(),
+        dashboardTransport: (any DockerAPITransport)? = nil
+    ) {
         self.transport = transport
+        self.dashboardTransport = dashboardTransport
         self.retryPolicy = retryPolicy
     }
 
@@ -479,38 +485,20 @@ public actor DockerAPIClient {
         body: Data? = nil,
         timeout: Duration? = .seconds(5)
     ) async throws -> DockerHTTPResponse {
-        var headers = [
-            "\(method) \(path) HTTP/1.1",
-            "Host: localhost",
-            "Connection: close",
-            "Accept: application/json",
-        ]
-        if let body {
-            headers.append("Content-Type: application/json")
-            headers.append("Content-Length: \(body.count)")
-        }
-        let requestData = Data((headers.joined(separator: "\r\n") + "\r\n\r\n").utf8) + (body ?? Data())
-        let rawResponse = try await transport.send(request: requestData, timeout: timeout)
-        let response = try DockerHTTPResponseParser.parse(rawResponse)
-        guard (200..<300).contains(response.statusCode) else {
-            throw DockerAPIError.httpStatus(response.statusCode, message: Self.failureMessage(in: response.body))
-        }
-        return response
+        try await Self.exchange(transport: transport, method: method, path: path, body: body, timeout: timeout)
     }
 
-    /// Docker error bodies are `{"message": "..."}` and socktainer matches that shape (#18). A few of
-    /// its routes still answer with bare text, so fall back to the body itself rather than dropping a
-    /// sentence that was written for the person reading it.
-    static func failureMessage(in body: Data) -> String? {
-        struct Failure: Decodable { let message: String? }
-        if let decoded = try? JSONDecoder().decode(Failure.self, from: body),
-            let message = decoded.message?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !message.isEmpty
-        {
-            return message
-        }
-        let text = String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty || text.count > 500 ? nil : text
+    public func dashboardRead(path: String, timeout: Duration = .seconds(4)) async throws -> DockerHTTPResponse {
+        guard let dashboardTransport else { throw DockerAPIError.invalidRequestBody }
+        return try await Self.exchange(
+            transport: dashboardTransport, method: "GET", path: path, body: nil, timeout: timeout)
+    }
+
+    private static func exchange(
+        transport: any DockerAPITransport, method: String, path: String, body: Data?, timeout: Duration?
+    ) async throws -> DockerHTTPResponse {
+        let request = DockerHTTPRequest.bytes(method: method, path: path, body: body)
+        return try await Self.parseSuccessful(transport.send(request: request, timeout: timeout))
     }
 
     static func decodeLogs(_ body: Data) -> String {

@@ -23,8 +23,6 @@ struct DockerStatsSample: Decodable, Sendable {
 
     private enum Key: String, CodingKey {
         case cpuStats = "cpu_stats"
-        case cpuUsage = "cpu_usage"
-        case totalUsage = "total_usage"
         case networks
         case rxBytes = "rx_bytes"
         case txBytes = "tx_bytes"
@@ -35,9 +33,11 @@ struct DockerStatsSample: Decodable, Sendable {
 
     init(from decoder: any Decoder) throws {
         let root = try decoder.container(keyedBy: Key.self)
-        let usage = try root.nestedContainer(keyedBy: Key.self, forKey: .cpuStats)
-            .nestedContainer(keyedBy: Key.self, forKey: .cpuUsage)
-        let nanoseconds = try usage.decode(UInt64.self, forKey: .totalUsage)
+        guard let nanoseconds = try root.decode(DockerCumulativeCPU.self, forKey: .cpuStats).total else {
+            throw DecodingError.valueNotFound(
+                UInt64.self, .init(codingPath: root.codingPath, debugDescription: "Missing CPU total")
+            )
+        }
 
         // Best effort: an unexpected field here must not hide the CPU total, or a builder would
         // read as not running and never stop.

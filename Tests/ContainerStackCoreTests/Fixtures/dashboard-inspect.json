@@ -1,0 +1,8 @@
+{
+  "HostConfig": {
+    "Memory": 2147483648,
+    "NanoCpus": 4000000000
+  },
+  "Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "Name": "/dashboard-fixture"
+}

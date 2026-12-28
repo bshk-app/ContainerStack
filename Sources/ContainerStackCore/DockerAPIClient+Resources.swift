@@ -1,5 +1,9 @@
 import Foundation
 
+public enum DashboardInspectError: Error, Equatable, Sendable {
+    case identityMismatch
+}
+
 private struct VolumeListPayload: Decodable {
     let volumes: [DockerVolumeSummary]?
 
@@ -269,6 +273,20 @@ extension DockerAPIClient {
     /// label filter names the plugin label, and the builder carries `com.apple.container.plugin=builder`.
     static let runningBuildersPath =
         "/containers/json?filters=" + queryEncoded(#"{"label":["com.apple.container.plugin=builder"]}"#)
+
+    public func dashboardStats(target: DashboardTarget) async throws -> DashboardStats {
+        let path = "/containers/\(Self.pathEncoded(target.requestName))/stats?stream=false&one-shot=true"
+        let stats = try await decode(DashboardStats.self, response: dashboardRead(path: path))
+        guard stats.id == target.expectedDockerID else { throw DockerAPIError.invalidResponseBody }
+        return stats
+    }
+
+    public func dashboardMemoryLimit(target: DashboardTarget) async throws -> Int64? {
+        let path = "/containers/\(Self.pathEncoded(target.requestName))/json"
+        let payload = try await decode(ContainerDetailPayload.self, response: dashboardRead(path: path))
+        guard payload.id == target.expectedDockerID else { throw DashboardInspectError.identityMismatch }
+        return payload.detail.memoryLimitBytes
+    }
 
     func builderActivity(id: String) async throws -> BuilderActivity {
         let response = try await requestRetryingImmediateFailures(path: "/containers/\(id)/stats?stream=false")

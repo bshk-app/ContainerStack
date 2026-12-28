@@ -110,7 +110,7 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
             errno = 0
             let bytes = Int(entries.withUnsafeMutableBytes(read))
             let code = errno
-            guard bytes >= 0, bytes != 0 || code == 0 else { throw .systemCall(operation, code) }
+            guard bytes >= 0, bytes != 0 || code == 0 else { throw processFailure(operation, code: code) }
             guard bytes < capacity * stride else {
                 capacity *= 2
                 continue

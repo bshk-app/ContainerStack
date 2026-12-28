@@ -132,16 +132,17 @@ public struct VMFootprintReader {
     private func inspectVM(_ identity: Identity, rule: BundleRule, scan: inout Scan) {
         let pid = identity.pid
         let paths: [VnodePath]
-        var failure: Failure?
+        let pathFailure: Failure?
         do {
             paths = try readPaths(pid)
+            pathFailure = nil
         } catch {
             guard error != .processGone else { return }
             paths = []
-            failure = error
+            pathFailure = error
         }
 
-        let pathsComplete = failure == nil
+        let pathsComplete = pathFailure == nil
         let inRoot = paths.filter { rule.contains($0.path) }
         let currentNames = Set(inRoot.lazy.filter(\.isCurrent).map(\.path))
         let matches = currentNames.sorted().compactMap { path in
@@ -157,7 +158,6 @@ public struct VMFootprintReader {
             } catch {
                 guard error != .processGone else { return }
                 footprint = .failure(error)
-                failure = error
             }
         }
 
@@ -171,8 +171,8 @@ public struct VMFootprintReader {
             return
         }
 
-        if let failure {
-            scan.issues.append(Issue(pid: pid, failure: failure))
+        if let pathFailure {
+            scan.issues.append(Issue(pid: pid, failure: pathFailure))
         }
         if pathsComplete && inRoot.isEmpty {
             scan.outsideRootCount += 1

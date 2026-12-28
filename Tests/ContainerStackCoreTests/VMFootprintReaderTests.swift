@@ -107,6 +107,24 @@ import Testing
         #expect(fake.footprintReads == [1])
     }
 
+    @Test(arguments: [
+        VMFootprintReader.Failure.processGone,
+        .systemCall("PROC_PIDLISTFDS", ESRCH),
+    ])
+    func exitDuringDescriptorListLeavesNoRecord(failure: VMFootprintReader.Failure) {
+        let fake = boundary()
+        fake.descriptorListFailure = failure
+        if failure != .processGone {
+            fake.finalIdentity = .failure(.processGone)
+        }
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        #expect(scan.processes.isEmpty)
+        #expect(scan.issues.isEmpty)
+        #expect(scan.outsideRootCount == 0)
+        #expect(fake.footprintReads.isEmpty)
+    }
+
     @Test func unreadableFootprintPreservesVerifiedOwner() throws {
         let fake = boundary()
         let failure = VMFootprintReader.Failure.systemCall("proc_pid_rusage", EPERM)
@@ -116,7 +134,7 @@ import Testing
         let process = try #require(scan.processes.first)
         #expect(process.owner == .verified("ab"))
         #expect(process.footprint == .failure(failure))
-        #expect(scan.issues.map(\.failure) == [failure])
+        #expect(scan.issues.isEmpty)
     }
 
     @Test func descriptorsWithoutPathsDoNotHideInRootOrForeignVMs() {
@@ -186,6 +204,20 @@ import Testing
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
         #expect(scan.issues.map(\.pid) == [4])
         #expect(scan.issues.map(\.failure) == [.systemCall("proc_pidpath", ENOENT)])
+        #expect(scan.processes.isEmpty)
+        #expect(fake.footprintReads.isEmpty)
+    }
+
+    @Test func unreadableExecutableWithReusedPIDLeavesAnIssue() {
+        let fake = boundary()
+        let failure = VMFootprintReader.Failure.systemCall("proc_pidpath", ENOENT)
+        fake.executableFailures[1] = failure
+        fake.finalIdentity = .success(
+            .init(pid: 1, startSeconds: 2, startMicroseconds: 1, bsdName: "replacement"))
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        #expect(scan.issues.map(\.pid) == [1])
+        #expect(scan.issues.map(\.failure) == [failure])
         #expect(scan.processes.isEmpty)
         #expect(fake.footprintReads.isEmpty)
     }

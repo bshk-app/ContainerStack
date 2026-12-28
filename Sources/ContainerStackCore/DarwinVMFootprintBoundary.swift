@@ -33,7 +33,11 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         guard bytes == size else { throw processFailure("PROC_PIDTBSDINFO", code: errno) }
         guard info.pbi_uid == uid else { throw .systemCall("PROC_PIDTBSDINFO", EPERM) }
         guard info.pbi_status != UInt32(SZOMB) else { throw .processGone }
-        return Identity(pid: pid, startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec)
+        let bsdName = withUnsafeBytes(of: &info.pbi_name) { buffer in
+            String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return Identity(
+            pid: pid, startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec, bsdName: bsdName)
     }
 
     func executable(_ pid: Int32) throws(Failure) -> String {

@@ -78,7 +78,7 @@ import Testing
 
     @Test(arguments: [
         Result<VMFootprintReader.Identity, VMFootprintReader.Failure>.failure(.processGone),
-        .success(.init(pid: 1, startSeconds: 2, startMicroseconds: 1)),
+        .success(.init(pid: 1, startSeconds: 2, startMicroseconds: 1, bsdName: FakeFootprintBoundary.vmBSDName)),
     ])
     func exitOrReuseDiscardsBytesAndOwner(finalIdentity: Result<VMFootprintReader.Identity, VMFootprintReader.Failure>)
         throws
@@ -120,6 +120,20 @@ import Testing
         #expect(scan.outsideRootCount == 1)
         #expect(scan.issues.isEmpty)
         #expect(fake.footprintReads == [1])
+    }
+
+    @Test func unreadableExecutablesOnlyFlagCandidateVMServices() {
+        let fake = boundary()
+        fake.pids = [1, 2, 3]
+        fake.bsdNames = [1: "chrome-native-host", 2: "WidgetsExtension"]
+        let failure = VMFootprintReader.Failure.systemCall("proc_pidpath", ENOENT)
+        fake.executableFailures = [1: failure, 2: failure, 3: failure]
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        #expect(scan.issues.map(\.pid) == [3])
+        #expect(scan.issues.map(\.failure) == [failure])
+        #expect(scan.processes.isEmpty)
+        #expect(fake.footprintReads.isEmpty)
     }
 
     @Test func processChurnDoesNotHideLiveExecutableLookupErrors() {
@@ -176,9 +190,11 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
     typealias Failure = VMFootprintReader.Failure
     typealias Identity = VMFootprintReader.Identity
 
+    static let vmBSDName = "com.apple.Virtualization.Virtua"
     let vmExecutable: String
     var pids: [Int32] = [1]
     var paths: [Int32: [Int32: String]] = [:]
+    var bsdNames: [Int32: String] = [:]
     var canonicalPaths: [String: String] = [:]
     var descriptors: [Int32]?
     var finalIdentity: Result<Identity, Failure>?
@@ -212,7 +228,7 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
             if let failure = followUpIdentityFailures[pid] { throw failure }
             if let finalIdentity { return try finalIdentity.get() }
         }
-        return Identity(pid: pid, startSeconds: 1, startMicroseconds: 1)
+        return Identity(pid: pid, startSeconds: 1, startMicroseconds: 1, bsdName: bsdNames[pid] ?? Self.vmBSDName)
     }
 
     func executable(_ pid: Int32) throws(Failure) -> String {

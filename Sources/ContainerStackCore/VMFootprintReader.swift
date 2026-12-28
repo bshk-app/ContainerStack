@@ -3,11 +3,13 @@ public struct VMFootprintReader {
         public let pid: Int32
         public let startSeconds: UInt64
         public let startMicroseconds: UInt64
+        public let bsdName: String
 
-        public init(pid: Int32, startSeconds: UInt64, startMicroseconds: UInt64) {
+        public init(pid: Int32, startSeconds: UInt64, startMicroseconds: UInt64, bsdName: String) {
             self.pid = pid
             self.startSeconds = startSeconds
             self.startMicroseconds = startMicroseconds
+            self.bsdName = bsdName
         }
     }
 
@@ -55,6 +57,7 @@ public struct VMFootprintReader {
         public fileprivate(set) var issues: [Issue] = []
     }
 
+    private static let vmBSDName = "com.apple.Virtualization.Virtua"
     private let boundary: any Boundary
 
     public init(boundary: any Boundary) {
@@ -101,7 +104,7 @@ public struct VMFootprintReader {
             guard executable.hasSuffix("/\(vm).xpc/Contents/MacOS/\(vm)") else { return }
             inspectVM(identity, rule: rule, scan: &scan)
         } catch {
-            if error != .processGone && !processHasGone(pid) {
+            if identity.bsdName == Self.vmBSDName && error != .processGone && !processHasGone(pid) {
                 scan.issues.append(Issue(pid: pid, failure: error))
             }
         }

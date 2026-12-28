@@ -11,6 +11,7 @@ import Testing
         let identity = try boundary.identity(pid)
         #expect(identity.pid == pid)
         #expect(identity.startSeconds > 0)
+        #expect(!identity.bsdName.isEmpty)
 
         let executable = try boundary.executable(pid)
         #expect(executable.hasPrefix("/"))

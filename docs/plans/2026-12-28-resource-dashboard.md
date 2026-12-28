@@ -1,6 +1,6 @@
 # Plan — Resource Dashboard
 
-Date 2026-12-28. Revised after second review.
+Date 2026-12-28.
 Spec `docs/specs/2026-12-28-resource-dashboard.md`. App base `main` at `8516518`.
 Use Decision 9 of the design notes and the updated busy and idle-helper frames for DNS helpers.
 

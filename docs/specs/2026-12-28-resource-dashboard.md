@@ -1,10 +1,9 @@
 # Spec — Resource Dashboard
 
-Date 2026-12-28. Revised after second review. App base is `main` at `8516518`.
-Design sources are `claudedocs/dashboard-design/design-notes.md` including Decision 9,
-`dashboard.html`, `busy-dark.png`, `idle-dark.png`, `idle-helper-dark.png` and
-`spike/Probe.swift` in the main checkout. The owner decisions dated
-2026-12-28 take precedence over the prototype.
+Date 2026-12-28. App base is `main` at `8516518`.
+Design sources are the design notes (with Decision 9) and the HTML prototype with its busy,
+idle and idle-helper frames. They are kept with the project's design files, not in this
+repository. The owner decisions dated 2026-12-28 take precedence over the prototype.
 
 ## 1. Overview
 

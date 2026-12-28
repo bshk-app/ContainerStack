@@ -266,15 +266,14 @@ these totals. When no VM runs, a short status line and the disk section take the
   inventory publication also queue a read. Each trigger returns immediately. Keep one read
   in flight and let it finish if Dashboard hides. Start no read or follow-up while hidden.
   Table 2 maps all callers.
-- Hold the entry or recovery trigger until the full refresh for the current inventory
-  epoch has settled the container, image and volume lists. Use that result if the refresh
-  already finished. A list with no successful publication in that epoch is unknown.
-  A list that fails in that refresh gives unknown coverage and no comparison for that list.
-  Coalesce those first publications with the pending trigger into one disk read.
+- Hold the entry or recovery trigger until each container, volume and image list has
+  succeeded or failed in the current inventory epoch. Use outcomes already available.
+  A list with no successful publication in that epoch gives unknown coverage and no
+  comparison. Coalesce the initial list outcomes with the pending trigger into one read.
 - Record the container, volume and image inventories when a disk read starts. Compare
   current inventory once on entry, and compare each later successful publication with
   the inventory of the newest started disk read. Use only known lists for comparison.
-  Compare stable identities and accounting-relevant fields, independent of ordering.
+  Compare the sets of container IDs, volume names and image IDs.
   A difference while visible marks the displayed value stale and queues one read.
   Coalesce changes during a walk into one follow-up. Keep the latest good snapshot in
   memory across start and stop and mark it stale on failure or disconnect. Always show
@@ -314,9 +313,10 @@ these totals. When no VM runs, a short status line and the disk section take the
 - Use the app's published `images` inventory, deduplicated by digest, for “N of M unused”. Compute
   references from regular containers, plugin containers, sessions and DNS helpers. Include
   stopped objects still in inventory. Match the immutable image ID first and a uniquely
-  resolved canonical reference only when no ID is available. The visible helper image is in
-  use while a helper runs. Use the helper's verified bundle image identity even if its tag
-  moved. Use no `/system/df` `Containers` count for this calculation. Dashboard starts no
+  resolved canonical reference only when no ID is available. The published list hides
+  the runtime images. They are outside N and M. Their bytes stay in `LayersSize`.
+  Use the helper's verified bundle image identity even if its tag moved.
+  Use no `/system/df` `Containers` count for this calculation. Dashboard starts no
   image request. Existing image readers keep their cadence, transport and awaits in both
   visibility states. The unused-image count can lag by one existing 60 s inventory interval
   plus the time for the list to complete. Refresh buttons still run the full refresh,
@@ -359,6 +359,9 @@ these totals. When no VM runs, a short status line and the disk section take the
   convention against live evidence.
 
 ### RD-105 — Group distinct VM consumers
+
+Part 1b defines the consumer input value types, including held bytes. Parts 1c and 1e
+supply the measured values.
 
 - Use regular container inventory, plugin inventories and cluster records. Reuse Compose
   labels, existing stack association and shared-runtime identity. A standalone row is one
@@ -621,7 +624,8 @@ Parts 1a–1e use the current bridge. PR 4 follows 1e and both fork changes.
    read-only L2/L3 captures from workloads already running. A cluster start is not a gate
    for 1a. Record node support and enable I/O in 1e only if L3 passes.
 - **PR 1b, ContainerStack Core.** Add disk fields, accounting and consumer inventory including
-   DNS helpers. No production caller. Run unit gates and L4.
+   DNS helpers. Start from the tip of 1a and merge after it. Use its byte transport for
+   the Dashboard disk read and the builder list with stopped entries. Run unit gates and L4.
 - **PR 1c, ContainerStack.** Add the footprint reader and offer completed app status reads
    to Dashboard in one direction. Preserve existing status callers. Merge after unit
    gates and L1 checks for kinds already running. Existing standalone evidence counts.

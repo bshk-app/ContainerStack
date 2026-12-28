@@ -4,8 +4,8 @@ Date 2026-12-28.
 Spec `docs/specs/2026-12-28-resource-dashboard.md`. App base `main` at `8516518`.
 Use Decision 9 of the design notes and the updated busy and idle-helper frames for DNS helpers.
 
-Implement after review. File names marked “new” are proposed. Each pull request can ship on its
-own. Use the same runtime and bridge pins for all 1a–1e evidence. Use the owner's Mac or an
+Implement after review. File names marked “new” are proposed. Part 1b starts from the tip of 1a and merges after it.
+Parts 1c and 1d start from `main`. Use the same runtime and bridge pins for all 1a–1e evidence. Use the owner's Mac or an
 authorized Apple silicon test Mac. Ask the owner before starting or stopping a builder, a cluster
 or the runtime, including on a test Mac. Permission for live changes in L1, L2, L3, L5 and L6 is
 pending. Reuse matching running workloads
@@ -115,8 +115,10 @@ L6 adds the new bridge, cache split and Docker CLI comparison.
 
 ## 1b. ContainerStack Core — Disk and consumer inventory
 
-This part adds parse and accounting support. The shipping UI and CLI keep their existing
-refresh and render paths until 1e.
+Start 1b from the tip of 1a and merge after 1a. The two parts edit the same client files.
+The Dashboard disk read, builder list with stopped entries and 60 s close test use the
+1a byte transport. The shipping UI keeps its existing refresh and render paths until 1e.
+CLI output stays unchanged.
 
 ### RD-104 — Disk accounting and capacity
 
@@ -124,11 +126,16 @@ refresh and render paths until 1e.
 
 - `Sources/ContainerStackCore/DockerResources.swift`, `DockerAPIClient.swift` and
   `DockerAPIClient+Resources.swift`. Preserve optional size data, volume mount evidence and
-  missing arrays. Add the Dashboard disk read with a 60 s absolute deadline and shared framing.
-  Keep the existing CLI transport and app image list path.
+  missing arrays. Decode the Dashboard reply into a separate type with optional arrays.
+  Reuse the element types. This keeps the existing `DockerDiskUsage` arrays and empty-array
+  defaults intact for all existing callers. Add the Dashboard disk read with a 60 s
+  absolute deadline and shared framing. Keep the existing CLI transport and app image list path.
+- `Sources/CStackCLI/CStackCommands.swift`. Return the df rows from a pure function
+  callable by the CLI tests. The command renders those rows with the existing formatting.
 - `Sources/ContainerStackCore/DashboardDiskUsage.swift` (new). Calculate categories, largest
   rows, unused counts, stopped bytes, coverage, capacity and host-volume bar data. Add the
-  single-flight Dashboard disk coordinator. Wire its visible triggers in 1e.
+  single-flight Dashboard disk coordinator with an injected clock and request function.
+  Wire its visible triggers in 1e.
 
 **Unit acceptance**
 
@@ -139,8 +146,9 @@ refresh and render paths until 1e.
   missing arrays against the pre-change counts, size placeholders and units.
 - Build image and volume references from each consumer kind. Cover ordinary running and stopped
   objects, nodes and Apple builder, a shared parent, a session's distinct image, a volume only
-  a plugin mounts and a running helper with the embedded image. Cover digest aliases, a moved
-  helper tag, a plugin omitted by a failed list and an unknown mount inventory. Prove that
+  a plugin mounts and a running helper whose runtime image is filtered from the published list.
+  Assert hidden runtime images are outside N and M and their bytes remain in `LayersSize`.
+  Cover digest aliases, a moved helper tag, a failed plugin list and unknown mounts. Prove that
   conflicting Docker `Containers` and `RefCount` values do not change the result.
 - With a gated request, prove the disk trigger returns immediately and one read publishes
   the Dashboard snapshot. Run the coordinator tests in 1b and the caller tests from Table 2
@@ -151,12 +159,14 @@ refresh and render paths until 1e.
   can start one immediate read while visible. A successful read clears backoff and replaces
   “Disk sizes unavailable” with the measurement and time. Hiding lets a read finish;
   neither a timer nor a Refresh pressed while hidden starts a read.
-- Gate entry and recovery on the current epoch's full refresh settling the three lists.
+- Gate entry and recovery on a success or failure for each of the three lists in the
+  current epoch, including when separate reads settle them without a full refresh.
   Test sequential first publications and assert one walk after recovery with no follow-up
   from those publications. Test an initial list failure as unknown coverage with no
   comparison. Reenter with an old snapshot and changed inventory. Assert the old time
   and “Updating” through the entry read, and one follow-up only for a change from the
-  newest started read's inventory. Later matching publications must not queue a second walk.
+  newest started read's sets of container IDs, volume names and image IDs. Matching sets
+  with changed status text must not queue a second walk.
 - Test live capacity on the current mount, the snapshot's recorded path while offline,
   loss of that path, a newer successful root replacing it and absent session history.
   Check no root or snapshot is persisted. Keep fallback capacity separate from held memory.
@@ -169,7 +179,9 @@ container bundle, a regular volume and a buildx state volume. Confirm the associ
 observed suffix. Compare reported bytes with a read-only walk using the pin's allocated-size
 rules and with `du -sk`. Record why visible allocation, logical size and unique clone use can
 differ. Verify plugin exclusions and data-volume capacity. Compare unused accounting against
-`/images/json` and the full inventory in RD-105, including the helper's image. If a number cannot
+the app's filtered image list and the consumer inventory in RD-105. Check that the vminit,
+builder shim and DNS helper images are outside N and M while their bytes remain in
+`LayersSize`. If a number cannot
 be reconciled, fix its basis or render it unavailable. A remaining subtotal must show coverage.
 
 ### RD-105 — Group consumers and collect references
@@ -179,6 +191,8 @@ be reconciled, fix its basis or render it unavailable. A remaining subtotal must
 - `Sources/ContainerStackCore/DashboardConsumers.swift` (new). Build disjoint VM consumers.
   Reuse `ContainerGroup.swift` and `SharedRuntimesStatus.swift`. Separate addressable VM
   targets from sessions, helpers and unmatched VMs. Resolve disk reference coverage per kind.
+  Define the consumer input value types, including held bytes, in 1b. Parts 1c and 1e
+  supply the measured values. Use fixtures for held values in 1b.
 - `DockerResources.swift`, `DockerAPIClient.swift` and `DockerAPIClient+Resources.swift` in
   the same directory. Decode network labels and named mounts. Expose regular and plugin
   inventory including stopped entries. Retain the session IDs and image references the bridge
@@ -365,7 +379,7 @@ Hold a disk read open and require a recovery monitor tick and a resource action 
 with their busy flags cleared, before publication. Remove a volume with Dashboard visible
 and verify its list publication queues one read. Refresh with Dashboard hidden and prove no
 disk start. Test visible entry, recovery, explicit Refresh and inventory change under backoff.
-Recovery waits for the full refresh lists to settle and starts one walk. Verify entry shows
+Recovery waits for the three current-epoch list outcomes and starts one walk. Verify entry shows
 the old time and “Updating”. A publication that matches the newest started read's inventory
 queues no second walk. Verify a failed list has unknown coverage. Hold a routine status
 read open and verify the held snapshot and helper rows stay visible. A filtered single
@@ -508,12 +522,12 @@ recovery keeps the delay.
 | `DashboardView.swift:251`, window opens | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Opening during backoff cannot bypass it. |
 | `ContainerStackApp.swift:223`, menu-bar opens | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Opening the menu cannot bypass backoff. |
 | `RuntimeViewModel.swift:298`, monitor recovery | Automatic full refresh after publishing recovery. | Keep it automatic. The published recovery trigger waits for the lists. | The tick and list refresh finish without waiting for disk. |
-| `RuntimeViewModel+Lifecycle.swift:163`, Start after helper launch | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Start does not bypass backoff. |
-| `RuntimeViewModel+Lifecycle.swift:180`, Start adopts socket | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Adoption does not bypass backoff. |
-| `RuntimeViewModel+Control.swift:86`, restart with injected health | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | The restart seam does not bypass backoff. |
-| `RuntimeViewModel+Control.swift:88`, restart with live health | Automatic full refresh. | Keep it automatic. No explicit disk trigger. | Restart does not bypass backoff. |
-| Dashboard entry | No section-entry disk trigger. | Queue one visible read after the current epoch's full refresh lists settle. | Reenter with and without a cached snapshot. With a snapshot, show the old time and “Updating”. Backoff still applies. |
-| Published socket recovery | Recovery tick awaits full refresh and disk. | Queue one automatic read while visible after the epoch's full refresh lists settle. | Recovery honors backoff. The first list publications cause no second walk. |
+| `RuntimeViewModel+Lifecycle.swift:163`, Start after helper launch | Automatic full refresh. | Keep it automatic. The published recovery trigger waits for the lists. | Start does not bypass backoff. |
+| `RuntimeViewModel+Lifecycle.swift:180`, Start adopts socket | Automatic full refresh. | Keep it automatic. The published recovery trigger waits for the lists. | Adoption does not bypass backoff. |
+| `RuntimeViewModel+Control.swift:86`, restart with injected health | Automatic full refresh. | Keep it automatic. The published recovery trigger waits for the lists. | The restart seam does not bypass backoff. |
+| `RuntimeViewModel+Control.swift:88`, restart with live health | Automatic full refresh. | Keep it automatic. The published recovery trigger waits for the lists. | Restart does not bypass backoff. |
+| Dashboard entry | No section-entry disk trigger. | Queue one visible read after all three lists have a success or failure in the current epoch. | Reenter with and without a cached snapshot. With a snapshot, show the old time and “Updating”. Backoff still applies. |
+| Published socket recovery | Recovery tick awaits full refresh and disk. | Queue one automatic read while visible after all three lists have a success or failure in the current epoch. | Recovery honors backoff. The first list publications cause no second walk. |
 | Successful container, image or volume inventory publication | Updates the list. | While visible, a difference from the newest started read's inventory queues one read. A list without a current-epoch success contributes unknown coverage. | A visible volume removal queues one read. A matching list or unknown baseline causes no second read. |
 | `CStackCLI/CStackCommands.swift:127-133`, `cstack df` | Reads through the shared disk decoder and prints the counts and image size. | Unchanged output and independent request. | Stdout golden for both populated and missing arrays. |
 | All other actions and callers | Keep their own action, full refresh or list behavior. | Unchanged. No direct disk trigger. The next differing successful inventory publication can queue a visible read. | Compose Up has no action trigger. Its changes can appear at the next image or volume tick. Confirm the snapshot time remains visible until publication. |
@@ -538,6 +552,21 @@ check reads the newer published list.
 | `refreshNetworks` (`RuntimeViewModel+Resources.swift:72`) | `RuntimeViewModel.swift:315,476`; `RuntimeViewModel+Resources.swift:178,193`. | Unchanged, except that an older success is dropped. | A late success cannot restore old routes. An older failure still reports its error under the epoch guard. |
 | Dashboard inventory consumer, new | Reads the published lists. | No direct requests for these four lists. | Opening Dashboard adds zero requests for them. |
 | CLI image list, `CStackCLI/CStackCommands.swift:66` | Independent CLI request. | Unchanged. | CLI remains independent. |
+
+
+Other readers of the element types changed in 1b keep their existing request and publication behavior.
+
+| Call site | Today | Change | Test |
+| --- | --- | --- | --- |
+| `CStackCLI/CStackCommands.swift:24` | Lists container summaries for CLI rows. | Decode added fields when present. Keep the command output. | Old and extended replies give the same displayed IDs, names, images and states. |
+| `CStackCLI/CStackCommands.swift:103` | Lists volume summaries for CLI rows. | Keep list and output behavior with optional added fields. | Old and extended replies give the same name, driver and mount point. |
+| `CStackCLI/CStackCommands.swift:119` | Lists network summaries for CLI rows. | Accept optional labels. Keep displayed columns. | A labeled network gives the same row as a reply without labels. |
+| `ContainerStackCore/BuilderIdleStop.swift:179` | Lists running containers and selects buildx IDs by name and command. | Keep the current list path and selection. | Missing or present new fields select the same builder IDs. |
+| `ContainerStackCore/SharedContainerSweep.swift:20` | Lists all containers for shared-runtime cleanup. | Keep list and cleanup behavior. | Legacy and extended replies select the same owned leftovers. |
+| `ContainerStackCore/DockerAPIClient+Resources.swift:203` | Decodes one volume after create. | Keep the result type with optional usage data. | A create reply without usage data still decodes. |
+| `ContainerStackCore/DockerAPIClient+Resources.swift:259` | Decodes the filtered cluster node list with retry. | Keep request and retry behavior. | A legacy node without added fields still decodes. |
+| `ContainerStackCore/DockerAPIClient+Resources.swift:310` | Decodes the running Apple builder list and returns IDs. | Keep that path separate from the new Dashboard list with stopped entries. | Optional added fields leave the running IDs unchanged. |
+| `ContainerStackCore/DockerAPIClient+Resources.swift:319` | Decodes the cluster node list with a caller-provided timeout. | Keep the timeout and result type. | Decode legacy and extended replies through the timed path. |
 
 ## Evidence and merge gates
 

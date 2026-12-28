@@ -494,7 +494,8 @@ public actor DockerAPIClient {
         guard let dashboardTransport else { throw DockerAPIError.invalidRequestBody }
         let response = try await Self.exchange(
             transport: dashboardTransport, method: "GET", path: path, body: nil, timeout: timeout)
-        if let length = response.headers["content-length"].flatMap(UInt64.init),
+        if response.headers["transfer-encoding"] == nil,
+            let length = response.headers["content-length"].flatMap(UInt64.init),
             response.body.count < length
         {
             throw URLError(.networkConnectionLost)

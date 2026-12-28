@@ -148,6 +148,18 @@ struct DashboardClientTests {
     }
 
     @Test
+    func chunkedDashboardReplyUsesTransferEncodingInsteadOfContentLength() async throws {
+        let reply = Data(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 42\r\n\r\n2\r\nOK\r\n0\r\n\r\n".utf8
+        )
+        let transport = StubDockerTransport(responses: [reply])
+        let client = DockerAPIClient(transport: transport, dashboardTransport: transport)
+        let response = try await client.dashboardRead(path: "/_ping")
+
+        #expect(response.body == Data("OK".utf8))
+    }
+
+    @Test
     func decodesValidFileCache() throws {
         let body = Data(
             """

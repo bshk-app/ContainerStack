@@ -1,5 +1,21 @@
 import Foundation
 
+enum DockerHTTPRequest {
+    static func bytes(method: String, path: String, body: Data?) -> Data {
+        var headers = [
+            "\(method) \(path) HTTP/1.1",
+            "Host: localhost",
+            "Connection: close",
+            "Accept: application/json",
+        ]
+        if let body {
+            headers.append("Content-Type: application/json")
+            headers.append("Content-Length: \(body.count)")
+        }
+        return Data((headers.joined(separator: "\r\n") + "\r\n\r\n").utf8) + (body ?? Data())
+    }
+}
+
 public struct DockerHTTPResponse: Equatable, Sendable {
     public let statusCode: Int
     public let headers: [String: String]
@@ -142,5 +158,29 @@ public enum DockerHTTPResponseParser {
             decoded.append(data[offset..<chunkEnd])
             offset = chunkEnd + 2
         }
+    }
+}
+
+extension DockerAPIClient {
+    static func requireSuccessful(_ response: DockerHTTPResponse) throws -> DockerHTTPResponse {
+        guard (200..<300).contains(response.statusCode) else {
+            throw DockerAPIError.httpStatus(response.statusCode, message: failureMessage(in: response.body))
+        }
+        return response
+    }
+
+    /// Docker error bodies are `{"message": "..."}` and socktainer matches that shape (#18). A few of
+    /// its routes still answer with bare text, so fall back to the body itself rather than dropping a
+    /// sentence that was written for the person reading it.
+    static func failureMessage(in body: Data) -> String? {
+        struct Failure: Decodable { let message: String? }
+        if let decoded = try? JSONDecoder().decode(Failure.self, from: body),
+            let message = decoded.message?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !message.isEmpty
+        {
+            return message
+        }
+        let text = String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty || text.count > 500 ? nil : text
     }
 }

@@ -71,7 +71,7 @@ public struct MemoryCommitment: Equatable, Sendable {
         limits.compactMap { $0 }.filter { $0 > 0 }
     }
 
-    private static func sum(_ values: [Int64]) -> Int64 {
+    static func sum(_ values: [Int64]) -> Int64 {
         values.reduce(Int64.zero) { total, value in
             let (sum, overflow) = total.addingReportingOverflow(value)
             return overflow ? Int64.max : sum

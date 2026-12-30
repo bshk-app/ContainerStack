@@ -255,7 +255,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
         let memory = member(sample, live: live)
         return ResourceDashboardRow(
             id: sample.name, name: sample.name, target: target,
-            stats: failed ? .failed : (live ? .measured : .measuring), cpu: live ? sample.cpu : nil,
+            stats: failed ? .failed : (live ? .measured : .measuring), cpu: live && hasRates ? sample.cpu : nil,
             held: lost || self == .unknownRoot ? nil : .init(bytes: mb(sample.held)), heldUnreadable: lost,
             used: memory.measurement.usedBytes.map { .init(bytes: $0) }, guestBar: memory.measurement.bar,
             size: memory.size,

@@ -261,7 +261,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
         case .failed: "No data"
         case .helper: "—"
         case .unmatched: "Not measured"
-        case .measured: cpu.map { (partialCPU ? "≥ " : "") + String(format: "%.2f", $0) } ?? "—"
+        case .measured: cpu.map { (partialCPU ? "≥ " : "") + String(format: "%.2f", $0) } ?? ""
         }
     }
 

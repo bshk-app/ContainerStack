@@ -65,4 +65,11 @@ struct DashboardViewBehaviorTests {
         failed.hasSample = true
         #expect(failed.statusText == "No data")
     }
+    @Test func firstReplyLeavesAllRatesBlank() {
+        let row = ResourceDashboardRow(id: "vm", name: "vm", used: .init(bytes: 24))
+        #expect(row.memoryText.contains("24 B"))
+        #expect(row.cpuText.isEmpty)
+        #expect(row.transferText(.network).isEmpty)
+        #expect(row.transferText(.io).isEmpty)
+    }
 }

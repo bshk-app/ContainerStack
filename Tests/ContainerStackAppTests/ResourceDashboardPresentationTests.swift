@@ -29,6 +29,7 @@ struct ResourceDashboardPresentationTests {
         #expect(first.cpuText == "Measuring")
         let second = try api(.second)
         #expect(second.memoryText == "604 MB / 1 GB")
+        #expect(second.cpuText.isEmpty)
         #expect(second.transferText(.network).isEmpty)
         #expect(second.transferText(.io).isEmpty)
         let cluster = try #require(ResourceDashboardFixture.busy.state.running.first { $0.name == "dev" })

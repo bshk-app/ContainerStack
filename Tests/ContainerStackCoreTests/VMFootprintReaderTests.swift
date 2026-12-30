@@ -137,19 +137,54 @@ import Testing
         #expect(scan.issues.isEmpty)
     }
 
-    @Test func descriptorsWithoutPathsDoNotHideInRootOrForeignVMs() {
+    @Test func unreadableBundlePathsLeaveVMUnverified() throws {
         let fake = boundary()
-        fake.pids = [1, 2]
-        fake.descriptors = [1, 2, 3]
-        fake.paths[2] = [1: "/foreign/rootfs.ext4"]
+        fake.descriptors = [1, 2]
+        fake.paths = [:]
 
         let scan = VMFootprintReader(boundary: fake).scan(root: root)
-        #expect(scan.processes.map(\.owner) == [.verified("ab")])
-        #expect(scan.processes.first?.paths == ["\(root)/containers/ab/rootfs.ext4"])
-        #expect(scan.processes.first?.footprint == .success(4096))
+        let process = try #require(scan.processes.first)
+        #expect(process.owner == .unverified)
+        #expect(process.footprint == nil)
+        #expect(scan.outsideRootCount == 0)
+        #expect(scan.issues.map(\.pid) == [1])
+        #expect(fake.footprintReads.isEmpty)
+    }
+
+    @Test func readableForeignPathsConfirmOutsideRoot() {
+        let fake = boundary()
+        fake.paths = [1: [1: "/foreign/rootfs.ext4"]]
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
         #expect(scan.outsideRootCount == 1)
+        #expect(scan.processes.isEmpty)
         #expect(scan.issues.isEmpty)
-        #expect(fake.footprintReads == [1])
+        #expect(fake.footprintReads.isEmpty)
+    }
+
+    @Test func readableInRootPathKeepsOwnerDespiteUnreadableDescriptor() throws {
+        let fake = boundary()
+        fake.descriptors = [1, 2]
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        let process = try #require(scan.processes.first)
+        #expect(process.owner == .verified("ab"))
+        #expect(process.footprint == .success(4096))
+        #expect(scan.outsideRootCount == 0)
+        #expect(scan.issues.isEmpty)
+    }
+
+    @Test func closedDescriptorsDoNotPreventOutsideRootCount() {
+        let fake = boundary()
+        fake.descriptors = [1, 2]
+        fake.paths = [:]
+        fake.closedDescriptors = [1, 2]
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        #expect(scan.outsideRootCount == 1)
+        #expect(scan.processes.isEmpty)
+        #expect(scan.issues.isEmpty)
+        #expect(fake.footprintReads.isEmpty)
     }
 
     @Test func stalePathsProveRootAndOnlyCurrentPathsProveOwners() throws {
@@ -268,6 +303,7 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
     var bsdNames: [Int32: String] = [:]
     var canonicalPaths: [String: String] = [:]
     var descriptors: [Int32]?
+    var closedDescriptors: Set<Int32> = []
     var finalIdentity: Result<Identity, Failure>?
     var footprint: Result<UInt64, Failure> = .success(4096)
     var enumerationFailure: Failure?
@@ -316,6 +352,12 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
         pathReads.append(descriptor)
         guard let path = paths[pid]?[descriptor] else { return nil }
         return .init(path: path, isCurrent: staleDescriptors[pid]?.contains(descriptor) != true)
+    }
+
+    func readVnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VMFootprintReader.VnodePath? {
+        if closedDescriptors.contains(descriptor) { return nil }
+        guard let path = vnodePath(pid, descriptor: descriptor) else { throw .invalidPath("") }
+        return path
     }
 
     func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64 {

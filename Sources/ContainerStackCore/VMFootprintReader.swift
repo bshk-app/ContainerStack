@@ -37,6 +37,7 @@ public struct VMFootprintReader {
         func executable(_ pid: Int32) throws(Failure) -> String
         func vnodeDescriptors(_ pid: Int32) throws(Failure) -> [Int32]
         func vnodePath(_ pid: Int32, descriptor: Int32) -> VnodePath?
+        func readVnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VnodePath?
         func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64
     }
 
@@ -132,18 +133,18 @@ public struct VMFootprintReader {
     private func inspectVM(_ identity: Identity, rule: BundleRule, scan: inout Scan) {
         let pid = identity.pid
         let paths: [VnodePath]
-        let pathFailure: Failure?
+        let readFailure: Failure?
         do {
-            paths = try readPaths(pid)
-            pathFailure = nil
+            (paths, readFailure) = try readPaths(pid)
         } catch {
             guard error != .processGone else { return }
             paths = []
-            pathFailure = error
+            readFailure = error
         }
 
-        let pathsComplete = pathFailure == nil
         let inRoot = paths.filter { rule.contains($0.path) }
+        let pathFailure = inRoot.isEmpty ? readFailure : nil
+        let pathsComplete = pathFailure == nil
         let currentNames = Set(inRoot.lazy.filter(\.isCurrent).map(\.path))
         let matches = currentNames.sorted().compactMap { path in
             rule.nativeID(for: path).map { (id: $0, path: path) }
@@ -194,9 +195,21 @@ public struct VMFootprintReader {
         }
     }
 
-    private func readPaths(_ pid: Int32) throws(Failure) -> [VnodePath] {
+    private func readPaths(_ pid: Int32) throws(Failure) -> ([VnodePath], Failure?) {
         let descriptors = try boundary.vnodeDescriptors(pid)
-        return Set(descriptors).sorted().compactMap { boundary.vnodePath(pid, descriptor: $0) }
+        var paths: [VnodePath] = []
+        var firstFailure: Failure?
+        for descriptor in Set(descriptors).sorted() {
+            do {
+                if let path = try boundary.readVnodePath(pid, descriptor: descriptor) {
+                    paths.append(path)
+                }
+            } catch {
+                if error == .processGone { throw error }
+                if firstFailure == nil { firstFailure = error }
+            }
+        }
+        return (paths, firstFailure)
     }
 
     private func canonicalPath(_ path: String) throws(Failure) -> String {
@@ -226,5 +239,14 @@ public struct VMFootprintReader {
             else { return nil }
             return String(relative[relative.startIndex + 1])
         }
+    }
+}
+
+extension VMFootprintReader.Boundary {
+    public func readVnodePath(
+        _ pid: Int32, descriptor: Int32
+    ) throws(VMFootprintReader.Failure) -> VMFootprintReader.VnodePath? {
+        guard let path = vnodePath(pid, descriptor: descriptor) else { throw .invalidPath("") }
+        return path
     }
 }

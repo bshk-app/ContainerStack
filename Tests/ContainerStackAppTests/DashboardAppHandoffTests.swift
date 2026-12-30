@@ -605,7 +605,7 @@ struct DashboardAppHandoffTests {
         "second": .init(bytes: 64, startIdentity: "second-pid"),
     ]
 
-    private func makeModel(
+    func makeModel(
         clock: DashboardIntegrationClock, transport: DashboardIntegrationTransport, gate: StepGates,
         held: [String: DashboardHeldVM] = heldWorkers, disk: DashboardDiskCoordinator? = nil
     ) -> RuntimeViewModel {

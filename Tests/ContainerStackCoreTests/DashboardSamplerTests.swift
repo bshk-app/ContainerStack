@@ -95,6 +95,21 @@ struct DashboardSamplerTests {
         #expect(next.measurements[newcomer]?.rates.cpuCores == nil)
     }
 
+    @Test func firstTargetAfterEmptySamplesBeforeTheOldDeadline() async throws {
+        let clock = DashboardTestClock()
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8, request: { Self.stats($0, at: 0) })
+        let first = Self.vm("first")
+        await sampler.configure(runtime: "runtime", visible: true, targets: [first])
+        _ = try #require(await sampler.sample())
+        clock.advance(1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: [])
+        let second = Self.vm("second")
+        await sampler.configure(runtime: "runtime", visible: true, targets: [second])
+        let round = try #require(await sampler.sample())
+        #expect(round.measurements[second]?.stats != nil)
+    }
+
     @Test
     func allTargetsTimeOutAndRecoverIndependentlyWithoutRetryStorm() async throws {
         let clock = DashboardTestClock()

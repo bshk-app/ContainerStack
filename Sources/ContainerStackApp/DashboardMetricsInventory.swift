@@ -10,6 +10,8 @@ struct DashboardMetricsInventory: Equatable {
     var nodes: [DockerContainerSummary]?
     var failedLists: Set<RuntimeViewModel.DashboardList> = []
 
+    var hasContainerListOutcome: Bool { containers != nil || failedLists.contains(.containers) }
+
     var forDiskCoverage: Self {
         var filtered = self
         if failedLists.contains(.containers) { filtered.containers = nil }

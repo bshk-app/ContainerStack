@@ -69,10 +69,12 @@ extension DashboardMetricsModel {
         let metrics = consumers.metrics
         let rows = consumers.running(sortedBy: .cpu)
         let missing = rows.flatMap(Self.missingCPU)
-        let now = sources.now()
+        let now = chartTime ?? sources.now()
         var pointsByAge: [Int: ResourceDashboardBudgets.ChartPoint] = [:]
         for point in round?.history ?? [] {
-            let age = Int(max(0, (now - point.time).components.seconds))
+            let elapsed = now - point.time
+            guard elapsed <= .seconds(300) else { continue }
+            let age = Int(max(0, elapsed.components.seconds))
             pointsByAge[age] = .init(secondsAgo: age, cores: point.cores)
         }
         let points = pointsByAge.values.sorted { $0.secondsAgo > $1.secondsAgo }
@@ -98,7 +100,7 @@ extension DashboardMetricsModel {
             used: Self.value(guest.usedBytes, complete: guest.usageComplete),
             cache: Self.value(guest.fileCacheBytes, complete: guest.usageComplete),
             configured: Self.value(metrics.configured.bytes, complete: configured.unknownCount == 0),
-            measuring: round == nil && !targets.isEmpty,
+            measuring: !targets.isEmpty && (round?.measurements.isEmpty ?? true),
             helperCoverage: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperCoverage,
             warning: DashboardCopy.commitmentWarning(configured.band),
             sizeNote: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperSizeNote,

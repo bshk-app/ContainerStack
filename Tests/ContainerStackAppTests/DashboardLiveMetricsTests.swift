@@ -580,7 +580,8 @@ actor DashboardIntegrationTransport: DockerAPITransport {
                 : "[]"
             return reply(body: body)
         }
-        if path.contains("/stats?"), let id = path.split(separator: "/").dropLast().last.map(String.init) {
+        if path.contains("/stats?"), let name = path.split(separator: "/").dropLast().last.map(String.init) {
+            let id = name == "buildkit" && builderPresent ? "builder" : name
             samples += 1
             samplesByID[id, default: 0] += 1
             let sample = samplesByID[id, default: 0]
@@ -616,7 +617,8 @@ actor DashboardIntegrationTransport: DockerAPITransport {
             case .timeout: throw UnixSocketError.timedOut
             case .notFound, nil: return reply(body: "{}", status: 404)
             case .limit(let size):
-                return reply(body: #"{"Id":"\#(id)","HostConfig":{"Memory":\#(size)}}"#)
+                let dockerID = id == "buildkit" && builderPresent ? "builder" : id
+                return reply(body: #"{"Id":"\#(dockerID)","HostConfig":{"Memory":\#(size)}}"#)
             }
         }
         return reply(body: "{}", status: 404)

@@ -59,6 +59,7 @@ final class DashboardMetricsModel {
     private(set) var builders: [DockerContainerSummary]?
     private(set) var capacity: DashboardDiskCapacity.Space?
     private(set) var round: DashboardRound?
+    private(set) var chartTime: ContinuousClock.Instant?
     private(set) var sizes: [DashboardVM: DashboardMemory.Size] = [:]
     private var liveRoot: URL?
     private var requiredStatusStart: ContinuousClock.Instant?
@@ -81,6 +82,7 @@ final class DashboardMetricsModel {
     @ObservationIgnored private var builderTask: Task<Void, Never>?
     @ObservationIgnored private var hostTask: Task<Void, Never>?
     @ObservationIgnored private var samplingRevision = 0
+    @ObservationIgnored private var samplingConfiguration: Task<Void, Never>?
     private(set) var inspectBackoff: [DashboardVM: DashboardInspectBackoff] = [:]
     @ObservationIgnored private var inspectTasks: [DashboardVM: Task<Void, Never>] = [:]
 
@@ -113,8 +115,9 @@ final class DashboardMetricsModel {
 
     func setInventory(_ inventory: DashboardMetricsInventory) {
         let previous = targets
+        let hadContainerListOutcome = self.inventory.hasContainerListOutcome
         self.inventory = inventory
-        if targets != previous { configureSampling() }
+        if targets != previous || inventory.hasContainerListOutcome != hadContainerListOutcome { configureSampling() }
     }
 
     func setHost(_ host: DashboardHostMetrics?) {
@@ -305,7 +308,9 @@ final class DashboardMetricsModel {
         let now = sources.now
         ticker = Task { [weak self] in
             while !Task.isCancelled {
-                let deadline = now() + .seconds(5)
+                let time = now()
+                let deadline = time + .seconds(5)
+                if let self, targets.isEmpty, round?.history.isEmpty == false { chartTime = time }
                 self?.checkStatus()
                 self?.scanHost()
                 self?.startBuilderList()
@@ -387,7 +392,8 @@ final class DashboardMetricsModel {
             for await round in rounds {
                 guard !Task.isCancelled, let self else { return }
                 guard await sampler.isCurrent(round), isResourceDashboardVisible,
-                    round.runtime == samplingIdentity, runtime.canReadSocket, !Task.isCancelled
+                    round.runtime == samplingIdentity, runtime.canReadSocket,
+                    round.measurements.isEmpty || !targets.isEmpty, !Task.isCancelled
                 else { continue }
                 self.publishRound(round)
             }
@@ -396,9 +402,15 @@ final class DashboardMetricsModel {
 
     private func configureSampling() {
         let selected = isResourceDashboardVisible && runtime.canReadSocket && initialSampling == .ready
+        let shouldSample = selected && inventory.hasContainerListOutcome
         let identity = samplingIdentity
         let inspectIdentity = "\(identity):\(inspectRevision)"
         let targets = targets
+        if targets.isEmpty {
+            if round?.measurements.isEmpty == false { round = nil }
+        } else {
+            chartTime = nil
+        }
         sizes = sizes.filter { targets.contains($0.key) }
         inspectBackoff = inspectBackoff.filter { targets.contains($0.key) }
         for vm in inspectTasks.keys where !targets.contains(vm) {
@@ -406,12 +418,16 @@ final class DashboardMetricsModel {
         }
         samplingRevision += 1
         let revision = samplingRevision
-        Task { [weak self, sampler, inspect] in
-            guard self?.samplingRevision == revision else { return }
-            await sampler.configure(runtime: identity, visible: selected, targets: targets)
-            guard self?.samplingRevision == revision else { return }
+        let previous = samplingConfiguration
+        samplingConfiguration = Task { [weak self, sampler, inspect] in
+            await previous?.value
+            guard let self else { return }
+            let clearsVisibleTargets = targets.isEmpty && isResourceDashboardVisible && identity == samplingIdentity
+            guard samplingRevision == revision || clearsVisibleTargets else { return }
+            await sampler.configure(runtime: identity, visible: shouldSample, targets: targets)
+            guard samplingRevision == revision else { return }
             await inspect.configure(runtime: inspectIdentity, visible: selected, targets: targets)
-            guard let self, samplingRevision == revision else { return }
+            guard samplingRevision == revision else { return }
             readyInspectionRevision = revision
             inspectTargets()
         }
@@ -463,6 +479,7 @@ final class DashboardMetricsModel {
         builderTask?.cancel()
         cancelInspects()
         round = nil
+        chartTime = nil
     }
 }
 

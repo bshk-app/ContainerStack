@@ -511,6 +511,9 @@ supply the measured values.
 - Table states follow the measurements. Before a reply use “Measuring” in the CPU cell.
   After one reply show memory, keep “Measuring” in CPU and show “—” in Network and Disk I/O
   until rates are available. A row with no running VM shows “—” in CPU with no bar.
+  With no stats target, the CPU header shows “Not measured” and guest memory does not show
+  “Measuring”. When the busy layout is shown and the app reads no stats, as with a foreign
+  bridge, VM rows show “—” for CPU and guest use, with no CPU bar. The runtime strip stays.
   Failed rows say “No data” for stats and retain held and size.
   Mark partial subtotals and name missing CPU contributors. Show CPU chart gaps. For unreadable
   held values show “—” and name missing owners. With an unknown root, hide Held on Mac,

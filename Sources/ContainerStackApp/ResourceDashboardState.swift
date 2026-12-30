@@ -131,8 +131,12 @@ struct ResourceDashboardBudgets: Sendable {
         var missing: [String] = []
         var points: [ChartPoint] = []
         var hasSample = false
+        var hasStatsTargets = true
 
-        var statusText: String { hasSample ? "No data" : DashboardCopy.measuring }
+        var statusText: String {
+            guard hasStatsTargets else { return "Not measured" }
+            return hasSample ? "No data" : DashboardCopy.measuring
+        }
         var uncountedVMs: [String] { used == nil ? [] : missing }
     }
 
@@ -279,6 +283,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     var target: ResourceDashboardTarget?
     var children: [Self] = []
     var expanded = false
+    var canReadStats = true
     var stats: Stats = .measured
     var cpu: Double?
     var held: ResourceDashboardValue?
@@ -307,9 +312,9 @@ struct ResourceDashboardRow: Identifiable, Sendable {
         return order == .orderedSame ? left.id < right.id : order == .orderedAscending
     }
 
-    var displayedCPU: Double? { stats == .measured ? cpu : nil }
-    var displayedGuestBar: DashboardMemory.GuestBar? { stats == .measured ? guestBar : nil }
-    var displayedUsed: ResourceDashboardValue? { stats == .measured ? used : nil }
+    var displayedCPU: Double? { canReadStats && stats == .measured ? cpu : nil }
+    var displayedGuestBar: DashboardMemory.GuestBar? { canReadStats && stats == .measured ? guestBar : nil }
+    var displayedUsed: ResourceDashboardValue? { canReadStats && stats == .measured ? used : nil }
     var instruction: String? { stop?.text }
     var searchText: String {
         [name, subtitle, searchImage == subtitle ? nil : searchImage, contents, instruction]
@@ -317,7 +322,8 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     }
 
     var cpuText: String {
-        switch stats {
+        guard canReadStats else { return "—" }
+        return switch stats {
         case .measuring: DashboardCopy.measuring
         case .failed: "No data"
         case .helper, .notRunning: "—"
@@ -349,6 +355,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     }
 
     func transferText(_ column: ResourceDashboardColumns) -> String {
+        guard canReadStats else { return "—" }
         let value = column == .io ? io : network
         if stats == .measured, let value { return value.shortPrefix + ResourceDashboardFormat.rate(value.bytes) }
         if column == .network, networkUnmeasured, cpu != nil { return "Not measured" }
@@ -360,7 +367,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
         if columns.contains(.held), heldUnreadable { details.append("The process of this VM could not be read") }
         if nearLimit { details.append("Near memory limit") }
         if let instruction { details.append(instruction) }
-        if !columns.contains(.io), columns.contains(.network), stats == .measured, let io {
+        if canReadStats, !columns.contains(.io), columns.contains(.network), stats == .measured, let io {
             details.append("Disk I/O \(io.shortPrefix)\(ResourceDashboardFormat.rate(io.bytes))")
         }
         return details.joined(separator: ". ")

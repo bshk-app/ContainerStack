@@ -173,14 +173,12 @@ final class DashboardMetricsModel {
             builders = nil
             hasCurrentBuilders = false
             round = nil
-            if changedIdentity || changedSocket {
-                initialSampling = isResourceDashboardVisible ? .status : .ready
-                hasCurrentHost = false
-                host = nil
-                liveRoot = nil
-                acceptedStatusStart = nil
-                sizes = [:]
-            }
+            initialSampling = isResourceDashboardVisible ? .status : .ready
+            hasCurrentHost = false
+            host = nil
+            liveRoot = nil
+            acceptedStatusStart = nil
+            sizes = [:]
             cancelInspects()
             configureSampling()
             requestBuilders()

@@ -3,18 +3,21 @@ import Foundation
 
 extension DashboardMetricsModel {
     func presentation(runtime: RuntimeState, inventoryError: String? = nil) -> ResourceDashboardState {
+        let canReadStats = Runtime(state: runtime).canReadSocket
+        let localHost = !runtime.isHealthy || canReadStats || hasCurrentHost ? host : nil
         let diskInventory = runtime.isHealthy ? inventory.forDiskCoverage : DashboardMetricsInventory()
-        let references = diskInventory.references(builders: runtime.isHealthy ? builders : nil, host: host)
+        let references = diskInventory.references(builders: runtime.isHealthy ? builders : nil, host: localHost)
         let accounting = disk.snapshot.map {
             DashboardDiskAccounting(
                 snapshot: $0.usage, containers: diskInventory.containers,
                 references: references, publishedVolumes: diskInventory.volumes)
         }
         let consumers = inventory.consumers(
-            builders: builders, host: host, diskBytes: accounting?.containerBytes ?? [:], guest: guestMeasurements)
+            builders: builders, host: localHost, diskBytes: accounting?.containerBytes ?? [:],
+            guest: canReadStats ? guestMeasurements : [:])
         let count = consumers.runningVMCount
         let helperCount = consumers.runningHelperCount
-        let rootKnown = host != nil
+        let rootKnown = localHost != nil
         let idleConfirmed =
             runtime == .running && hasCurrentHost && hasCurrentBuilders
             && host?.complete == true && consumers.inventoryComplete && inventory.failedLists.isEmpty
@@ -26,16 +29,16 @@ extension DashboardMetricsModel {
         } else if idleConfirmed && count == helperCount {
             layout = .helpers
         } else {
-            layout = .busy(budgets(consumers))
+            layout = .busy(budgets(consumers, rootKnown: rootKnown, canReadStats: canReadStats))
         }
         let running = consumers.running(sortedBy: .cpu)
-        let displayedRows = rowLayout(running, layout: layout)
+        let displayedRows = rowLayout(running, layout: layout, canReadStats: canReadStats)
         let stopped = consumers.stopped
         let helperNote = helperCount == 0 ? nil : DashboardCopy.helperNote
         return ResourceDashboardState(
             layout: layout, strip: strip(runtime, layout: layout, consumers: consumers), running: displayedRows,
             runningSummary: DashboardCopy.vmCount(count, helpers: helperCount),
-            stopped: stopped.map { projectRow($0, stopped: true) },
+            stopped: stopped.map { projectRow($0, canReadStats: canReadStats, stopped: true) },
             stoppedSummary: stoppedSummary(stopped),
             disk: diskPresentation(
                 accounting, unusedImages: references.unusedImages(diskInventory.images), runtime: runtime,
@@ -65,7 +68,9 @@ extension DashboardMetricsModel {
             })
     }
 
-    private func budgets(_ consumers: DashboardConsumers) -> ResourceDashboardBudgets {
+    private func budgets(
+        _ consumers: DashboardConsumers, rootKnown: Bool, canReadStats: Bool
+    ) -> ResourceDashboardBudgets {
         let metrics = consumers.metrics
         let rows = consumers.running(sortedBy: .cpu)
         let missing = rows.flatMap(Self.missingCPU)
@@ -80,7 +85,8 @@ extension DashboardMetricsModel {
         let points = pointsByAge.values.sorted { $0.secondsAgo > $1.secondsAgo }
         let hostMemory = sources.hostMemory()
         let guest = metrics.guest
-        let members = Array(targets)
+        let members = canReadStats ? Array(targets) : []
+        let hasStatsTargets = !members.isEmpty
         let unknownInventory = inventory.containers == nil || inventory.nodes == nil || builders == nil
         let unmeasured = max(
             unknownInventory ? 1 : 0, consumers.runningVMCount - consumers.runningHelperCount - members.count)
@@ -96,11 +102,12 @@ extension DashboardMetricsModel {
         let missingNames = Dictionary(missingHeld.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             .values.sorted()
         let memory = ResourceDashboardBudgets.Memory(
-            host: hostMemory ?? 0, held: heldTotal(consumers), rootKnown: host != nil, missing: missingNames,
+            host: hostMemory ?? 0, held: rootKnown ? heldTotal(consumers) : nil, rootKnown: rootKnown,
+            missing: missingNames,
             used: Self.value(guest.usedBytes, complete: guest.usageComplete),
             cache: Self.value(guest.fileCacheBytes, complete: guest.usageComplete),
             configured: Self.value(metrics.configured.bytes, complete: configured.unknownCount == 0),
-            measuring: !targets.isEmpty && (round?.measurements.isEmpty ?? true),
+            measuring: hasStatsTargets && (round?.measurements.isEmpty ?? true),
             helperCoverage: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperCoverage,
             warning: DashboardCopy.commitmentWarning(configured.band),
             sizeNote: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperSizeNote,
@@ -109,7 +116,7 @@ extension DashboardMetricsModel {
         return ResourceDashboardBudgets(
             cpu: .init(
                 hostCores: sources.hostCores, used: metrics.cpuCores, missing: missing, points: points,
-                hasSample: allStatsFailed),
+                hasSample: hasStatsTargets && allStatsFailed, hasStatsTargets: hasStatsTargets),
             memory: memory)
     }
 
@@ -163,10 +170,11 @@ extension DashboardMetricsModel {
     }
 
     private func rowLayout(
-        _ rows: [DashboardConsumerRow], layout: ResourceDashboardState.Layout
+        _ rows: [DashboardConsumerRow], layout: ResourceDashboardState.Layout, canReadStats: Bool
     ) -> [ResourceDashboardRow] {
-        guard case .helpers = layout else { return rows.map { projectRow($0) } }
-        return rows.filter { $0.runningHelperCount > 0 }.map { projectRow($0) }.sorted { left, right in
+        guard case .helpers = layout else { return rows.map { projectRow($0, canReadStats: canReadStats) } }
+        return rows.filter { $0.runningHelperCount > 0 }.map { projectRow($0, canReadStats: canReadStats) }.sorted {
+            left, right in
             let leftGroup = Self.helperRowGroup(left)
             let rightGroup = Self.helperRowGroup(right)
             if leftGroup != rightGroup { return leftGroup < rightGroup }
@@ -180,7 +188,8 @@ extension DashboardMetricsModel {
     }
 
     private func projectRow(
-        _ row: DashboardConsumerRow, cluster: String? = nil, stack: String? = nil, stopped: Bool = false
+        _ row: DashboardConsumerRow, canReadStats: Bool, cluster: String? = nil, stack: String? = nil,
+        stopped: Bool = false
     ) -> ResourceDashboardRow {
         let metrics = row.metrics
         let containerID = row.id.hasPrefix("container:") ? String(row.id.dropFirst("container:".count)) : nil
@@ -188,12 +197,12 @@ extension DashboardMetricsModel {
         let sample = vm.flatMap { round?.measurements[$0] }
         let children = row.children.map {
             projectRow(
-                $0, cluster: row.kind == .cluster ? row.name : nil,
+                $0, canReadStats: canReadStats, cluster: row.kind == .cluster ? row.name : nil,
                 stack: row.kind == .compose ? row.name : nil, stopped: stopped)
         }
         let guestChildren = zip(row.children, children)
             .filter { $0.0.runningVMCount > $0.0.runningHelperCount }.map { $0.1 }
-        let configured = sizeForRow(row, vm: vm, guestChildren: guestChildren)
+        let configured = canReadStats ? sizeForRow(row, vm: vm, guestChildren: guestChildren) : (.unknown, false)
         let size = configured.size
         let isGroup = row.kind == .compose || (row.kind == .cluster && cluster == nil)
         let externalNetwork =
@@ -208,7 +217,8 @@ extension DashboardMetricsModel {
             searchImage: containerID == nil ? nil : row.image,
             icon: cluster == nil && stack == nil ? Self.icon(row.kind) : nil,
             target: rowTarget(row, cluster: cluster, containerID: containerID),
-            children: children, stats: statsState(row, sample: sample, guestChildren: guestChildren),
+            children: children, canReadStats: canReadStats,
+            stats: statsState(row, sample: sample, guestChildren: guestChildren),
             cpu: metrics.cpuCores,
             held: Self.value(
                 metrics.heldBytes.flatMap(Int64.init(exactly:)),

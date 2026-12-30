@@ -72,7 +72,12 @@ final class RuntimeViewModel {
     internal(set) var logs: String?
     internal(set) var logsContainerName: String?
     internal(set) var busyResource: String?
-    internal(set) var resourceMessage: String?
+    var resourceMessage: String? {
+        didSet {
+            actionMessageWriteSequence += 1
+            resourceMessageWriteSequence = actionMessageWriteSequence
+        }
+    }
     internal(set) var volumesErrorMessage: String?
     internal(set) var networksErrorMessage: String?
     private(set) var isLoading = false
@@ -104,7 +109,16 @@ final class RuntimeViewModel {
     /// deadline look unchanged. Production always uses `Date.init`.
     var clock: () -> Date = Date.init
 
-    internal(set) var containerMessage: String?
+    var containerMessage: String? {
+        didSet {
+            actionMessageWriteSequence += 1
+            containerMessageWriteSequence = actionMessageWriteSequence
+        }
+    }
+    private var actionMessageWriteSequence = 0
+    private var resourceMessageWriteSequence = 0
+    private(set) var containerMessageWriteSequence = 0
+    var runResultWriteSequence: Int?
     internal(set) var containerOutput: String?
     internal(set) var runtimeMessage: String?
     internal(set) var runtimeLogPath: String?
@@ -163,6 +177,26 @@ final class RuntimeViewModel {
         Task { [weak self] in
             _ = await self?.run(.start, origin: .launch, observed: observed)
         }
+    }
+
+    var overviewActionResult: OverviewActionResult? {
+        let resource = resourceMessage ?? ""
+        if let containerMessage, !containerMessage.isEmpty,
+            resource.isEmpty || containerMessageWriteSequence > resourceMessageWriteSequence
+        {
+            let output = runResultWriteSequence == containerMessageWriteSequence ? containerOutput : nil
+            return OverviewActionResult(message: containerMessage, output: output?.isEmpty == false ? output : nil)
+        }
+        if !resource.isEmpty {
+            return OverviewActionResult(message: resource, output: nil)
+        }
+        return nil
+    }
+
+    func dismissOverviewActionResult() {
+        if containerMessage != Self.checkingRuntimeMessage { containerMessage = nil }
+        if resourceMessage != Self.checkingRuntimeMessage { resourceMessage = nil }
+        containerOutput = nil
     }
 
     var isHealthy: Bool {
@@ -500,5 +534,14 @@ final class RuntimeViewModel {
             guard inventoryEpochIsCurrent(epochAfterClear) else { return }
             applyState(socketResponds: false, missingAppRoot: missingAppRoot)
         }
+    }
+}
+
+struct OverviewActionResult {
+    let message: String
+    let output: String?
+
+    @MainActor var canDismiss: Bool {
+        message != RuntimeViewModel.checkingRuntimeMessage
     }
 }

@@ -94,6 +94,8 @@ struct SystemSettingsView: View {
             SharedRuntimeSettingsSection(settings: sharedRuntimeSettings)
         case .codingAgents:
             CodingAgentsSettingsPane(settings: agentSkill, commandLine: commandLine)
+        case .engine:
+            RuntimeDetails(snapshot: model.snapshot, socketPath: model.socketPath)
         }
     }
 
@@ -221,6 +223,45 @@ extension SettingsPane {
         case .imageBuilder: .package
         case .sharedRuntimes: .layers
         case .codingAgents: .scrollText
+        case .engine: .activity
         }
+    }
+}
+
+struct RuntimeDetails: View {
+    let snapshot: RuntimeHealthSnapshot?
+    let socketPath: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let snapshot {
+                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Docker API").foregroundStyle(.secondary)
+                        Text(snapshot.version.apiVersion ?? "Unknown")
+                    }
+                    GridRow {
+                        Text("Engine").foregroundStyle(.secondary)
+                        Text(snapshot.version.version ?? "Unknown")
+                    }
+                    GridRow {
+                        Text("Architecture").foregroundStyle(.secondary)
+                        Text(snapshot.info.architecture ?? "Unknown")
+                    }
+                    GridRow {
+                        Text("Docker socket").foregroundStyle(.secondary)
+                        Text(socketPath)
+                            .textSelection(.enabled)
+                    }
+                }
+                .font(.callout.monospaced())
+            } else {
+                Text("Start the runtime to see engine details.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 14))
     }
 }

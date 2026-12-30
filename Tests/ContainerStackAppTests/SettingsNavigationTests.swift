@@ -5,6 +5,18 @@ import Testing
 
 @MainActor
 struct SettingsNavigationTests {
+    @Test func restoresEngineFromItsStoredValueAndPlacesItLast() throws {
+        let suite = "SettingsNavigationTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("engine", forKey: SettingsNavigation.selectionKey)
+
+        let selection = SettingsNavigation(defaults: defaults).selection
+        #expect(selection.rawValue == "engine")
+        #expect(selection.title == "Engine")
+        #expect(SettingsPane.allCases.last?.rawValue == "engine")
+    }
+
     @Test func restoresSelectionAndFallsBackForAnUnknownPane() throws {
         let suite = "SettingsNavigationTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

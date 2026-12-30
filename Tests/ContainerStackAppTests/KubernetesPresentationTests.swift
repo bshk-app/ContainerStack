@@ -62,24 +62,12 @@ struct KubernetesPresentationTests {
         doctor.appeared()
         await doctor.inFlight?.value
 
-        _ = NSApplication.shared
         try capture(OverviewView(model: runtime) { _ in }, to: root.appending(path: "overview.png"))
         try capture(DoctorView(doctor: doctor), to: root.appending(path: "doctor.png"))
     }
 
     private func capture(_ view: some View, to output: URL) throws {
-        let theme = AppTheme.resolve(.light)
-        let host = NSHostingView(
-            rootView:
-                view
-                .environment(\.colorScheme, .light)
-                .environment(\.appTheme, theme)
-                .background(theme.windowBackground))
-        host.appearance = NSAppearance(named: .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: 830, height: 720)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: 830, height: 720))
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(bitmap.pixelsWide >= 830)
         #expect(bitmap.pixelsHigh >= 720)

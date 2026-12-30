@@ -327,19 +327,29 @@ private struct ContainerLogsSheet: View {
     let model: RuntimeViewModel
 
     var body: some View {
+        OutputSheet(
+            title: model.logsContainerName.map { "Logs · \($0)" } ?? "Logs",
+            text: model.logs ?? "",
+            close: model.clearLogs)
+    }
+}
+
+private struct OutputSheet: View {
+    let title: String
+    let text: String
+    let close: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(model.logsContainerName.map { "Logs · \($0)" } ?? "Logs")
-                    .font(.headline)
+                Text(title).font(.headline)
                 Spacer()
-                Button("Close") {
-                    model.clearLogs()
-                }
-                .keyboardShortcut(.cancelAction)
+                Button("Close", action: close)
+                    .keyboardShortcut(.cancelAction)
             }
 
             ScrollView {
-                Text(model.logs ?? "")
+                Text(text)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,11 +367,24 @@ private struct ContainerLogsSheet: View {
 struct OverviewView: View {
     let model: RuntimeViewModel
     let open: (DashboardDestination) -> Void
+    @State private var presentedOutput: PresentedOutput?
+
+    private struct PresentedOutput: Identifiable {
+        let id = UUID()
+        let text: String
+    }
 
     var body: some View {
         let clusters = model.clusters.overview
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                if let result = model.overviewActionResult {
+                    OverviewActionStrip(
+                        result: result,
+                        showOutput: { presentedOutput = PresentedOutput(text: $0) },
+                        dismiss: model.dismissOverviewActionResult)
+                }
+
                 RuntimeHero(model: model)
                 ResourceSummary(model: model, clusterCount: clusters?.count, open: open)
 
@@ -371,22 +394,53 @@ struct OverviewView: View {
                     ClusterOverviewCard(rows: rows)
                 }
 
-                if let containerMessage = model.containerMessage {
-                    MessageCard(title: containerMessage, icon: .info, tint: .secondary)
-                }
-
-                if let resourceMessage = model.resourceMessage {
-                    MessageCard(title: resourceMessage, icon: .sparkles, tint: .secondary)
-                }
-
-                if let containerOutput = model.containerOutput {
-                    OutputCard(output: containerOutput)
-                }
-
                 RecentContainers(model: model) { open(.containers) }
-                RuntimeDetails(model: model)
             }
             .padding(28)
+        }
+        .sheet(item: $presentedOutput) { output in
+            OutputSheet(title: "Run Output", text: output.text) { presentedOutput = nil }
+        }
+    }
+}
+
+struct OverviewActionStrip: View {
+    let result: OverviewActionResult
+    let showOutput: (String) -> Void
+    let dismiss: () -> Void
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 12) {
+            LucideIcon(.info)
+                .frame(width: 15, height: 15)
+                .accessibilityHidden(true)
+            Text(result.message)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .help(result.message)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let output = result.output {
+                Button("Show Output") { showOutput(output) }
+                    .fixedSize()
+            }
+            if result.canDismiss {
+                Button(action: dismiss) {
+                    LucideIcon(.close).frame(width: 15, height: 15)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Dismiss")
+                .help("Dismiss")
+            }
+        }
+        .foregroundStyle(theme.textPrimary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(theme.hairline)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -555,45 +609,5 @@ private struct RecentContainers: View {
                 }
             }
         }
-    }
-}
-
-private struct RuntimeDetails: View {
-    let model: RuntimeViewModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Engine")
-                .font(.headline)
-
-            if let snapshot = model.snapshot {
-                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Docker API").foregroundStyle(.secondary)
-                        Text(snapshot.version.apiVersion ?? "Unknown")
-                    }
-                    GridRow {
-                        Text("Engine").foregroundStyle(.secondary)
-                        Text(snapshot.version.version ?? "Unknown")
-                    }
-                    GridRow {
-                        Text("Architecture").foregroundStyle(.secondary)
-                        Text(snapshot.info.architecture ?? "Unknown")
-                    }
-                    GridRow {
-                        Text("Docker socket").foregroundStyle(.secondary)
-                        Text(model.socketPath)
-                            .textSelection(.enabled)
-                    }
-                }
-                .font(.callout.monospaced())
-            } else {
-                Text("Start the runtime from the sidebar to inspect engine details.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 14))
     }
 }

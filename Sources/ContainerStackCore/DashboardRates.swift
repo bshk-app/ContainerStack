@@ -1,6 +1,8 @@
 import Foundation
 
 public struct DashboardRates: Equatable, Sendable {
+    public static var unavailable: Self { Self() }
+
     public var cpuCores: Double?
     public var rxBytesPerSecond: Double?
     public var txBytesPerSecond: Double?

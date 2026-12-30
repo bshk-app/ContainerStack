@@ -33,15 +33,19 @@ struct ResourceDashboardDiskDetail: View {
         HStack(alignment: .bottom, spacing: 36) {
             VStack(alignment: .leading, spacing: 4) {
                 DashboardBudgetLabel(text: "Used by ContainerStack")
-                DashboardDiskNumber(bytes: disk.total)
+                DashboardDiskNumber(bytes: disk.total, complete: disk.hasCompleteTotal)
                 if disk.total != nil { DashboardBudgetLabel(text: disk.coverage) }
             }
             if let free = disk.free, let capacity = disk.capacity, capacity > 0, let freeText = disk.freeText {
                 VStack(alignment: .leading, spacing: 7) {
                     hostBar(total: capacity, free: free)
                     HStack(spacing: 16) {
-                        if disk.total != nil { DashboardKey(text: "ContainerStack", color: theme.chartFill) }
-                        DashboardKey(text: disk.total == nil ? "Used" : "Other files", color: theme.textTertiary)
+                        if disk.total != nil && disk.hasCompleteTotal {
+                            DashboardKey(text: "ContainerStack", color: theme.chartFill)
+                        }
+                        DashboardKey(
+                            text: disk.total == nil || !disk.hasCompleteTotal ? "Used" : "Other files",
+                            color: theme.textTertiary)
                         DashboardKey(text: freeText, color: freeColor)
                     }
                 }
@@ -54,7 +58,8 @@ struct ResourceDashboardDiskDetail: View {
     private func hostBar(total: Int64, free: Int64) -> some View {
         GeometryReader { geometry in
             let freeFraction = min(1, max(0, Double(free) / Double(total)))
-            let usedFraction = min(1 - freeFraction, max(0, Double(disk.total ?? 0) / Double(total)))
+            let usedFraction = min(
+                1 - freeFraction, max(0, Double(disk.hasCompleteTotal ? disk.total ?? 0 : 0) / Double(total)))
             let width = geometry.size.width
             HStack(spacing: 0) {
                 if usedFraction > 0 {
@@ -87,7 +92,7 @@ struct DashboardDiskItems: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        let largest = items.map(\.bytes).max() ?? 0
+        let largest = items.compactMap(\.bytes).max() ?? 0
         let showsNotes = items.contains { $0.note != nil }
         VStack(spacing: 7) {
             ForEach(items) { item in
@@ -111,7 +116,7 @@ struct DashboardDiskItems: View {
     private func row(_ item: ResourceDashboardDisk.Item, largest: Int64, showsNotes: Bool) -> some View {
         HStack(spacing: 10) {
             Text(item.name).lineLimit(1).frame(width: nameWidth, alignment: .leading)
-            DashboardMeter(used: largest > 0 ? Double(item.bytes) / Double(largest) : 0, track: false)
+            DashboardMeter(used: largest > 0 ? Double(item.bytes ?? 0) / Double(largest) : 0, track: false)
             Text(ResourceDashboardFormat.disk(item.bytes))
                 .monospacedDigit()
                 .frame(minWidth: 48, alignment: .trailing)

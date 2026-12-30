@@ -362,7 +362,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
             ]
         return ResourceDashboardDisk(
             measured: "Measured at 14:32" + (stale ? ", before the runtime stopped" : ""),
-            total: kinds.map(\.bytes).reduce(0, +), capacity: gb(994), free: gb(busy ? 112 : 31),
+            total: kinds.compactMap(\.bytes).reduce(0, +), capacity: gb(994), free: gb(busy ? 112 : 31),
             kinds: kinds, breakdown: busy ? unused : kinds,
             largest: [volume("Builder cache", 15.51)] + volumes + containers,
             showSummary: !busy, canReclaim: !busy && !stale)

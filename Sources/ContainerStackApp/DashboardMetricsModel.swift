@@ -1,0 +1,372 @@
+import ContainerStackCore
+import Darwin
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class DashboardMetricsModel {
+    struct Runtime: Equatable {
+        var state: RuntimeState = .unknown
+        var epoch = 0
+        var generation = 0
+        var executable = ""
+        var canReadSocket: Bool {
+            if case .foreignBridge = state { return false }
+            return state.isHealthy
+        }
+        var identity: String { "\(epoch):\(generation):\(executable)" }
+    }
+
+    struct Sources {
+        var now: @Sendable () -> ContinuousClock.Instant = { .now }
+        var sleep: @Sendable (ContinuousClock.Instant) async throws -> Void = {
+            try await ContinuousClock().sleep(until: $0)
+        }
+        var scan: @Sendable (URL, Set<String>) async -> DashboardHostMetrics?
+        var capacity: @Sendable (URL) -> DashboardDiskCapacity.Space? = DashboardDiskCapacity.read
+        var hostMemory: @Sendable () -> Int64? = HostMemory.totalBytes
+        var hostCores: Int = Self.readHostCores()
+
+        static func readHostCores() -> Int {
+            var count: Int32 = 0
+            var length = MemoryLayout.size(ofValue: count)
+            if sysctlbyname("hw.ncpu", &count, &length, nil, 0) == 0, count > 0 { return Int(count) }
+            return ProcessInfo.processInfo.processorCount
+        }
+
+        static func live() -> Self {
+            let bundles = DashboardHelperBundleReader()
+            return Self(scan: { await DashboardHostMetrics.scan(root: $0, regularNames: $1, bundleReader: bundles) })
+        }
+    }
+
+    let disk: DashboardDiskCoordinator
+    let sources: Sources
+    private let client: DockerAPIClient
+    private let sampler: DashboardSampler
+    private let inspect: DashboardInspectCache
+    private(set) var runtime = Runtime()
+    private(set) var isResourceDashboardVisible = false
+    private(set) var inventory = DashboardMetricsInventory()
+    private(set) var host: DashboardHostMetrics?
+    private(set) var builders: [DockerContainerSummary]?
+    private(set) var capacity: DashboardDiskCapacity.Space?
+    private(set) var round: DashboardRound?
+    private(set) var sizes: [DashboardVM: DashboardMemory.Size] = [:]
+    private var liveRoot: URL?
+    private var requiredStatusStart: ContinuousClock.Instant?
+    private var acceptedStatusStart: ContinuousClock.Instant?
+    private var builderDue: ContinuousClock.Instant?
+    private var builderRequested = false
+    private var generation = 0
+    private var diskCapacity = DashboardDiskCapacity()
+    private var recordedDiskTime: Date?
+    @ObservationIgnored private var probe: (() async -> Void)?
+    @ObservationIgnored private var latestStatus: (() async -> DashboardRootReader.Observation?)?
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var sampleTask: Task<Void, Never>?
+    @ObservationIgnored private var statusTask: Task<Void, Never>?
+    @ObservationIgnored private var builderTask: Task<Void, Never>?
+    @ObservationIgnored private var hostTask: Task<Void, Never>?
+    @ObservationIgnored private var samplingRevision = 0
+    @ObservationIgnored private var inspectTasks: [DashboardVM: Task<Void, Never>] = [:]
+
+    init(
+        socketPath: String, transport: (any DockerAPITransport)? = nil, sources: Sources = .live(),
+        coordinator: DashboardDiskCoordinator? = nil
+    ) {
+        let client =
+            transport.map { DockerAPIClient(transport: $0, dashboardTransport: $0) }
+            ?? DockerAPIClient(socketPath: socketPath)
+        self.client = client
+        self.sources = sources
+        disk = coordinator ?? DashboardDiskCoordinator { try await client.dashboardDiskUsage() }
+        sampler = DashboardSampler(now: sources.now, sleepUntil: sources.sleep, hostCPUCount: sources.hostCores) {
+            try await client.dashboardStats(target: $0)
+        }
+        inspect = DashboardInspectCache { try await client.dashboardMemoryLimit(target: $0) }
+    }
+
+    var targets: Set<DashboardVM> {
+        inventory.consumers(builders: builders, host: host, diskBytes: [:], guest: [:]).targets
+    }
+
+    func setInventory(_ inventory: DashboardMetricsInventory) {
+        let previous = targets
+        self.inventory = inventory
+        if targets != previous { configureSampling() }
+    }
+
+    func setHost(_ host: DashboardHostMetrics?) {
+        let previous = targets
+        self.host = host
+        if targets != previous { configureSampling() }
+    }
+
+    func setBuilders(_ builders: [DockerContainerSummary]?) {
+        let previous = targets
+        self.builders = builders
+        if targets != previous { configureSampling() }
+    }
+
+    func setVisible(
+        _ visible: Bool, probe: @escaping () async -> Void,
+        latestStatus: @escaping () async -> DashboardRootReader.Observation?
+    ) {
+        guard visible != isResourceDashboardVisible else { return }
+        isResourceDashboardVisible = visible
+        disk.setVisible(visible)
+        if visible {
+            self.probe = probe
+            self.latestStatus = latestStatus
+            forceStatus()
+            requestBuilders()
+            startTicker()
+            observeRounds()
+        } else {
+            cancelVisibleWork()
+            self.probe = nil
+            self.latestStatus = nil
+        }
+        configureSampling()
+    }
+
+    func setRuntime(_ next: Runtime) {
+        let previous = runtime
+        guard next != previous else { return }
+        runtime = next
+        let changedIdentity = previous.identity != next.identity
+        let changedSocket = previous.state.isHealthy != next.state.isHealthy
+        if changedIdentity || changedSocket || previous.canReadSocket != next.canReadSocket {
+            generation += 1
+            hostTask?.cancel()
+            hostTask = nil
+            builderDue = nil
+            builders = nil
+            host = nil
+            liveRoot = nil
+            acceptedStatusStart = nil
+            round = nil
+            if changedIdentity || changedSocket { sizes = [:] }
+            cancelInspects()
+            configureSampling()
+            requestBuilders()
+        }
+        updateDiskRuntime()
+        if isResourceDashboardVisible { forceStatus() }
+    }
+
+    func refresh() {
+        guard isResourceDashboardVisible else { return }
+        disk.refresh()
+        forceStatus()
+        requestBuilders()
+    }
+
+    func receiveStatus(_ observation: DashboardRootReader.Observation) {
+        let read = observation.read
+        guard isResourceDashboardVisible, read.executable == runtime.executable, read.generation == runtime.generation,
+            acceptedStatusStart.map({ read.startedAt > $0 }) ?? true,
+            requiredStatusStart.map({ read.startedAt >= $0 }) ?? true
+        else { return }
+        acceptedStatusStart = read.startedAt
+        requiredStatusStart = nil
+        let root = observation.root.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if root != liveRoot {
+            liveRoot = root
+            setHost(nil)
+            hostTask?.cancel()
+            hostTask = nil
+        }
+        updateDiskRuntime()
+        scanHost()
+    }
+
+    private func forceStatus() {
+        requiredStatusStart = sources.now()
+        checkStatus()
+    }
+
+    private func checkStatus() {
+        guard isResourceDashboardVisible, statusTask == nil, let probe, let latestStatus else { return }
+        let current = generation
+        statusTask = Task { [weak self] in
+            let observed = await latestStatus()
+            guard let self else { return }
+            var needsFollowUp = false
+            defer {
+                statusTask = nil
+                if isResourceDashboardVisible && (generation != current || requiredStatusStart != nil)
+                    && needsFollowUp
+                {
+                    checkStatus()
+                }
+            }
+            guard generation == current, !Task.isCancelled else {
+                needsFollowUp = true
+                return
+            }
+            if let observed { receiveStatus(observed) }
+            let started = acceptedStatusStart
+            let now = sources.now()
+            guard requiredStatusStart != nil || started.map({ now - $0 >= .seconds(30) }) ?? true else {
+                return
+            }
+            let trigger = requiredStatusStart
+            await probe()
+            guard generation == current, !Task.isCancelled else {
+                needsFollowUp = true
+                return
+            }
+            if let observed = await latestStatus(), generation == current, !Task.isCancelled {
+                receiveStatus(observed)
+            }
+            needsFollowUp = generation != current || (requiredStatusStart != nil && requiredStatusStart != trigger)
+        }
+    }
+
+    private func startTicker() {
+        let sleep = sources.sleep
+        let now = sources.now
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                let deadline = now() + .seconds(5)
+                self?.checkStatus()
+                self?.scanHost()
+                self?.startBuilderList()
+                self?.inspectTargets()
+                do { try await sleep(deadline) } catch { return }
+            }
+        }
+    }
+
+    private func scanHost() {
+        guard isResourceDashboardVisible, hostTask == nil else { return }
+        let now = generation
+        let root = liveRoot
+        let regularNames = inventory.nativeNames.union((builders ?? []).map(\.name))
+        let scan = sources.scan
+        let readCapacity = sources.capacity
+        if let snapshot = disk.snapshot, recordedDiskTime != snapshot.measuredAt {
+            recordedDiskTime = snapshot.measuredAt
+            diskCapacity.recordSnapshot(root: snapshot.root)
+        }
+        let fallback = diskCapacity
+        hostTask = Task { [weak self] in
+            async let nextHost = root.mapAsync { await scan($0, regularNames) }
+            let space = await ProcessRunner.offCooperativePool {
+                var policy = fallback
+                let result = policy.space(liveRoot: root, read: readCapacity)
+                return (policy, result)
+            }
+            let scanned = await nextHost
+            guard let self, generation == now, liveRoot == root, !Task.isCancelled else { return }
+            hostTask = nil
+            diskCapacity = space.0
+            capacity = space.1
+            setHost(scanned)
+        }
+    }
+
+    private func updateDiskRuntime() {
+        disk.setRuntime(epoch: runtime.epoch, reachable: runtime.canReadSocket, root: liveRoot)
+    }
+
+    private func requestBuilders() {
+        guard isResourceDashboardVisible, runtime.canReadSocket else { return }
+        builderRequested = true
+        startBuilderList()
+    }
+
+    private func startBuilderList() {
+        guard isResourceDashboardVisible, runtime.canReadSocket, builderTask == nil else { return }
+        let now = sources.now()
+        guard builderRequested || builderDue.map({ $0 <= now }) ?? true else { return }
+        builderRequested = false
+        builderDue = now + .seconds(5)
+        let current = generation
+        let client = client
+        builderTask = Task { [weak self] in
+            let result = try? await client.dashboardBuilders()
+            guard let self else { return }
+            builderTask = nil
+            if generation == current, !Task.isCancelled { setBuilders(result) }
+            if builderRequested { startBuilderList() }
+        }
+    }
+
+    private func observeRounds() {
+        let sampler = sampler
+        sampleTask = Task { [weak self] in
+            let rounds = await sampler.rounds()
+            for await round in rounds {
+                guard !Task.isCancelled, let self else { return }
+                guard await sampler.isCurrent(round), isResourceDashboardVisible,
+                    round.runtime == runtime.identity, runtime.canReadSocket, !Task.isCancelled
+                else { continue }
+                self.round = round
+            }
+        }
+    }
+
+    private func configureSampling() {
+        let selected = isResourceDashboardVisible && runtime.canReadSocket
+        let identity = runtime.identity
+        let targets = targets
+        sizes = sizes.filter { targets.contains($0.key) }
+        for vm in inspectTasks.keys where !targets.contains(vm) {
+            inspectTasks.removeValue(forKey: vm)?.cancel()
+        }
+        samplingRevision += 1
+        let revision = samplingRevision
+        Task { [weak self, sampler, inspect] in
+            guard self?.samplingRevision == revision else { return }
+            await sampler.configure(runtime: identity, visible: selected, targets: targets)
+            guard self?.samplingRevision == revision else { return }
+            await inspect.configure(runtime: identity, visible: selected, targets: targets)
+            guard self?.samplingRevision == revision else { return }
+            self?.inspectTargets()
+        }
+    }
+
+    private func inspectTargets() {
+        guard isResourceDashboardVisible, runtime.canReadSocket else { return }
+        for target in targets where sizes[target] == nil && inspectTasks[target] == nil {
+            let current = generation
+            inspectTasks[target] = Task { [weak self, inspect] in
+                let size = await inspect.size(for: target)
+                guard let self, generation == current, !Task.isCancelled, targets.contains(target) else { return }
+                inspectTasks[target] = nil
+                sizes[target] = size
+            }
+        }
+    }
+
+    private func cancelInspects() {
+        for task in inspectTasks.values { task.cancel() }
+        inspectTasks.removeAll()
+    }
+
+    private func cancelVisibleWork() {
+        generation += 1
+        ticker?.cancel()
+        ticker = nil
+        sampleTask?.cancel()
+        sampleTask = nil
+        statusTask?.cancel()
+        hostTask?.cancel()
+        hostTask = nil
+        builderTask?.cancel()
+        cancelInspects()
+        round = nil
+    }
+}
+
+extension Optional where Wrapped: Sendable {
+    fileprivate func mapAsync<Result: Sendable>(
+        _ transform: @Sendable (Wrapped) async -> Result?
+    ) async -> Result? {
+        guard let self else { return nil }
+        return await transform(self)
+    }
+}

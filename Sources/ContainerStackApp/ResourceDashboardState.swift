@@ -140,10 +140,11 @@ struct ResourceDashboardBudgets: Sendable {
 struct ResourceDashboardDisk: Sendable {
     struct Item: Identifiable, Sendable {
         var name: String
-        var bytes: Int64
+        var bytes: Int64?
         var note: String?
         var target: ResourceDashboardTarget?
-        var id: String { name }
+        var stableID: String?
+        var id: String { stableID ?? name }
     }
 
     var measured: String?
@@ -154,6 +155,7 @@ struct ResourceDashboardDisk: Sendable {
     var breakdown: [Item] = []
     var largest: [Item] = []
     var showSummary = true
+    var hasCompleteTotal = true
     var canReclaim = false
     var coverage = "Cluster disks are not counted"
 

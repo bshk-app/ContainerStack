@@ -167,7 +167,7 @@ struct ResourceDashboardBudgetBand: View {
     private var diskBudget: some View {
         VStack(alignment: .leading, spacing: 4) {
             DashboardBudgetLabel(text: "Disk used by ContainerStack")
-            DashboardDiskNumber(bytes: disk.total)
+            DashboardDiskNumber(bytes: disk.total, complete: disk.hasCompleteTotal)
             DashboardBudgetLabel(text: disk.coverage)
             DashboardDiskItems(items: disk.kinds, nameWidth: 62, activate: activate)
                 .padding(.top, 10)
@@ -205,11 +205,12 @@ struct DashboardBudgetNumber: View {
 
 struct DashboardDiskNumber: View {
     let bytes: Int64?
+    var complete = true
 
     var body: some View {
         let parts = ResourceDashboardFormat.disk(bytes).split(separator: " ", maxSplits: 1)
         DashboardBudgetNumber(
-            prefix: bytes == nil ? nil : "up to",
+            prefix: bytes == nil ? nil : complete ? "up to" : "reported",
             value: parts.first.map(String.init) ?? "—",
             suffix: parts.dropFirst().first.map(String.init))
     }

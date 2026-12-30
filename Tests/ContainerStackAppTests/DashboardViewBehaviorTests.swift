@@ -29,6 +29,12 @@ struct DashboardViewBehaviorTests {
         #expect(disclosure.expanded(row, searching: false))
     }
 
+    @Test func measuringRowsDoNotDrawAnOldCPUBar() {
+        let row = ResourceDashboardRow(id: "worker", name: "worker", stats: .measuring, cpu: 2)
+        #expect(row.displayedCPU == nil)
+        #expect(row.cpuText == "Measuring")
+    }
+
     @Test func unknownBudgetNumbersHaveNoAffixes() {
         for bytes: Int64? in [nil, -1] {
             let disk = DashboardDiskNumber(bytes: bytes).number

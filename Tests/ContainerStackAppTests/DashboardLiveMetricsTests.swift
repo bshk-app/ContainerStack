@@ -104,6 +104,42 @@ struct DashboardLiveMetricsTests {
         #expect(await transport.lists == [])
     }
 
+    @Test func helperRowsStayVisibleWhileRoutineStatusIsInFlight() async {
+        let clock = DashboardIntegrationClock()
+        let status = DashboardIntegrationStatus()
+        let model = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: DashboardIntegrationTransport(),
+            sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
+                scan: { root, _ in
+                    .init(
+                        root: root, held: [:],
+                        helpers: [
+                            .init(
+                                name: "socktainer-dns-frontend", metadata: .init(networkID: "frontend"),
+                                running: true, heldBytes: 64)
+                        ], complete: true, missing: [])
+                }, capacity: { _ in nil }))
+        model.setInventory(.init(containers: [], networks: [], clusters: [], nodes: []))
+        model.setRuntime(.init(state: .running, executable: "/fixture/container"))
+        show(model, status: status, clock: clock)
+        defer {
+            hide(model)
+            Task { await status.gates.release("status") }
+        }
+        await awaitDashboardValue { model.presentation(runtime: .running).sections.contains(.helpers) }
+        await status.gates.hold("status")
+        for _ in 1...6 {
+            await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+            await clock.advance(5)
+        }
+        await status.gates.waitUntilEntered("status", count: 2)
+        let state = model.presentation(runtime: .running)
+        #expect(state.sections.contains(.helpers))
+        #expect(state.running.map(\.target) == [.network("frontend")])
+        #expect(state.running.first?.held?.bytes == 64)
+    }
+
     @Test func foreignBridgeReplacesAnInFlightHostScanAtTheSameRoot() async throws {
         let clock = DashboardIntegrationClock()
         let status = DashboardIntegrationStatus()

@@ -72,7 +72,13 @@ struct DashboardStatsAvailabilityTests {
         defer { model.setResourceDashboardVisible(false) }
         _ = await model.systemStatusOutput()
         let metrics = model.dashboardMetrics
-        if verifiedRoot { await awaitDashboardValue { metrics.hasCurrentHost } }
+        if verifiedRoot {
+            await awaitDashboardValue { metrics.hasCurrentHost }
+        } else {
+            await clock.waitForSleeper(at: clock.now + .seconds(5))
+            await clock.advance(5)
+            await clock.waitForSleeper(at: clock.now + .seconds(5))
+        }
 
         let state = metrics.presentation(runtime: foreign)
         let budgets = try #require(state.budgets)
@@ -93,4 +99,85 @@ struct DashboardStatsAvailabilityTests {
             ResourceDashboardView(state: state, search: "", activate: { _ in }),
             named: verifiedRoot ? "foreign-local-root" : "foreign-unverified-root", width: 792)
     }
+    @Test func foreignEntryReverifiesHeldMemoryAndReturnKeepsIt() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let scans = StepGates()
+        let status = StepGates()
+        let model = DashboardAppHandoffTests().makeModel(clock: clock, transport: transport, gate: scans)
+        await transport.setContainerReplies([Self.worker])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer {
+            model.setResourceDashboardVisible(false)
+            Task {
+                await status.release("proof")
+                await scans.release("scan")
+            }
+        }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.hasCurrentHost }
+        let prior = try #require(metrics.presentation(runtime: .running).running.first?.held?.bytes)
+        let previousScans = await scans.count("scan")
+        await status.hold("proof")
+        await scans.hold("scan")
+        model.steps.systemStatus = { _ in
+            await status.pass("proof")
+            return "status running\npaths.appRoot /fixture/runtime"
+        }
+
+        await clock.advance(1)
+        let bridge = ForeignBridge(socketPath: "/fixture/dashboard.sock")
+        let foreign = RuntimeState.foreignBridge(bridge)
+        model.applyState(socketResponds: true, foreignBridge: bridge)
+        await status.waitUntilEntered("proof")
+        #expect(metrics.presentation(runtime: foreign).running.first?.held == nil)
+        #expect(!metrics.presentation(runtime: foreign).showsHeld)
+        await status.release("proof")
+        await scans.waitUntilEntered("scan", count: previousScans + 1)
+        #expect(metrics.presentation(runtime: foreign).running.first?.held == nil)
+        await scans.release("scan")
+        await awaitDashboardValue { metrics.hasCurrentHost }
+        #expect(metrics.presentation(runtime: foreign).running.first?.held?.bytes == prior)
+
+        await status.hold("proof")
+        await clock.advance(1)
+        model.applyState(socketResponds: true)
+        await status.waitUntilEntered("proof", count: 2)
+        #expect(metrics.presentation(runtime: .running).showsHeld)
+        #expect(metrics.presentation(runtime: .running).running.first?.held?.bytes == prior)
+    }
+
+    @Test(arguments: [false, true])
+    func unknownRootOmitsTheHeldOmissionLine(foreign: Bool) throws {
+        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let container = try JSONDecoder().decode(
+            [DockerContainerSummary].self, from: Data(Self.worker.utf8))
+        model.setInventory(.init(containers: container))
+        let runtime = foreign ? RuntimeState.foreignBridge(.init(socketPath: "/fixture/dashboard.sock")) : .running
+        let memory = try #require(model.presentation(runtime: runtime).budgets?.memory)
+        #expect(!memory.rootKnown)
+        #expect(memory.heldUnavailable != nil)
+        #expect(memory.missing.isEmpty)
+        #expect(ResourceDashboardFixture.unknownRoot.state.budgets?.memory.missing == memory.missing)
+    }
+
+    @Test(arguments: [false, true])
+    func unknownVMSizeIsNotShownAsAPartialZero(verifiedRoot: Bool) throws {
+        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let runtime = RuntimeState.foreignBridge(.init(socketPath: "/fixture/dashboard.sock"))
+        model.setRuntime(.init(state: runtime))
+        model.setInventory(.init(containers: [], clusters: [], nodes: []))
+        if verifiedRoot {
+            model.setHost(
+                .init(root: URL(filePath: "/fixture/runtime"), held: [:], helpers: [], complete: true, missing: []))
+        }
+        let memory = try #require(model.presentation(runtime: runtime).budgets?.memory)
+        #expect(memory.rootKnown == verifiedRoot)
+        #expect(memory.configured == nil)
+        #expect(memory.configuredLabel == "Not measured")
+    }
+
+    private static let worker = #"[{"Id":"worker","Names":["/worker"],"State":"running"}]"#
+
 }

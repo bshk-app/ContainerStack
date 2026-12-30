@@ -97,6 +97,9 @@ extension DashboardMetricsModel {
         let configured = DashboardMemory.commitment(
             sizes: members.map { sizes[$0] ?? .unknown } + Array(repeating: .unknown, count: unmeasured),
             hostBytes: hostMemory)
+        let configuredBytes: Int64? = metrics.configured.bytes.flatMap {
+            $0 == 0 && configured.unknownCount > 0 ? nil : $0
+        }
         let missingHeld = rows.flatMap { row -> [(id: String, name: String)] in
             if row.kind == .other {
                 return otherVMs().filter { $0.held == nil }.map { ("other:\($0.id)", $0.id) }
@@ -107,10 +110,10 @@ extension DashboardMetricsModel {
             .values.sorted()
         let memory = ResourceDashboardBudgets.Memory(
             host: hostMemory ?? 0, held: rootKnown ? heldTotal(consumers) : nil, rootKnown: rootKnown,
-            missing: missingNames,
+            missing: rootKnown ? missingNames : [],
             used: Self.value(guest.usedBytes, complete: guest.usageComplete),
             cache: Self.value(guest.fileCacheBytes, complete: guest.usageComplete),
-            configured: Self.value(metrics.configured.bytes, complete: configured.unknownCount == 0),
+            configured: Self.value(configuredBytes, complete: configured.unknownCount == 0),
             measuring: awaitingContainerList || (hasStatsTargets && (round?.measurements.isEmpty ?? true)),
             helperCoverage: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperCoverage,
             warning: DashboardCopy.commitmentWarning(configured.band),

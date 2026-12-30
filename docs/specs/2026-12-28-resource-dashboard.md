@@ -175,9 +175,10 @@ these totals. When no VM runs, a short status line and the disk section take the
   caller receives no Dashboard result.
 - A socket transition is a change in published socket health (`runtimeState.isHealthy`)
   after the liveness filter. One failed ping does not count. A change to another published
-  health case requests a fresh read without clearing Dashboard held values at its start.
-  Clear the usable root and held snapshot immediately on a lifecycle generation or socket
-  transition. Otherwise retain them during a status read. Failure or no path clears them
+  health case requests a fresh read. Clear the usable root and held snapshot immediately on
+  a lifecycle generation change, socket transition, or entry to the foreign bridge state.
+  On return from a foreign bridge, retain the verified local root and held snapshot during
+  the new status read. Retain them during other same-root status reads as well. Failure or no path clears them
   when the accepted read settles. A different root discards the old snapshot and any scan
   using the old path. Scan on accepted settlement with a usable root. Keep the previous
   same-root held values until that scan publishes.

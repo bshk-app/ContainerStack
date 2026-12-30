@@ -179,7 +179,8 @@ final class DashboardMetricsModel {
         runtime = next
         let changedIdentity = previous.identity != next.identity
         let changedSocket = previous.state.isHealthy != next.state.isHealthy
-        if changedIdentity || changedSocket || previous.canReadSocket != next.canReadSocket {
+        let enteredForeignBridge = previous.canReadSocket && !next.canReadSocket && next.state.isHealthy
+        if changedIdentity || changedSocket || enteredForeignBridge {
             generation += 1
             hostTask?.cancel()
             hostTask = nil
@@ -196,6 +197,9 @@ final class DashboardMetricsModel {
             targets = []
             reconcileTargets()
             cancelInspects()
+            configureSampling()
+            requestBuilders()
+        } else if previous.canReadSocket != next.canReadSocket {
             configureSampling()
             requestBuilders()
         }

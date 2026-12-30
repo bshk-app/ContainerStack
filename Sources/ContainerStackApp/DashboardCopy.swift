@@ -14,7 +14,8 @@ enum DashboardCopy {
     static func helpers(_ count: Int, held: ResourceDashboardValue?) -> ResourceDashboardStrip {
         let subject = count == 1 ? "1 DNS helper VM still" : "\(count) DNS helper VMs still"
         let verb = count == 1 ? "holds" : "hold"
-        let predicate = held.map { "\(verb) \($0.memory) on this Mac." } ?? "have unavailable held memory."
+        let missing = count == 1 ? "has unavailable held memory." : "have unavailable held memory."
+        let predicate = held.map { "\(verb) \($0.memory) on this Mac." } ?? missing
         return .init(
             title: "No containers are running. \(subject) \(predicate)",
             detail: helperExplanation + " Their CPU use is not reported.", icon: .info)

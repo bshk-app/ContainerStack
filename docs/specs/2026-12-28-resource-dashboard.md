@@ -107,7 +107,7 @@ these totals. When no VM runs, a short status line and the disk section take the
   Each request pays for admission to the pre-start slot and one native get on a successful
   lookup. A native get that returns not found can still cause the bridge's full-list fallback.
   A rebuild holding the slot can time out the whole round. Each target backs off on its own.
-  Affected rows show “No data” and their retry time. Keep held memory and cached sizes and
+  Affected rows show “No data”. Keep held memory and cached sizes and
   show missing guest totals and a CPU chart gap.
   Empty inventory costs zero stats requests. DNS helpers and Other VMs without an addressable
   target use host-held measurement only. RD-103, RD-104 and RD-105 set separate request
@@ -116,7 +116,7 @@ these totals. When no VM runs, a short status line and the disk section take the
   60 s. Schedule the next eligible round from the previous request start. A good response
   restores 5 s. Retain the current delay after a non-timeout failure. Clear backoff when the
   VM incarnation or runtime changes. A hidden interval never triggers a retry. While waiting,
-  show “No data” and when the next retry is due. Keep held memory and size. Group and CPU totals
+  show “No data”. Keep held memory and size. Group and CPU totals
   remain partial, and the chart has a gap. The next good sample starts a new rate baseline.
 - Decode each response independently. Treat timeout, HTTP error, empty body, malformed payload,
   or mismatched identity as a failed sample. A missing optional metric leaves only that metric
@@ -128,7 +128,8 @@ these totals. When no VM runs, a short status line and the disk section take the
   CPU cores = delta ns / elapsed ns. Network = sum of RX and TX byte deltas per second. Use only
   Read and Write byte counters for I/O under L3. Ignore Docker synthetic CPU fields and
   `precpu_stats` for Dashboard rates. Discard a CPU rate above `hw.ncpu` and clear its baseline.
-- The first accepted sample is a baseline. Show guest use immediately and “—” for rates. On a
+- The first accepted sample is a baseline. Show guest use immediately, “Measuring” for CPU,
+  and “—” for Network and Disk I/O. On a
   failed or missed round, removal, observed restart, regressing counter or invalid interval,
   discard the affected baseline. Use the next good sample to seed it again. A new VM has no rate.
   Treat a missing CPU total or `total_usage == 0` as absent. It is never a rate endpoint or
@@ -136,7 +137,7 @@ these totals. When no VM runs, a short status line and the disk section take the
   CPU totals yield a zero rate. For RX, TX, block read and block write, key presence decides
   availability. A present zero is a valid baseline and endpoint. Require both deltas for
   a combined rate. A VM with no network activity or attachments and two zero RX/TX samples
-  shows 0 B/s. A VM with no block activity and two zero read/write samples shows 0 B/s if
+  shows “0”. A VM with no block activity and two zero read/write samples shows “0” if
   the column ships. Both add zero to group and header sums without a partial mark. When
   only one direction moves, the other contributes its zero delta. If a pair is absent,
   show “—” and mark the affected aggregate incomplete.
@@ -515,9 +516,15 @@ supply the measured values.
   “Measuring”. When the busy layout is shown and the app reads no stats, as with a foreign
   bridge, VM rows show “—” for CPU and guest use, with no CPU bar. The runtime strip stays.
   Failed rows say “No data” for stats and retain held and size.
+  Cluster and node rows show “Not measured” in Network after the first CPU value until node
+  network rates are proven.
   Mark partial subtotals and name missing CPU contributors. Show CPU chart gaps. For unreadable
   held values show “—” and name missing owners. With an unknown root, hide Held on Mac,
   promote VM sizes and state “Memory held on this Mac is not available”.
+- A container that stops between the 3 s container list reads can fail its stats request.
+  Its row shows “No data” and affected totals say “at least” until the next list read removes
+  the row. If the VM process outlives the list entry, it appears under “Other VMs” until it exits.
+  Both states end with no user action. On alex-mac, “No data” lasted 3 s and “Other VMs” lasted 1 s.
 - In 1e, an inspect timeout or transport failure leaves size unknown and schedules
   another single attempt on the 10, 20, 40 and capped 60 s stats backoff steps. Track the
   delay independently from stats for that target. Cache an HTTP answer for the matching

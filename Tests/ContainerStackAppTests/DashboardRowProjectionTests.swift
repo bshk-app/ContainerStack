@@ -254,6 +254,52 @@ struct DashboardRowProjectionTests {
         }
     }
 
+    @Test(arguments: [
+        (1, "1 DNS helper VM still has unavailable held memory."),
+        (3, "3 DNS helper VMs still have unavailable held memory."),
+    ])
+    func helperTitleAgreesWithTheCountWhenHeldMemoryIsUnavailable(count: Int, expected: String) {
+        #expect(DashboardCopy.helpers(count, held: nil).title == "No containers are running. " + expected)
+    }
+
+    @Test func firstTwoSamplesKeepDistinctRatesOnTheContainerAndItsStack() async throws {
+        let clock = DashboardIntegrationClock()
+        let first = clock.now
+        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let worker = try container("worker", labels: ["com.docker.compose.project": "demo"])
+        model.setInventory(.init(containers: [worker]))
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { _ in
+                let later = clock.now - first >= .seconds(5)
+                let seconds = later ? "05" : "00"
+                let data = Data(
+                    """
+                    {"id":"worker","read":"2026-12-30T00:00:\(seconds).000000000Z",
+                     "cpu_stats":{"cpu_usage":{"total_usage":\(later ? 8_000_000_000 : 1_000_000_000)}},
+                     "memory_stats":{"usage":1048576,"stats":{"file":0}},
+                     "networks":{"eth0":{"rx_bytes":\(later ? 12_100 : 100),"tx_bytes":\(later ? 8_200 : 200)}},
+                     "blkio_stats":{"io_service_bytes_recursive":[
+                       {"op":"Read","value":\(later ? 10_400 : 400)},{"op":"Write","value":\(later ? 5_300 : 300)}]}}
+                    """.utf8)
+                return try JSONDecoder().decode(DashboardStats.self, from: data)
+            })
+        await sampler.configure(runtime: "fixture", visible: true, targets: model.targets)
+        model.publishRound(try #require(await sampler.sample()))
+        #expect(model.presentation(runtime: .running).running.first?.cpuText == "Measuring")
+        await clock.advance(5)
+        model.publishRound(try #require(await sampler.sample()))
+        let stack = try #require(model.presentation(runtime: .running).running.first)
+        let child = try #require(stack.children.first)
+        #expect(stack.target == .stack("demo"))
+        #expect(child.target == .container("worker"))
+        for row in [stack, child] {
+            #expect(row.cpuText == "1.40")
+            #expect(row.transferText(.network) == "4 kB/s")
+            #expect(row.transferText(.io) == "3 kB/s")
+        }
+    }
+
     private func checkRows(_ expected: [ResourceDashboardRow], against actual: [ResourceDashboardRow]) {
         #expect(expected.map(\.id) == actual.map(\.id))
         let byID = Dictionary(uniqueKeysWithValues: actual.map { ($0.id, $0) })

@@ -96,7 +96,7 @@ struct DashboardDiskItems: View {
         let showsNotes = items.contains { $0.note != nil }
         VStack(spacing: 7) {
             ForEach(items) { item in
-                let help = [item.name, ResourceDashboardFormat.disk(item.bytes), item.note]
+                let help = [item.name, item.sizeText, item.note]
                     .compactMap { $0 }.joined(separator: ". ")
                 if let target = item.target {
                     Button {
@@ -122,7 +122,7 @@ struct DashboardDiskItems: View {
         HStack(spacing: 10) {
             Text(item.name).lineLimit(1).frame(width: nameWidth, alignment: .leading)
             DashboardMeter(used: Self.fraction(item.bytes, largest: largest), track: false)
-            Text(ResourceDashboardFormat.disk(item.bytes))
+            Text(item.sizeText)
                 .monospacedDigit()
                 .frame(minWidth: 48, alignment: .trailing)
                 .fixedSize()

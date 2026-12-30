@@ -69,9 +69,9 @@ struct ResourceDashboardBudgetBand: View {
             let amount = formatted.split(separator: " ")
             let sameUnit = amount.count == 2 && amount.last == host.split(separator: " ").last
             DashboardBudgetNumber(
-                prefix: value?.partial == true ? "at least" : nil,
+                prefix: value?.bytes ?? -1 >= 0 && value?.partial == true ? "at least" : nil,
                 value: sameUnit ? String(amount[0]) : formatted,
-                suffix: "of \(host) host memory")
+                suffix: value?.bytes ?? -1 >= 0 && memory.host > 0 ? "of \(host) host memory" : nil)
             if let unavailable = memory.heldUnavailable { DashboardBudgetLabel(text: unavailable) }
             if !memory.missing.isEmpty {
                 DashboardBudgetLabel(text: "\(memory.missing.joined(separator: ", ")) not counted")
@@ -210,7 +210,7 @@ struct DashboardDiskNumber: View {
     var body: some View {
         let parts = ResourceDashboardFormat.disk(bytes).split(separator: " ", maxSplits: 1)
         DashboardBudgetNumber(
-            prefix: bytes == nil ? nil : complete ? "up to" : "reported",
+            prefix: bytes.map { $0 >= 0 } == true ? (complete ? "up to" : "reported") : nil,
             value: parts.first.map(String.init) ?? "—",
             suffix: parts.dropFirst().first.map(String.init))
     }

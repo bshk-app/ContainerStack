@@ -72,4 +72,14 @@ struct DashboardViewBehaviorTests {
         #expect(row.transferText(.network).isEmpty)
         #expect(row.transferText(.io).isEmpty)
     }
+    @Test func unknownAndNegativeSizesHaveNoQualifiers() {
+        let item = ResourceDashboardDisk.Item(name: "size", bytes: nil, note: nil, target: nil)
+        #expect(item.sizeText == "—")
+        #expect(ResourceDashboardFormat.rate(-1) == "—")
+        let row = ResourceDashboardRow(
+            id: "vm", name: "vm", held: .init(bytes: -1, partial: true),
+            network: .init(bytes: -1, partial: true))
+        #expect(row.heldText == "—")
+        #expect(row.transferText(.network) == "—")
+    }
 }

@@ -97,8 +97,8 @@ struct ResourceDashboardValue: Sendable {
     var partial = false
 
     var memory: String { prefix + ResourceDashboardFormat.memory(bytes) }
-    var prefix: String { partial ? "at least " : "" }
-    var shortPrefix: String { partial ? "≥ " : "" }
+    var prefix: String { partial && bytes >= 0 ? "at least " : "" }
+    var shortPrefix: String { partial && bytes >= 0 ? "≥ " : "" }
 }
 
 struct ResourceDashboardBudgets: Sendable {
@@ -153,6 +153,7 @@ struct ResourceDashboardDisk: Sendable {
         var note: String?
         var target: ResourceDashboardTarget?
         var stableID: String?
+        var sizeText: String { ResourceDashboardFormat.disk(bytes) }
         var id: ItemID {
             if let stableID { return .explicit(stableID) }
             if let target { return .link(target) }
@@ -182,13 +183,15 @@ struct ResourceDashboardDisk: Sendable {
 
 enum ResourceDashboardFormat {
     static func memory(_ bytes: Int64?) -> String {
-        ByteSize.formattedMemory(bytes)
+        guard let bytes, bytes >= 0 else { return "—" }
+        return ByteSize.formattedMemory(bytes)
             .replacingOccurrences(of: "iB", with: "B")
             .replacingOccurrences(of: ".0 ", with: " ")
     }
 
     static func disk(_ bytes: Int64?) -> String {
-        ByteSize.formatted(bytes)
+        guard let bytes, bytes >= 0 else { return "—" }
+        return ByteSize.formatted(bytes)
             .replacingOccurrences(of: #"\.0 (?=B|kB|MB)"#, with: " ", options: .regularExpression)
     }
 
@@ -197,7 +200,8 @@ enum ResourceDashboardFormat {
     }
 
     static func rate(_ bytes: Int64) -> String {
-        bytes == 0 ? "0" : "\(disk(bytes))/s"
+        guard bytes >= 0 else { return "—" }
+        return bytes == 0 ? "0" : "\(disk(bytes))/s"
     }
 }
 

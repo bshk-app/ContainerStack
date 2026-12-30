@@ -27,14 +27,10 @@ extension DashboardMetricsModel {
         let running = consumers.running(sortedBy: .cpu)
         let displayedRows = rowLayout(running, layout: layout)
         let stopped = consumers.stopped
-        let helperNote =
-            helperCount == 0
-            ? nil
-            : "DNS helpers resolve container names and run until their network is removed."
-                + " For a stack, use docker compose down. It also removes its containers."
+        let helperNote = helperCount == 0 ? nil : DashboardCopy.helperNote
         return ResourceDashboardState(
             layout: layout, strip: strip(runtime, layout: layout, consumers: consumers), running: displayedRows,
-            runningSummary: runningSummary(count: count, helpers: helperCount),
+            runningSummary: DashboardCopy.vmCount(count, helpers: helperCount),
             stopped: stopped.map { projectRow($0, stopped: true) },
             stoppedSummary: stopped.isEmpty ? "No stopped containers or clusters" : "",
             disk: diskPresentation(accounting, runtime: runtime, layout: layout), showsHeld: rootKnown,
@@ -129,33 +125,15 @@ extension DashboardMetricsModel {
     private func strip(
         _ runtime: RuntimeState, layout: ResourceDashboardState.Layout, consumers: DashboardConsumers
     ) -> ResourceDashboardStrip? {
-        if case .idle = layout {
-            return .init(
-                title: "No VMs are running", detail: "No CPU is used, and no memory is held on this Mac.",
-                icon: .circleCheck)
-        }
+        if case .idle = layout { return DashboardCopy.idle }
         if case .helpers = layout {
-            let count = consumers.runningHelperCount
-            let held = heldTotal(consumers)
-            let detail = held.map { "hold \($0.memory) on this Mac." } ?? "have unavailable held memory."
-            let subject = count == 1 ? "1 DNS helper VM still" : "\(count) DNS helper VMs still"
-            let predicate = count == 1 ? detail.replacingOccurrences(of: "hold ", with: "holds ") : detail
-            return .init(title: "No containers are running. \(subject) \(predicate)", icon: .info)
+            return DashboardCopy.helpers(consumers.runningHelperCount, held: heldTotal(consumers))
         }
         guard runtime != .running else { return nil }
         if case .offline = runtime, consumers.runningVMCount > 0, let held = heldTotal(consumers) {
-            let count = consumers.runningVMCount
-            let found = count == 1 ? "1 VM still runs and holds" : "\(count) VMs still run and hold"
-            return .init(runtime: runtime, survivingVMs: "\(found) \(held.memory) on this Mac.")
+            return .init(runtime: runtime, survivingVMs: DashboardCopy.survivors(consumers.runningVMCount, held: held))
         }
         return .init(runtime: runtime)
-    }
-
-    private func runningSummary(count: Int, helpers: Int) -> String {
-        if count == 0 { return "" }
-        if helpers == 0 { return count == 1 ? "1 VM" : "\(count) VMs" }
-        if helpers == count { return count == 1 ? "1 VM, a DNS helper" : "\(count) VMs, all DNS helpers" }
-        return "\(count) VMs, \(helpers) of them DNS helpers"
     }
 
     private func heldTotal(_ consumers: DashboardConsumers) -> ResourceDashboardValue? {

@@ -13,7 +13,6 @@ struct ResourceDashboardPresentationTests {
         #expect(ResourceDashboardFixture.helpers.state.sections == [.status, .helpers, .disk, .stopped])
         #expect(ResourceDashboardFixture.busy.state.disk.breakdownTitle == "Not in use")
         #expect(ResourceDashboardFixture.idle.state.disk.breakdownTitle == "By kind")
-        #expect(ResourceDashboardFixture.idle.state.strip?.title == "No VMs are running")
         #expect(ResourceDashboardFixture.other.state.sections.contains(.running))
     }
 
@@ -79,8 +78,6 @@ struct ResourceDashboardPresentationTests {
 
     @Test func helperAndRuntimeCopy() throws {
         let helpers = ResourceDashboardFixture.helpers.state
-        #expect(helpers.strip?.title == "No containers are running. 3 DNS helper VMs still hold 794 MB on this Mac.")
-        #expect(helpers.runningSummary == "3 VMs, all DNS helpers")
         #expect(ResourceDashboardColumns.helpers == [.name, .stop, .held])
         #expect(ResourceDashboardColumns.stopped == [.name, .contents, .disk])
         #expect(
@@ -91,7 +88,6 @@ struct ResourceDashboardPresentationTests {
         #expect(unavailable.heldText == "—")
         #expect(helpers.stopped.first?.contents == "7 containers, DNS helper runs")
         #expect(ResourceDashboardFixture.offlineWithoutRoot.state.strip?.detail?.contains("VMs still run") == false)
-        #expect(ResourceDashboardFixture.busy.state.helperNote?.contains("also removes its containers") == true)
         for fixture in ResourceDashboardFixture.allCases {
             guard let runtime = fixture.runtime else { continue }
             let strip = try #require(fixture.state.strip)

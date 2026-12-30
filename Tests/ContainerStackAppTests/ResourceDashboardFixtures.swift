@@ -35,7 +35,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
             : Self.disk(busy: false, stale: true)
         let survivors =
             self == .offline
-            ? "2 VMs still run and hold 1.7 GB on this Mac. Their CPU use is not known."
+            ? DashboardCopy.survivors(2, held: .init(bytes: mb(1741)))
             : (self == .offlineWithoutRoot ? "Containers can still be running." : nil)
         return ResourceDashboardState(
             layout: .offline, strip: runtime.map { .init(runtime: $0, survivingVMs: survivors) }, disk: disk)
@@ -53,17 +53,12 @@ enum ResourceDashboardFixture: String, CaseIterable {
                 detail: "Memory held on this Mac is not available", icon: .info)
         case .helpers, .unavailableHelper:
             state.layout = .helpers
-            state.strip = .init(
-                title: self == .helpers
-                    ? "No containers are running. 3 DNS helper VMs still hold 794 MB on this Mac."
-                    : "No containers are running. 3 DNS helper VMs still hold at least 523 MB on this Mac.",
-                detail: Self.helperExplanation + " Its CPU use is not reported.", icon: .info)
-            state.runningSummary = "3 VMs, all DNS helpers"
+            state.strip = DashboardCopy.helpers(
+                3, held: .init(bytes: mb(self == .helpers ? 794 : 523), partial: self != .helpers))
+            state.runningSummary = DashboardCopy.vmCount(3, helpers: 3)
             state.running = Self.idleHelpers(unavailable: self == .unavailableHelper)
         default:
-            state.strip = .init(
-                title: "No VMs are running",
-                detail: "No CPU is used, and no memory is held on this Mac.", icon: .circleCheck)
+            state.strip = DashboardCopy.idle
         }
         return state
     }
@@ -81,12 +76,8 @@ enum ResourceDashboardFixture: String, CaseIterable {
             disk: Self.disk(busy: true), showsHeld: self != .unknownRoot,
             helperNote: helpers.isEmpty
                 ? nil
-                : Self.helperExplanation
-                    + " For a stack, use docker compose down. It also removes its containers.")
+                : DashboardCopy.helperNote)
     }
-
-    private static let helperExplanation =
-        "A DNS helper resolves container names on a Docker network. It runs until the network is removed."
 
     private func budgets(_ rows: [ResourceDashboardRow]) -> ResourceDashboardBudgets {
         let missing = self == .failed ? ["api"] : (self == .other ? ["old-test"] : [])

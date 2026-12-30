@@ -346,9 +346,9 @@ struct DashboardAppHandoffTests {
         await openStacks.value
         #expect(model.stackStatuses[stack.id] == [newStatus])
         guard model.inventoryEpoch != epoch else { return }
-        await awaitDashboardValue { metrics.sizes.count == 1 }
-        if metrics.round?.measurements.isEmpty == true { await clock.advance(5) }
-        await awaitDashboardValue { metrics.round?.measurements.count == 1 && metrics.sizes.count == 1 }
+        await awaitDashboardValue {
+            metrics.round?.measurements.values.first?.stats != nil && metrics.sizes.count == 1
+        }
         #expect(metrics.round?.id != oldRoundID)
         #expect(metrics.round?.cpuCores == nil)
         #expect(await transport.inspectCount == 2)

@@ -175,6 +175,7 @@ struct DashboardSamplingInventoryTests {
         let scanCount = await scans.count("scan")
         await clock.advance(5)
         await scans.waitUntilEntered("scan", count: scanCount + 1)
+        await awaitDashboardValue { metrics.round?.measurements.isEmpty == true }
         let points = metrics.presentation(runtime: .running).budgets?.cpu.points ?? []
         #expect(metrics.targets.isEmpty)
         #expect(metrics.round?.measurements.isEmpty == true)

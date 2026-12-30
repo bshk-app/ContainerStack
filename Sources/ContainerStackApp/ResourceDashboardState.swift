@@ -279,6 +279,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     var subtitle: String?
     var subtitleIsImage = false
     var searchImage: String?
+    var memberSearchImages: [String] = []
     var icon: Lucide?
     var target: ResourceDashboardTarget?
     var children: [Self] = []
@@ -317,8 +318,9 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     var displayedUsed: ResourceDashboardValue? { canReadStats && stats == .measured ? used : nil }
     var instruction: String? { stop?.text }
     var searchText: String {
-        [name, subtitle, searchImage == subtitle ? nil : searchImage, contents, instruction]
-            .compactMap { $0 }.joined(separator: " ")
+        let labels = [name, subtitle, searchImage == subtitle ? nil : searchImage, contents, instruction]
+            .compactMap { $0 }
+        return (labels + memberSearchImages).joined(separator: " ")
     }
 
     var cpuText: String {

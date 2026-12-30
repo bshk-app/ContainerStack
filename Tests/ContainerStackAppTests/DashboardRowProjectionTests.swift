@@ -207,6 +207,25 @@ struct DashboardRowProjectionTests {
         #expect(try !dashboardDrawsText(image, in: bitmap))
     }
 
+    @Test(arguments: [false, true])
+    func stoppedTableSearchKeepsAGroupWithAMatchingMemberImage(node: Bool) throws {
+        let subject = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let image = "stopped-member-image:3.20"
+        let member = try container(
+            "member", running: false, labels: node ? [:] : ["com.docker.compose.project": "demo"], image: image)
+        let clusters = node ? [try cluster(name: "demo", nodes: ["member"])] : []
+        subject.setInventory(
+            .init(containers: node ? [] : [member], networks: [], clusters: clusters, nodes: node ? [member] : []))
+        subject.setBuilders([])
+        subject.setHost(.init(root: root, held: [:], helpers: [], complete: true, missing: []))
+        let state = subject.presentation(runtime: .running)
+        let matches = try #require(state.stoppedRowsForTable(search: image))
+        #expect(matches.map(\.target) == [node ? .cluster("demo") : .stack("demo")])
+        let parent = try #require(matches.first)
+        #expect(parent.children.isEmpty)
+        #expect(!parent.help(columns: ResourceDashboardColumns.stopped).contains(image))
+    }
+
     @Test(arguments: [792, 1192])
     func helperOnlyStripDrawsItsCompleteExplanation(width: Int) throws {
         let expected = DashboardCopy.helperExplanation + " Their CPU use is not reported."

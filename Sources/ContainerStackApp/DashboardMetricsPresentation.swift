@@ -243,6 +243,7 @@ extension DashboardMetricsModel {
             stop: stopInstruction(row, stack: stack), disk: row.diskBytes)
         if stopped {
             result.contents = stoppedContents(row)
+            result.memberSearchImages = row.children.compactMap(\.image)
             result.children = []
         }
         if row.kind == .other { result.otherVMs = otherVMs() }

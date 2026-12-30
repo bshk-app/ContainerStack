@@ -1,5 +1,6 @@
 import ContainerStackCore
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import ContainerStackApp
@@ -53,6 +54,7 @@ struct DashboardStatsAvailabilityTests {
             #expect(!budgets.memory.measuring)
             #expect(await transport.statsCount == 0)
         }
+        try captureAvailabilityRenders(metrics.presentation(runtime: .running), named: "other-vms-only")
     }
 
     @Test(arguments: [false, true])
@@ -95,10 +97,18 @@ struct DashboardStatsAvailabilityTests {
         #expect((budgets.memory.held != nil) == verifiedRoot)
         #expect(await scans.count("scan") == (verifiedRoot ? 1 : 0))
         #expect(await transport.statsCount == 0)
-        try captureDashboardReviewRender(
-            ResourceDashboardView(state: state, search: "", activate: { _ in }),
-            named: verifiedRoot ? "foreign-local-root" : "foreign-unverified-root", width: 792)
+        try captureAvailabilityRenders(state, named: verifiedRoot ? "foreign-local-root" : "foreign-unverified-root")
     }
+
+    private func captureAvailabilityRenders(_ state: ResourceDashboardState, named name: String) throws {
+        let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
+        for scheme in [ColorScheme.light, .dark] {
+            for width in [792, 1192] {
+                try captureDashboardReviewRender(view, named: name, width: width, scheme: scheme)
+            }
+        }
+    }
+
     @Test func foreignEntryReverifiesHeldMemoryAndReturnKeepsIt() async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()

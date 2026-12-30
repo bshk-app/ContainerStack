@@ -58,4 +58,11 @@ struct DashboardViewBehaviorTests {
         let container = ResourceDashboardDisk.Item(name: "state", bytes: 52, note: nil, target: .container("vm-id"))
         #expect(volume.id != container.id)
     }
+    @Test func onlyInitialCPUIsMeasuring() {
+        let budget = ResourceDashboardBudgets.CPU(hostCores: 8, used: nil)
+        #expect(budget.statusText == "Measuring")
+        var failed = budget
+        failed.hasSample = true
+        #expect(failed.statusText == "No data")
+    }
 }

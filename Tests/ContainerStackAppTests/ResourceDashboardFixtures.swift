@@ -101,7 +101,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
         return ResourceDashboardBudgets(
             cpu: .init(
                 hostCores: 10, used: self == .first ? nil : cpu, missing: missing,
-                points: history(total: cpu)),
+                points: history(total: cpu), hasSample: self != .first),
             memory: memory)
     }
 

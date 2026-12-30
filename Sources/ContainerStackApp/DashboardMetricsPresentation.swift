@@ -96,7 +96,9 @@ extension DashboardMetricsModel {
             sizeNote: consumers.runningHelperCount == 0
                 ? nil : "VM sizes and cstack doctor exclude each DNS helper’s 256 MB.")
         return ResourceDashboardBudgets(
-            cpu: .init(hostCores: sources.hostCores, used: metrics.cpuCores, missing: missing, points: points),
+            cpu: .init(
+                hostCores: sources.hostCores, used: metrics.cpuCores, missing: missing, points: points,
+                hasSample: round != nil),
             memory: memory)
     }
 

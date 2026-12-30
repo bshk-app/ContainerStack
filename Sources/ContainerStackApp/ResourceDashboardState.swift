@@ -113,6 +113,9 @@ struct ResourceDashboardBudgets: Sendable {
         var used: Double?
         var missing: [String] = []
         var points: [ChartPoint] = []
+        var hasSample = false
+
+        var statusText: String { hasSample ? "No data" : "Measuring" }
     }
 
     struct Memory: Sendable {

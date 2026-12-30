@@ -49,8 +49,8 @@ struct ResourceDashboardBudgetBand: View {
             DashboardBudgetLabel(text: "CPU used by VMs")
             DashboardBudgetNumber(
                 prefix: cpu.missing.isEmpty || cpu.used == nil ? nil : "at least",
-                value: cpu.used.map { String(format: "%.1f", $0) } ?? "—",
-                suffix: cpu.used == nil ? "measuring" : "of \(cpu.hostCores) cores")
+                value: cpu.used.map { String(format: "%.1f", $0) } ?? cpu.statusText,
+                suffix: cpu.used == nil ? nil : "of \(cpu.hostCores) cores")
             if !cpu.missing.isEmpty { DashboardBudgetLabel(text: "\(cpu.missing.joined(separator: ", ")) not counted") }
             Spacer(minLength: 8)
             ResourceDashboardCPUChart(cpu: cpu)

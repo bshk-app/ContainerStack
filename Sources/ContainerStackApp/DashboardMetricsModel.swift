@@ -148,10 +148,8 @@ final class DashboardMetricsModel {
         let changedSocket = previous.state.isHealthy != next.state.isHealthy
         if changedIdentity || changedSocket || previous.canReadSocket != next.canReadSocket {
             generation += 1
-            if changedIdentity || changedSocket {
-                hostTask?.cancel()
-                hostTask = nil
-            }
+            hostTask?.cancel()
+            hostTask = nil
             builderDue = nil
             builders = nil
             round = nil

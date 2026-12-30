@@ -99,6 +99,42 @@ struct DashboardLiveMetricsTests {
         #expect(await transport.lists == [])
     }
 
+    @Test func foreignBridgeReplacesAnInFlightHostScanAtTheSameRoot() async throws {
+        let clock = DashboardIntegrationClock()
+        let status = DashboardIntegrationStatus()
+        let gates = StepGates()
+        await gates.hold("original scan")
+        let scanCount = Mutex(0)
+        let model = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: DashboardIntegrationTransport(),
+            sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
+                scan: { root, _ in
+                    let count = scanCount.withLock { count in
+                        count += 1
+                        return count
+                    }
+                    if count == 1 { await gates.pass("original scan") }
+                    return .init(
+                        root: root, held: ["worker": .init(bytes: UInt64(count))],
+                        helpers: [], complete: true, missing: [])
+                }, capacity: { _ in nil }))
+        model.setRuntime(.init(state: .running, executable: "/fixture/container"))
+        show(model, status: status, clock: clock)
+        defer {
+            hide(model)
+            Task { await gates.release("original scan") }
+        }
+        try await waitFor { await gates.count("original scan") == 1 }
+
+        await clock.advance(1)
+        let foreign = RuntimeState.foreignBridge(.init(socketPath: "/fixture/dashboard.sock"))
+        model.setRuntime(.init(state: foreign, executable: "/fixture/container"))
+        try await waitFor { model.host?.held["worker"]?.bytes == 2 }
+        await gates.release("original scan")
+        #expect(model.host?.held["worker"]?.bytes == 2)
+    }
+
     private func makeModel(
         clock: DashboardIntegrationClock, transport: DashboardIntegrationTransport
     ) -> DashboardMetricsModel {

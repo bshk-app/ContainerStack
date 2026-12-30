@@ -150,8 +150,8 @@ struct ResourceDashboardTable: View {
         func value(_ row: ResourceDashboardRow) -> Double {
             switch sort {
             case .held: row.held.map { Double($0.bytes) } ?? -1
-            case .memory: row.used.map { Double($0.bytes) } ?? -1
-            default: row.cpu ?? -1
+            case .memory: row.displayedUsed.map { Double($0.bytes) } ?? -1
+            default: row.displayedCPU ?? -1
             }
         }
         return rows.sorted { lhs, rhs in
@@ -253,7 +253,7 @@ private struct ResourceDashboardTableRow: View {
                     .foregroundStyle(row.cpu == nil ? theme.textSecondary : theme.textPrimary)
                     .fixedSize()
                     .frame(minWidth: 42, alignment: .trailing)
-                if let cpu = row.cpu, cpuMax > 0 {
+                if let cpu = row.displayedCPU, cpuMax > 0 {
                     DashboardMeter(used: cpu / cpuMax, height: 6, track: false)
                 }
             }
@@ -262,13 +262,13 @@ private struct ResourceDashboardTableRow: View {
             number(row.heldText, muted: row.held == nil)
         case .memory:
             HStack(spacing: 8) {
-                if let bar = row.guestBar {
+                if let bar = row.displayedGuestBar {
                     DashboardMeter(
                         used: bar.usedFraction, cache: bar.fileCacheFraction, warning: row.nearLimit, height: 6)
                 } else {
                     Spacer(minLength: 0)
                 }
-                number(row.memoryText, muted: row.used == nil)
+                number(row.memoryText, muted: row.displayedUsed == nil)
             }
         case .network where row.networkUnmeasured:
             number(row.transferText(column), muted: true)

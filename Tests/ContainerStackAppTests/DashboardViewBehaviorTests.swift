@@ -85,4 +85,24 @@ struct DashboardViewBehaviorTests {
     @Test func percentagesHaveNoSpaceBeforeTheSign() {
         #expect(ResourceDashboardFormat.percent(0.61) == "61%")
     }
+    @Test func resourceRowsHideStaleStatsWhilePreservingHeldAndSize() {
+        let row = ResourceDashboardRow(
+            id: "vm", name: "vm", stats: .failed, cpu: 1.0,
+            held: .init(bytes: 32 * 1024 * 1024), used: .init(bytes: 42 * 1024 * 1024),
+            guestBar: DashboardMemory.Member(usage: 4, fileCache: 1, size: .known(8)).measurement.bar,
+            size: .known(1024 * 1024 * 1024),
+            network: .init(bytes: 123))
+        #expect(row.displayedCPU == nil)
+        #expect(row.displayedGuestBar == nil)
+        #expect(row.cpuText == "No data")
+        #expect(row.memoryText == "— / 1 GB")
+        #expect(row.heldText == "32 MB")
+        #expect(row.transferText(.network) == "—")
+    }
+    @Test func heldCoverageAndRootDriveVisibleFields() {
+        let known = ResourceDashboardBudgets.Memory(host: 32, held: .init(bytes: 1), missing: ["worker"])
+        #expect(known.coveredHeld?.partial == true)
+        let state = ResourceDashboardState(layout: .helpers, disk: .init(), showsHeld: false)
+        #expect(state.helperColumns == [.name, .stop])
+    }
 }

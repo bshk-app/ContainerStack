@@ -63,7 +63,7 @@ struct ResourceDashboardBudgetBand: View {
             DashboardBudgetLabel(
                 text: memory.rootKnown
                     ? "Memory held on this Mac by VMs" : "Memory configured for running VMs")
-            let value = memory.rootKnown ? memory.held : memory.configured
+            let value = memory.rootKnown ? memory.coveredHeld : memory.configured
             let host = ResourceDashboardFormat.memory(memory.host)
             let formatted = ResourceDashboardFormat.memory(value?.bytes)
             let amount = formatted.split(separator: " ")
@@ -78,7 +78,7 @@ struct ResourceDashboardBudgetBand: View {
             }
             if let helperCoverage = memory.helperCoverage { DashboardBudgetLabel(text: helperCoverage) }
             if memory.rootKnown {
-                meter(memory.held, host: memory.host)
+                meter(memory.coveredHeld, host: memory.host)
                 guest(memory)
                 sizes(memory)
             } else {

@@ -39,6 +39,10 @@ struct ResourceDashboardState: Sendable {
     var helperNote: String?
     var inventoryError: String?
 
+    var helperColumns: [ResourceDashboardColumns] {
+        showsHeld ? ResourceDashboardColumns.helpers : [.name, .stop]
+    }
+
     var budgets: ResourceDashboardBudgets? {
         guard case .busy(let budgets) = layout else { return nil }
         return budgets
@@ -130,6 +134,11 @@ struct ResourceDashboardBudgets: Sendable {
         var helperCoverage: String?
         var warning: String?
         var sizeNote: String?
+
+        var coveredHeld: ResourceDashboardValue? {
+            guard rootKnown, let held else { return nil }
+            return .init(bytes: held.bytes, partial: !missing.isEmpty)
+        }
 
         var heldUnavailable: String? {
             rootKnown ? nil : "Memory held on this Mac is not available"
@@ -261,6 +270,9 @@ struct ResourceDashboardRow: Identifiable, Sendable {
         var held: Int64?
     }
 
+    var displayedCPU: Double? { stats == .measured ? cpu : nil }
+    var displayedGuestBar: DashboardMemory.GuestBar? { stats == .measured ? guestBar : nil }
+    var displayedUsed: ResourceDashboardValue? { stats == .measured ? used : nil }
     var instruction: String? { stop?.text }
     var searchText: String { [name, subtitle, contents, instruction].compactMap { $0 }.joined(separator: " ") }
 
@@ -283,7 +295,8 @@ struct ResourceDashboardRow: Identifiable, Sendable {
         switch stats {
         case .helper: "— not reported"
         case .unmatched: "Size not known"
-        default: "\(used.map { $0.shortPrefix + ResourceDashboardFormat.memory($0.bytes) } ?? "—") / \(sizeText)"
+        default:
+            "\(displayedUsed.map { $0.shortPrefix + ResourceDashboardFormat.memory($0.bytes) } ?? "—") / \(sizeText)"
         }
     }
 
@@ -298,7 +311,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     func transferText(_ column: ResourceDashboardColumns) -> String {
         guard stats != .measuring else { return "" }
         let value = column == .io ? io : network
-        if let value { return value.shortPrefix + ResourceDashboardFormat.rate(value.bytes) }
+        if stats == .measured, let value { return value.shortPrefix + ResourceDashboardFormat.rate(value.bytes) }
         if column == .network, networkUnmeasured { return "Not measured" }
         return stats == .measured ? "" : "—"
     }
@@ -308,7 +321,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
         if columns.contains(.held), heldUnreadable { details.append("The process of this VM could not be read") }
         if nearLimit { details.append("Near memory limit") }
         if let instruction { details.append(instruction) }
-        if !columns.contains(.io), columns.contains(.network), let io {
+        if !columns.contains(.io), columns.contains(.network), stats == .measured, let io {
             details.append("Disk I/O \(io.shortPrefix)\(ResourceDashboardFormat.rate(io.bytes))")
         }
         return details.joined(separator: ". ")

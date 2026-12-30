@@ -26,7 +26,7 @@ struct ResourceDashboardView: View {
                         case .helpers:
                             table(
                                 "Running", summary: state.runningSummary, rows: state.running,
-                                columns: ResourceDashboardColumns.helpers)
+                                columns: state.helperColumns)
                         case .disk:
                             ResourceDashboardDiskDetail(
                                 disk: state.disk, activate: activate, reclaimSpace: reclaimSpace)
@@ -86,9 +86,10 @@ struct ResourceDashboardView: View {
             }
             ResourceDashboardTable(
                 rows: state.filtered(state.running, search: search),
-                columns: ResourceDashboardColumns.running(held: state.showsHeld, width: width),
+                columns: ResourceDashboardColumns.running(held: state.budgets?.memory.rootKnown == true, width: width),
                 searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                showsCache: state.showsCache, cpuMax: state.running.compactMap(\.cpu).max() ?? 0, activate: activate)
+                showsCache: state.showsCache, cpuMax: state.running.compactMap(\.displayedCPU).max() ?? 0,
+                activate: activate)
             if let note = state.helperNote {
                 Text(note).font(.system(size: 11.5)).foregroundStyle(theme.textSecondary)
                     .padding(.horizontal, 10)

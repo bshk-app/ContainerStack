@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class InspectorPresentationTests: XCTestCase {
     func testLateCollapseKeepsTheInspectorChoiceAfterReturning() {
-        var navigation = DashboardNavigation()
+        var navigation = DashboardNavigation(selection: .containers)
         var resources = ResourceSelection()
         let binding = DashboardView.inspectorPresented(
             navigation: Binding(get: { navigation }, set: { navigation = $0 }),
@@ -24,7 +24,7 @@ final class InspectorPresentationTests: XCTestCase {
     }
 
     func testHideChoiceSurvivesSectionChangesAndPresentationCallbacks() {
-        var navigation = DashboardNavigation()
+        var navigation = DashboardNavigation(selection: .containers)
         var resources = ResourceSelection()
         let binding = DashboardView.inspectorPresented(
             navigation: Binding(get: { navigation }, set: { navigation = $0 }),

@@ -417,25 +417,29 @@ struct OverviewView: View {
     }
 
     var body: some View {
+        let state = model.dashboardMetrics.presentation(
+            runtime: model.runtimeState, inventoryError: model.clusters.inventoryError)
+        let start: (() -> Void)? =
+            model.isHealthy || model.isStarting || model.isRestarting ? nil : { model.startRuntime() }
         ResourceDashboardView(
-            state: model.dashboardMetrics.presentation(
-                runtime: model.runtimeState, inventoryError: model.clusters.inventoryError),
-            search: search, activate: activate,
+            state: state, search: search, activate: activate,
             reclaimSpace: model.busyResource == nil ? reclaimSpace : nil,
-            startRuntime: model.isHealthy || model.isStarting || model.isRestarting ? nil : model.startRuntime,
-            revealLog: model.revealRuntimeLog,
-            actionStrip: model.overviewActionResult.map { result in
-                AnyView(
-                    OverviewActionStrip(
-                        result: result,
-                        showOutput: { presentedOutput = PresentedOutput(text: $0) },
-                        dismiss: model.dismissOverviewActionResult))
-            }
+            startRuntime: start, revealLog: { model.revealRuntimeLog() }, actionStrip: actionStrip
         )
         .sheet(item: $presentedOutput) { output in
             OutputSheet(title: "Run Output", text: output.text) { presentedOutput = nil }
         }
     }
+
+    private var actionStrip: AnyView? {
+        guard let result = model.overviewActionResult else { return nil }
+        return AnyView(
+            OverviewActionStrip(
+                result: result,
+                showOutput: { presentedOutput = PresentedOutput(text: $0) },
+                dismiss: { model.dismissOverviewActionResult() }))
+    }
+
 }
 
 struct OverviewActionStrip: View {

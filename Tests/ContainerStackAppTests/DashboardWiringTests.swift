@@ -46,9 +46,80 @@ struct DashboardWiringTests {
         #expect(!DashboardWindowVisibility.visible(orderedOnScreen: true, minimized: false, appHidden: true))
     }
 
-    @Test func wiredScreensRenderOffscreen() throws {
+    @Test func aVisibleDiskWalkLetsVolumeRemovalAndTheMonitorFinish() async throws {
+        let gates = StepGates()
+        await gates.hold("disk")
+        let disk = DashboardDiskCoordinator {
+            await gates.pass("disk")
+            return try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(#"{"LayersSize":0}"#.utf8))
+        }
+        let model = makeModel(disk: disk)
+        model.steps.ping = { true }
+        model.applyState(socketResponds: true)
+        model.setResourceDashboardVisible(true)
+        let epoch = model.inventoryEpoch
+        defer {
+            model.setResourceDashboardVisible(false)
+            Task { await gates.release("disk") }
+        }
+        model.dashboardListCompleted(.containers, epoch: epoch, ids: [])
+        model.dashboardListCompleted(.images, epoch: epoch, ids: [])
+        model.dashboardListCompleted(.volumes, epoch: epoch, ids: ["removed"])
+        await gates.waitUntilEntered("disk")
+
+        let volume = try JSONDecoder().decode(
+            DockerVolumeSummary.self, from: Data(#"{"Name":"removed","Driver":"local"}"#.utf8))
+        let action = Task {
+            await model.remove(volume: volume)
+            return true
+        }
+        let monitor = Task {
+            await model.monitorTick()
+            return true
+        }
+        #expect(await settled(action) == true)
+        #expect(await settled(monitor) == true)
+        #expect(model.busyResource == nil)
+        #expect(!model.isLoading)
+        #expect(disk.snapshot == nil)
+        #expect(await gates.count("disk") == 1)
+        await gates.release("disk")
+        try await waitFor { await gates.count("disk") == 2 }
+    }
+
+    @Test func hiddenExplicitRefreshKeepsTheListsAndStartsNoDiskWalk() async {
+        let gates = StepGates()
+        let disk = DashboardDiskCoordinator {
+            await gates.pass("disk")
+            return try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(#"{"LayersSize":0}"#.utf8))
+        }
+        let model = makeModel(disk: disk)
+        await model.refreshFromRuntimeControls()
+        #expect(!model.isLoading)
+        #expect(model.dashboardInventoryEpochs[.images] == model.inventoryEpoch)
+        #expect(model.dashboardInventoryEpochs[.volumes] == model.inventoryEpoch)
+        #expect(model.dashboardInventoryEpochs[.containers] == model.inventoryEpoch)
+        #expect(await gates.count("disk") == 0)
+    }
+
+    @Test func wiredScreensRenderOffscreen() async throws {
+        let disk = DashboardDiskCoordinator {
+            try JSONDecoder().decode(
+                DashboardDiskUsage.self,
+                from: Data(
+                    """
+                    {"LayersSize":4900000000,"Images":[],
+                    "Containers":[{"Id":"worker","Names":["/worker"],"SizeRw":1900000000}],
+                    "Volumes":[{"Name":"database","Driver":"local","UsageData":{"Size":2800000000,"RefCount":0}}]}
+                    """.utf8))
+        }
+        disk.setRuntime(epoch: 0, reachable: true, root: URL(fileURLWithPath: "/fixture/runtime"))
+        disk.setVisible(true)
+        for list in DashboardDiskCoordinator.List.allCases { disk.publish(list, ids: [], epoch: 0) }
+        try await waitFor { disk.snapshot != nil }
+        disk.setVisible(false)
         for frame in Frame.allCases {
-            let model = makeModel()
+            let model = makeModel(disk: disk)
             let metrics = model.dashboardMetrics
             let root = URL(fileURLWithPath: "/fixture/runtime")
             let container = try JSONDecoder().decode(
@@ -72,8 +143,10 @@ struct DashboardWiringTests {
             metrics.setBuilders([])
             metrics.setHost(.init(root: root, held: [:], helpers: helpers, complete: true, missing: []))
             let runtime: RuntimeState = frame == .offline ? .offline(RuntimeState.genericFailure) : .running
+            disk.setRuntime(epoch: 0, reachable: runtime.isHealthy, root: root)
             let state = metrics.presentation(runtime: runtime)
             #expect(state.sections == frame.sections)
+            #expect(state.disk.total == 9_600_000_000)
             for scheme in [ColorScheme.dark, .light] {
                 for width in [792, 890] {
                     try capture(state, frame: frame, scheme: scheme, width: width)
@@ -84,7 +157,11 @@ struct DashboardWiringTests {
 
     private func makeModel(disk: DashboardDiskCoordinator? = nil) -> RuntimeViewModel {
         let socket = "/fixture/runtime/dashboard.sock"
-        let transport = GatedDockerTransport(answers: ["/containers/json": "[]"])
+        let transport = GatedDockerTransport(
+            answers: [
+                "/_ping": "OK", "/version": "{}", "/info": "{}", "/containers/json": "[]",
+                "/images/json": "[]", "/volumes": #"{"Volumes":[]}"#, "/networks": "[]", "/volumes/removed": "",
+            ])
         let metrics = DashboardMetricsModel(
             socketPath: socket, transport: transport,
             sources: .init(scan: { _, _ in nil }, capacity: { _ in nil }, hostMemory: { 32 * 1024 * 1024 * 1024 }),

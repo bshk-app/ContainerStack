@@ -68,7 +68,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
         let extra = self == .other ? [Self.otherVM] : []
         let helpers = self == .unknownRoot ? [] : [Self.helper("proxy", held: 271, standalone: true)]
         let rows = groups + helpers + extra
-        let count = self == .unknownRoot ? 13 : 16 + extra.count
+        let count = self == .unknownRoot ? 14 : 17 + extra.count
         let budgets = budgets(rows)
         return ResourceDashboardState(
             layout: .busy(budgets), strip: runtime.map { .init(runtime: $0) }, running: rows,
@@ -187,6 +187,9 @@ enum ResourceDashboardFixture: String, CaseIterable {
                 name: "buildx builder", subtitle: "held until it stops", icon: .package,
                 target: .container("buildx_buildkit_containerstack"),
                 samples: [Sample("buildx", 0, 47, 3880, 4096, 4200, 0, 0)]),
+            Group(
+                name: "Image builder", subtitle: "Apple Container", icon: .package,
+                target: .appleBuilder, samples: [Sample("buildkit", 0.05, 54, 15, 1024, 321, 0, 0)]),
         ]
     }
 

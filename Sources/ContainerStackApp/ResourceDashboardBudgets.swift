@@ -221,21 +221,10 @@ private struct ResourceDashboardCPUChart: View {
     @Environment(\.appTheme) private var theme
     @State private var hovered: ResourceDashboardBudgets.ChartPoint?
 
-    private var segments: [[ResourceDashboardBudgets.ChartPoint]] {
-        var segments: [[ResourceDashboardBudgets.ChartPoint]] = [[]]
-        for point in cpu.points.sorted(by: { $0.secondsAgo > $1.secondsAgo }) {
-            if point.cores == nil {
-                if segments.last?.isEmpty == false { segments.append([]) }
-            } else {
-                segments[segments.count - 1].append(point)
-            }
-        }
-        return segments
-    }
-
     var body: some View {
         Chart {
-            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+            ForEach(Array(ResourceDashboardBudgets.CPU.segments(cpu.points).enumerated()), id: \.offset) {
+                index, segment in
                 ForEach(segment) { point in
                     if let cores = point.cores {
                         AreaMark(
@@ -310,4 +299,19 @@ private struct ResourceDashboardCPUChart: View {
         let time = point.secondsAgo == 0 ? "now" : "\(point.secondsAgo) s ago"
         return "\(value) · \(time)"
     }
+}
+
+extension ResourceDashboardBudgets.CPU {
+    static func segments(_ points: [ResourceDashboardBudgets.ChartPoint]) -> [[ResourceDashboardBudgets.ChartPoint]] {
+        var segments: [[ResourceDashboardBudgets.ChartPoint]] = [[]]
+        for point in points.sorted(by: { $0.secondsAgo > $1.secondsAgo }) {
+            if point.cores == nil {
+                if segments.last?.isEmpty == false { segments.append([]) }
+            } else {
+                segments[segments.count - 1].append(point)
+            }
+        }
+        return segments.filter { !$0.isEmpty }
+    }
+
 }

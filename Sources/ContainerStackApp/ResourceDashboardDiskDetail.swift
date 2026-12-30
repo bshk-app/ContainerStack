@@ -113,10 +113,15 @@ struct DashboardDiskItems: View {
         }
     }
 
+    static func fraction(_ bytes: Int64?, largest: Int64) -> Double {
+        guard let bytes, bytes >= 0, largest > 0 else { return 0 }
+        return min(1, Double(bytes) / Double(largest))
+    }
+
     private func row(_ item: ResourceDashboardDisk.Item, largest: Int64, showsNotes: Bool) -> some View {
         HStack(spacing: 10) {
             Text(item.name).lineLimit(1).frame(width: nameWidth, alignment: .leading)
-            DashboardMeter(used: largest > 0 ? Double(item.bytes ?? 0) / Double(largest) : 0, track: false)
+            DashboardMeter(used: Self.fraction(item.bytes, largest: largest), track: false)
             Text(ResourceDashboardFormat.disk(item.bytes))
                 .monospacedDigit()
                 .frame(minWidth: 48, alignment: .trailing)

@@ -83,7 +83,7 @@ struct ResourceDashboardTable: View {
             .foregroundStyle(theme.textSecondary)
             .frame(height: 27)
             .background(theme.groupHeaderBackground)
-            entries(ordered(rows), depth: 0)
+            entries(Self.ordered(rows, by: columns.contains(.cpu) ? sort : nil), depth: 0)
         }
         .clipShape(.rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.hairline))
@@ -132,7 +132,9 @@ struct ResourceDashboardTable: View {
                     row: row, columns: columns, cpuMax: cpuMax, depth: depth, open: open,
                     toggle: canExpand ? { setExpanded(!open, for: row.id) } : nil, activate: activate)
                 if !row.children.isEmpty, !canExpand || open {
-                    self.entries(ordered(row.children, keepHelpersLast: true), depth: depth + 1)
+                    self.entries(
+                        Self.ordered(row.children, by: columns.contains(.cpu) ? sort : nil, keepHelpersLast: true),
+                        depth: depth + 1)
                 }
             })
     }
@@ -141,8 +143,10 @@ struct ResourceDashboardTable: View {
         disclosure.set(expanded, for: id, searching: searchActive)
     }
 
-    private func ordered(_ rows: [ResourceDashboardRow], keepHelpersLast: Bool = false) -> [ResourceDashboardRow] {
-        guard columns.contains(.cpu) else { return rows }
+    static func ordered(
+        _ rows: [ResourceDashboardRow], by column: ResourceDashboardColumns?, keepHelpersLast: Bool = false
+    ) -> [ResourceDashboardRow] {
+        guard let sort = column else { return rows }
         func value(_ row: ResourceDashboardRow) -> Double {
             switch sort {
             case .held: row.held.map { Double($0.bytes) } ?? -1

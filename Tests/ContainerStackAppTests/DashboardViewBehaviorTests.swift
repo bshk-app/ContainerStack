@@ -34,4 +34,23 @@ struct DashboardViewBehaviorTests {
                 == "DNS helpers resolve container names and run until their network is removed."
                 + " For a stack, use docker compose down. It also removes its containers.")
     }
+    @Test func orderedRowsKeepUnknownsAndHelpersAfterMeasuredMembers() {
+        let helper = ResourceDashboardRow(id: "helper", name: "helper", stats: .helper, held: .init(bytes: 100))
+        let vm = ResourceDashboardRow(id: "vm", name: "vm", cpu: 1, held: .init(bytes: 50))
+        let unknown = ResourceDashboardRow(id: "unknown", name: "unknown")
+        let other = ResourceDashboardRow(id: "other", name: "Other", stats: .unmatched, cpu: 100)
+        let rows = [helper, vm, other, unknown]
+        #expect(ResourceDashboardTable.ordered(rows, by: .cpu).map(\.id) == ["vm", "unknown", "helper", "other"])
+        #expect(ResourceDashboardTable.ordered(rows, by: .held).map(\.id) == ["helper", "vm", "unknown", "other"])
+        #expect(ResourceDashboardTable.ordered(rows, by: .held, keepHelpersLast: true).last?.id == "other")
+    }
+    @Test func chartGapsSeparateSegmentsAndDiskBarsUseTheLargestItem() {
+        let points: [ResourceDashboardBudgets.ChartPoint] = [
+            .init(secondsAgo: 0, cores: 4), .init(secondsAgo: 5, cores: nil), .init(secondsAgo: 10, cores: 2),
+        ]
+        #expect(ResourceDashboardBudgets.CPU.segments(points).map { $0.map(\.secondsAgo) } == [[10], [0]])
+        #expect(DashboardDiskItems.fraction(40, largest: 80) == 0.5)
+        #expect(DashboardDiskItems.fraction(nil, largest: 80) == 0)
+        #expect(DashboardDiskItems.fraction(0, largest: 0) == 0)
+    }
 }

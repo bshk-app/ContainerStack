@@ -18,6 +18,7 @@ enum ResourceDashboardColumns: String, Hashable {
 
     static let helpers: [Self] = [.name, .stop, .held]
     static let stopped: [Self] = [.name, .contents, .disk]
+    static let cellInset: CGFloat = 10
 
     var width: CGFloat? {
         switch self {
@@ -25,7 +26,8 @@ enum ResourceDashboardColumns: String, Hashable {
         case .cpu: 112
         case .held: 104
         case .memory: 192
-        case .network, .io: 86
+        case .network: 108
+        case .io: 86
         case .stop: 330
         case .contents: 250
         case .disk: 150
@@ -58,7 +60,7 @@ struct ResourceDashboardTable: View {
             HStack(spacing: 0) {
                 ForEach(columns, id: \.self) { column in
                     header(column)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, ResourceDashboardColumns.cellInset)
                         .frame(maxWidth: .infinity, alignment: column.alignment)
                         .frame(width: column.width)
                 }
@@ -201,7 +203,7 @@ private struct ResourceDashboardTableRow: View {
         HStack(spacing: 0) {
             ForEach(columns, id: \.self) { column in
                 cell(column)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, ResourceDashboardColumns.cellInset)
                     .frame(maxWidth: .infinity, alignment: column.alignment)
                     .frame(width: column.width)
             }
@@ -246,10 +248,7 @@ private struct ResourceDashboardTableRow: View {
                 number(row.memoryText, muted: row.used == nil)
             }
         case .network where row.networkUnmeasured:
-            Text(row.transferText(column))
-                .foregroundStyle(theme.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            number(row.transferText(column), muted: true)
         case .network, .io:
             number(row.transferText(column), muted: row.stats != .measured)
         case .stop:

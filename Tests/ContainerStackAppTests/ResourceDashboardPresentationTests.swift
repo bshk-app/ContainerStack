@@ -34,6 +34,10 @@ struct ResourceDashboardPresentationTests {
         #expect(second.transferText(.io).isEmpty)
         let cluster = try #require(ResourceDashboardFixture.busy.state.running.first { $0.name == "dev" })
         #expect(cluster.transferText(.network) == "Not measured")
+        let networkLabel = cluster.transferText(.network) as NSString
+        let labelWidth = networkLabel.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+        let networkWidth = try #require(ResourceDashboardColumns.network.width)
+        #expect(networkWidth - 2 * ResourceDashboardColumns.cellInset >= ceil(labelWidth))
         let web = try #require(
             ResourceDashboardFixture.busy.state.running.flatMap(\.children).first { $0.name == "web" })
         #expect(web.transferText(.io) == "0")

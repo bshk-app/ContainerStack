@@ -158,12 +158,7 @@ struct ResourceDashboardBudgetBand: View {
     }
 
     private func valueLabel(_ name: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(name).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Text(value).monospacedDigit().fixedSize()
-        }
-        .font(.system(size: 12))
+        DashboardValueLine(name: name, value: value)
     }
 
     private func fraction(_ value: ResourceDashboardValue?, host: Int64) -> Double {
@@ -186,6 +181,20 @@ struct ResourceDashboardBudgetBand: View {
             Spacer(minLength: 8)
             if let free = disk.freeText { DashboardBudgetLabel(text: free) }
         }
+    }
+}
+
+struct DashboardValueLine: View {
+    let name: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(name).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit().fixedSize()
+        }
+        .font(.system(size: 12))
     }
 }
 

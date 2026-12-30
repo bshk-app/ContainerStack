@@ -72,6 +72,8 @@ struct DashboardLiveMetricsTests {
         #expect(after.running.contains { $0.target == .appleBuilder })
         #expect(after.running.contains { $0.target == .cluster("dev") })
         #expect(await transport.lists.count == 2)
+        #expect(await transport.lists.allSatisfy { $0.contains("builder") && !$0.contains("cluster") })
+
     }
 
     @Test func offlineStatusCadenceRetainsHeldSnapshotUntilTheReadSettles() async throws {
@@ -176,9 +178,16 @@ struct DashboardLiveMetricsTests {
         #expect(model.host?.held["worker"]?.bytes == 2)
     }
 
-    @Test(.timeLimit(.minutes(1))) func reentryWaitsForFreshEvidenceBeforeClaimingIdleOrSurvivors() {
+    @Test(.timeLimit(.minutes(1))) func reentryWaitsForFreshEvidenceBeforeClaimingIdleOrSurvivors() async {
         let clock = DashboardIntegrationClock()
-        let model = makeModel(clock: clock, transport: DashboardIntegrationTransport())
+        let model = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock",
+            transport: DashboardIntegrationTransport(),
+            sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
+                scan: { root, _ in .init(root: root, held: [:], helpers: [], complete: true, missing: []) },
+                capacity: { _ in nil }))
+        model.setRuntime(.init(state: .running, executable: "/fixture/container"))
         let root = URL(fileURLWithPath: "/fixture/runtime")
         model.setInventory(.init(containers: [], networks: [], clusters: [], nodes: []))
         model.setBuilders([])
@@ -189,6 +198,7 @@ struct DashboardLiveMetricsTests {
         show(model, status: status, clock: clock)
         defer { hide(model) }
         #expect(model.presentation(runtime: .running).budgets != nil)
+        await awaitDashboardValue { model.presentation(runtime: .running).strip?.title == "No VMs are running" }
 
         hide(model)
         model.setHost(.init(root: root, held: ["worker": .init(bytes: 64)], helpers: [], complete: true, missing: []))
@@ -234,6 +244,27 @@ struct DashboardLiveMetricsTests {
         await clock.advance(5)
         await awaitDashboardValue { model.round?.cpuCores != nil }
         #expect(await transport.inspectCount == 1)
+    }
+
+    @Test func aReplacedVMIncarnationGetsExactlyOneNewInspect() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = makeModel(clock: clock, transport: transport)
+        try configureWorker(model)
+        let status = DashboardIntegrationStatus()
+        show(model, status: status, clock: clock)
+        defer { hide(model) }
+        await awaitDashboardValue { model.sizes.values.contains(.known(2_147_483_648)) }
+        #expect(await transport.inspectCount == 1)
+        await transport.setInspectReplies([.limit(1_073_741_824)], for: "worker")
+        let root = try #require(model.host?.root)
+        model.setHost(
+            .init(
+                root: root, held: ["worker": .init(bytes: 64, startIdentity: "replacement-pid")],
+                helpers: [], complete: true, missing: []))
+        await awaitDashboardValue { model.sizes.values.contains(.known(1_073_741_824)) }
+        #expect(await transport.inspectCount == 2)
+        #expect(model.sizes.keys.first?.startIdentity == "replacement-pid")
     }
 
     @Test(.timeLimit(.minutes(1))) func refreshInvalidatesInspectedSizesAndStartsAnotherInspect() async throws {
@@ -349,7 +380,8 @@ struct DashboardLiveMetricsTests {
         if socketLoss {
             model.setRuntime(.init(state: .offline("Fixture"), epoch: 1, executable: "/fixture/container"))
         } else {
-            hide(model)
+            let visible = DashboardView.resourceDashboardVisible(selection: .containers, windowVisible: true)
+            model.setVisible(visible, probe: {}, latestStatus: { nil })
         }
         await transport.gates.waitUntilEntered("stats cancelled")
         #expect(model.round == nil)

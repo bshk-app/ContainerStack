@@ -23,6 +23,11 @@ struct DashboardTextFitTests {
         }
         let short = ResourceDashboardStrip(title: strip.title, detail: "Short reason.", icon: strip.icon)
         #expect(try height(strip) > height(short) + 10)
+        try capture(
+            .init(layout: .offline, strip: strip, disk: .init()),
+            named: strip.title == "Runtime unavailable" ? "offline-strip" : "detached-strip",
+            startRuntime: {}, revealLog: {})
+
     }
 
     @Test func inventoryWarningWrapsAtMinimumWidth() throws {
@@ -34,6 +39,14 @@ struct DashboardTextFitTests {
                         "Could not read all Kubernetes cluster records from the current runtime. ", count: 8)),
             width: 744)
         #expect(long > short + 10)
+        try capture(
+            .init(
+                layout: .idle, disk: .init(),
+                inventoryError: String(
+                    repeating:
+                        "Could not read all Kubernetes cluster records from the current runtime. ", count: 8)),
+            named: "inventory-warning")
+
     }
 
     @Test(arguments: [792, 1192])
@@ -53,6 +66,10 @@ struct DashboardTextFitTests {
         let pane = (CGFloat(width) - 48) / 3.12 - 32
         let single = try measure(DashboardBudgetLabel(text: "Disk coverage unknown"), width: pane)
         #expect(try measure(DashboardBudgetLabel(text: state.coverage), width: pane) >= single * 3)
+        let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
+        let busy = model.diskPresentation(accounting, unusedImages: nil, runtime: .running, layout: .busy(budgets))
+        try capture(.init(layout: .busy(budgets), disk: busy), named: "disk-coverage", width: width)
+
     }
 
     @Test func uncountedCopyNamesOneVMAndCountsSeveral() {
@@ -65,6 +82,59 @@ struct DashboardTextFitTests {
         #expect(DashboardCopy.runningStack(containers: 3, running: 3) == "Stack · 3 containers")
         #expect(DashboardCopy.runningStack(containers: 3, running: 1) == "Stack · 1 of 3 containers running")
         #expect(DashboardCopy.runningStack(containers: 1, running: 1) == "Stack · 1 container")
+    }
+
+    @Test(arguments: [
+        ["long-0123456789-container-name"],
+        ["long-0123456789-container-name", "another-missing-vm"],
+    ])
+    func cpuNamesAppearOnlyBesideAValueAndKeepTheirFullHelp(names: [String]) throws {
+        var cpu = ResourceDashboardBudgets.CPU(hostCores: 8, used: nil, missing: names)
+        #expect(cpu.uncountedVMs.isEmpty)
+        cpu.used = 0.8
+        #expect(cpu.uncountedVMs == names)
+        let line = DashboardUncountedVMs(names: cpu.uncountedVMs)
+        for name in names { #expect(line.fullLabel.contains(name)) }
+        let oneLine = try measure(DashboardBudgetLabel(text: "1 VM"), width: 206)
+        #expect(try measure(line, width: 206) >= oneLine - 1)
+        let budgets = ResourceDashboardBudgets(cpu: cpu, memory: .init(host: 8))
+        try capture(.init(layout: .busy(budgets), disk: .init()), named: "cpu-uncounted-\(names.count)")
+    }
+
+    @Test(arguments: [1, 3])
+    func stackRowKeepsItsFullNameAndSubtitleAsHelp(running: Int) throws {
+        let expected = running == 3 ? "Stack · 3 containers" : "Stack · 1 of 3 containers running"
+        let subtitle = DashboardCopy.runningStack(containers: 3, running: running)
+        #expect(subtitle == expected)
+        let row = ResourceDashboardRow(id: "stack", name: "abcdefghijkl", subtitle: subtitle, target: .stack("demo"))
+        let columns = ResourceDashboardColumns.running(held: true, width: 744)
+        let help = row.help(columns: columns)
+        #expect(help.contains("abcdefghijkl"))
+        #expect(help.contains(expected))
+        let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
+        try capture(.init(layout: .busy(budgets), running: [row], disk: .init()), named: "stack-\(running)-of-3")
+    }
+
+    @Test func legacyMemoryLabelWrapsBesideAFixedWidthValue() throws {
+        let narrow: CGFloat = 197
+        let regular = try measure(DashboardValueLine(name: "VM sizes", value: "1 GB"), width: narrow)
+        let legacy = try measure(
+            DashboardValueLine(name: DashboardMemory.CacheBasis.withFileCache.header, value: "1 GB"), width: narrow)
+        #expect(legacy > regular + 8)
+    }
+
+    private func capture(
+        _ state: ResourceDashboardState, named name: String, width: Int = 792,
+        startRuntime: (() -> Void)? = nil, revealLog: (() -> Void)? = nil
+    ) throws {
+        guard let directory = ProcessInfo.processInfo.environment["WIRED_DASHBOARD_RENDER_DIR"] else { return }
+        let view = ResourceDashboardView(
+            state: state, search: "", activate: { _ in }, startRuntime: startRuntime, revealLog: revealLog)
+        let image = try renderOffscreen(view, scheme: .light, size: CGSize(width: width, height: 680))
+        let png = try #require(image.representation(using: .png, properties: [:]))
+        let folder = URL(filePath: directory, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try png.write(to: folder.appending(path: "layout-\(name)-\(width).png"))
     }
 
     private func measure(_ view: some View, width: CGFloat) throws -> CGFloat {

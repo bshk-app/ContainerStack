@@ -144,7 +144,7 @@ extension RuntimeViewModel {
 
     func systemStatusOutput(executable: String) async -> String {
         let generation = lifecycle.generation
-        let startedAt = ContinuousClock.now
+        let startedAt = dashboardMetrics.sources.now()
         let output = await steps.systemStatus(executable)
         let read = DashboardStatusRead(
             output: output, startedAt: startedAt, executable: executable, generation: generation)

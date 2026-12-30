@@ -85,12 +85,16 @@ struct ResourceDashboardTable: View {
 
     var showsColumnHeaders: Bool { !rows.isEmpty }
 
+    var emptySearchMessage: String? {
+        rows.isEmpty && searchActive ? "Nothing matches “\(searchText)”." : nil
+    }
+
     var body: some View {
         Group {
             if showsColumnHeaders {
                 table
-            } else if searchActive {
-                DashboardBudgetLabel(text: "Nothing matches “\(searchText)”.")
+            } else if let emptySearchMessage {
+                DashboardBudgetLabel(text: emptySearchMessage)
             }
         }
         .onChange(of: searchActive) { disclosure.resetSearch() }

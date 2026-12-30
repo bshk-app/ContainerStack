@@ -23,6 +23,7 @@ struct DashboardAppHandoffTests {
         // This checkpoint isolates the real app handoff before the cold-entry loop itself.
         let output = await model.systemStatusOutput()
         #expect(await model.dashboardRootReader.latest?.read.output == output)
+        await clock.advance(1)
         await gate.hold("scan")
         model.setResourceDashboardVisible(true)
         defer {

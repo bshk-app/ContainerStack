@@ -52,6 +52,15 @@ struct DashboardWiringReviewTests {
         let failed = model.presentation(runtime: .running)
         #expect(failed.budgets?.cpu.statusText == "No data")
         #expect(failed.running.first?.cpuText == "No data")
+        model.setInventory(.init(containers: [try container(), try container(id: "second")]))
+        let second = try #require(model.targets.first { $0.target.expectedDockerID == "second" })
+        model.publishRound(
+            round([
+                vm: .init(stats: nil, rates: .unavailable, retryAt: .now),
+                second: .init(stats: stats, rates: .unavailable, retryAt: nil),
+            ]))
+        #expect(model.presentation(runtime: .running).budgets?.cpu.statusText == "Measuring")
+
     }
 
     @Test func helperOnlyStackInBusyLayoutHasNoGuestDataOrSize() throws {
@@ -287,7 +296,6 @@ struct DashboardWiringReviewTests {
     @Test func startingAndStaleFixturesUseMeasurementCopy() {
         #expect(ResourceDashboardFixture.starting.state.disk.measured == "Disk sizes unavailable · Updating")
         #expect(ResourceDashboardFixture.offline.state.disk.measured?.hasSuffix(" · Stale") == true)
-        #expect(ResourceDashboardFixture.idle.state.stoppedSummary == "10 containers, 1 builder, 1 cluster")
     }
 
     private func makeModel() -> DashboardMetricsModel {

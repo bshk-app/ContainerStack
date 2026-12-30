@@ -7,35 +7,51 @@ import Testing
 @MainActor
 struct DashboardRenderRegressionTests {
     @Test(arguments: [358, 407])
-    func diskNotesStayOnOneLineAtBothWidths(width: Int) throws {
-        func height(note: String) throws -> CGFloat {
-            let item = ResourceDashboardDisk.Item(name: "Volumes", bytes: 42, note: note, target: nil)
-            let view = DashboardDiskItems(items: [item], nameWidth: 62, activate: { _ in })
-            return try renderOffscreen(view.frame(width: CGFloat(width)), scheme: .light).size.height
-        }
-
-        #expect(try height(note: "Unused unknown · Incomplete") == height(note: "Unused"))
-    }
-
-    @Test(arguments: ["Unused unknown", "Stopped unknown", "≥ 123.4 MB unused · Incomplete"])
-    func idleDiskNoteColumnFitsFullText(note: String) {
-        let item = ResourceDashboardDisk.Item(name: "Volumes", bytes: 42, note: note, target: nil)
-        let textWidth = (note as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
-        #expect(DashboardDiskItems.noteWidth(for: [item]) >= textWidth)
+    func notesStayOnOneLineAndTheLargestDiskFillKeepsAtLeast24Points(width: Int) throws {
+        let single = DashboardDiskItems(
+            items: [.init(name: "Volumes", bytes: 42, note: "Unused unknown", target: nil)],
+            nameWidth: 62, activate: { _ in })
+        let long = DashboardDiskItems(
+            items: [.init(name: "Volumes", bytes: 42, note: "≥ 123.4 MB unused · Incomplete", target: nil)],
+            nameWidth: 62, activate: { _ in })
+        let shortImage = try renderOffscreen(single.frame(width: CGFloat(width)), scheme: .light)
+        let longImage = try renderOffscreen(long.frame(width: CGFloat(width)), scheme: .light)
+        #expect(longImage.size.height == shortImage.size.height)
+        let scale = CGFloat(longImage.pixelsWide) / longImage.size.width
+        let bluePixels =
+            (0..<longImage.pixelsHigh).map { pixelY in
+                (0..<longImage.pixelsWide).count { pixelX in
+                    guard let color = longImage.colorAt(x: pixelX, y: pixelY)?.usingColorSpace(.deviceRGB) else {
+                        return false
+                    }
+                    return color.blueComponent - color.redComponent > 0.25
+                }
+            }.max() ?? 0
+        #expect(CGFloat(bluePixels) / scale >= 24)
     }
 
     @Test func idleCPUDoesNotFillTheOnlyRowAndLargestBusyRowSetsTheScale() {
-        #expect(abs(ResourceDashboardTable.cpuFraction(0.004, largest: 0.004) - 0.04) < 0.0001)
-        #expect(ResourceDashboardTable.cpuFraction(0.05, largest: 0.05) == 0.5)
-        #expect(ResourceDashboardTable.cpuFraction(2.18, largest: 2.18) == 1)
-        #expect(ResourceDashboardTable.cpuFraction(0.03, largest: 2.18) == 0.03 / 2.18)
+        func fraction(_ value: Double, rows: [ResourceDashboardRow]) -> Double {
+            let state = ResourceDashboardState(layout: .idle, running: rows, disk: .init())
+            return ResourceDashboardTable.cpuFraction(value, largest: state.runningCPUScale)
+        }
+        func row(_ value: Double) -> ResourceDashboardRow {
+            .init(id: "\(value)", name: "\(value)", cpu: value)
+        }
+        #expect(abs(fraction(0.004, rows: [row(0.004)]) - 0.04) < 0.0001)
+        #expect(fraction(0.05, rows: [row(0.05)]) == 0.5)
+        var busy = row(2.18)
+        busy.children = [row(6.7)]
+        #expect(fraction(2.18, rows: [busy, row(0.03)]) == 1)
+        #expect(fraction(0.03, rows: [busy, row(0.03)]) == 0.03 / 2.18)
     }
 
     @Test(arguments: [false, true])
     func visibleMemoryHeaderStaysShortAtMinimumWidth(showsCache: Bool) throws {
         let title = ResourceDashboardTable.memoryColumnTitle(showsCache: showsCache)
         let available = try #require(ResourceDashboardColumns.memory.width) - 2 * ResourceDashboardColumns.cellInset
-        let textWidth = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5)]).width
+        let textWidth = ("\(title) ↓" as NSString)
+            .size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium)]).width
         #expect(title == "Memory used / VM size")
         #expect(textWidth <= available)
     }

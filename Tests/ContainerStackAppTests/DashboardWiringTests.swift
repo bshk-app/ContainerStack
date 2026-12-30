@@ -156,10 +156,12 @@ struct DashboardWiringTests {
 
     @Test func filteredPingDoesNotScanButPublishedDownAndUpDo() async {
         let gates = StepGates()
+        let clock = DashboardIntegrationClock()
         let transport = GatedDockerTransport(answers: ["/containers/json": "[]"])
         let metrics = DashboardMetricsModel(
             socketPath: "/fixture/dashboard.sock", transport: transport,
             sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
                 scan: { root, _ in
                     await gates.pass("scan")
                     return .init(root: root, held: [:], helpers: [], complete: true, missing: [])
@@ -184,11 +186,13 @@ struct DashboardWiringTests {
         #expect(await gates.count("status") == 1)
         #expect(await gates.count("scan") == 1)
 
+        await clock.advance(1)
         await model.probeRuntime()
         #expect(!model.runtimeState.isHealthy)
         await gates.waitUntilEntered("status", count: 2)
         await gates.waitUntilEntered("scan", count: 2)
 
+        await clock.advance(1)
         model.applyState(socketResponds: true)
         await gates.waitUntilEntered("status", count: 3)
         await gates.waitUntilEntered("scan", count: 3)
@@ -239,6 +243,13 @@ struct DashboardWiringTests {
             #expect(state.disk.freeText == (frame.isBusy ? "112 GB free of 994 GB" : "31 GB free of 994 GB"))
             let imageNote = state.disk.kinds.first { $0.name == "Images" }?.note
             #expect(imageNote == frame.imageNote)
+            if frame.isBusy {
+                #expect(state.disk.kinds.allSatisfy { $0.note == nil })
+                #expect(state.runningMemoryLegend == (frame == .legacyBusy ? DashboardCopy.memoryWithCacheLegend : nil))
+            }
+            #expect(
+                state.disk.largest.first?.name == "project-backups-for-an-application-with-a-long-database-volume-name")
+
             for scheme in [ColorScheme.dark, .light] {
                 for width in [792, 890] {
                     try capture(state, frame: frame, scheme: scheme, width: width)

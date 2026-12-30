@@ -64,8 +64,8 @@ struct ResourceDashboardView: View {
                 if state.showsCache {
                     DashboardKey(text: "Memory used", color: theme.chartFill)
                     DashboardKey(text: "File cache", color: theme.chartFill.opacity(dashboardCacheOpacity(scheme)))
-                } else {
-                    DashboardBudgetLabel(text: DashboardCopy.memoryWithCacheLegend)
+                } else if let legend = state.runningMemoryLegend {
+                    DashboardBudgetLabel(text: legend)
                 }
                 Text("Updates every 5 s").font(.system(size: 12)).foregroundStyle(theme.textSecondary)
             }
@@ -73,7 +73,7 @@ struct ResourceDashboardView: View {
                 rows: state.filtered(state.running, search: search),
                 columns: ResourceDashboardColumns.running(held: state.budgets?.memory.rootKnown == true, width: width),
                 searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, searchText: search,
-                showsCache: state.showsCache, cpuMax: state.running.compactMap(\.displayedCPU).max() ?? 0,
+                showsCache: state.showsCache, cpuMax: state.runningCPUScale,
                 activate: activate)
             if let note = state.helperNote {
                 Text(note).font(.system(size: 11.5)).foregroundStyle(theme.textSecondary)

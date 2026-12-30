@@ -39,6 +39,14 @@ struct ResourceDashboardState: Sendable {
     var helperNote: String?
     var inventoryError: String?
 
+    var runningCPUScale: Double {
+        max(0.1, running.compactMap(\.displayedCPU).max() ?? 0)
+    }
+
+    var runningMemoryLegend: String? {
+        showsCache ? nil : DashboardCopy.memoryWithCacheLegend
+    }
+
     var helperColumns: [ResourceDashboardColumns] {
         showsHeld ? ResourceDashboardColumns.helpers : [.name, .stop]
     }

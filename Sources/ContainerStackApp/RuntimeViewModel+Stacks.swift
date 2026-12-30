@@ -1,6 +1,11 @@
 import ContainerStackCore
 import Foundation
 
+struct StackReloadReaders {
+    let config: @Sendable (ComposeStack) async throws -> ComposeProjectModel?
+    let status: @Sendable (ComposeStack) async throws -> [ComposeServiceStatus]
+}
+
 @MainActor
 extension RuntimeViewModel {
     private var stackRunner: ComposeRunner { ComposeRunner(socketPath: socketPath) }
@@ -21,23 +26,25 @@ extension RuntimeViewModel {
     /// never aborts the rest: its error is folded into stackMessage so the list keeps working.
     func refreshStacks() async {
         let runner = stackRunner
-        await scheduleStackReload(
-            readConfig: { try await runner.config(stack: $0) },
-            readStatus: { try await runner.status(stack: $0) }
-        ).value
+        let readers =
+            stackReloadReaders
+            ?? .init(
+                config: { try await runner.config(stack: $0) },
+                status: { try await runner.status(stack: $0) })
+        await scheduleStackReload(readConfig: readers.config, readStatus: readers.status).value
     }
 
     func scheduleStackReload(
         readConfig: @escaping @Sendable (ComposeStack) async throws -> ComposeProjectModel?,
         readStatus: @escaping @Sendable (ComposeStack) async throws -> [ComposeServiceStatus]
     ) -> Task<Void, Never> {
-        requestedStackReloadRevision = stackRefreshRevision
+        stackReloadRequested = true
         if let stackReloadTask { return stackReloadTask }
         let worker = Task { [weak self] in
             guard let self else { return }
-            while let revision = requestedStackReloadRevision {
+            while stackReloadRequested {
+                stackReloadRequested = false
                 await refreshStacks(readConfig: readConfig, readStatus: readStatus)
-                if requestedStackReloadRevision == revision { requestedStackReloadRevision = nil }
             }
             stackReloadTask = nil
         }

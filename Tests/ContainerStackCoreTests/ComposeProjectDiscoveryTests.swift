@@ -37,6 +37,22 @@ struct ComposeProjectDiscoveryTests {
         )
     }
 
+    @Test(arguments: [false, true])
+    func discoveredConfigKeepsLabelsFromOneMember(containsEmptyLabel: Bool) throws {
+        let second = containsEmptyLabel ? "   " : "y.yaml"
+        let data = Data(
+            #"""
+            [{"Id":"1","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"x.yaml","com.docker.compose.project.working_dir":"/b"}},
+             {"Id":"2","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"\#(second)","com.docker.compose.project.working_dir":"/a"}}]
+            """#.utf8)
+        let containers = try JSONDecoder().decode([DockerContainerSummary].self, from: data)
+        let project = try #require(ComposeProjectDiscovery.discover(from: containers).first)
+        let stack = try #require(ComposeProjectDiscovery.stack(for: project))
+        #expect(stack.fileURL.path == "/b/x.yaml")
+    }
+
     @Test func conflictingConfigLabelsKeepTheStackIDWhenMembersAreRecreated() throws {
         func stack(front: String, back: String) throws -> ComposeStack {
             let payload = #"""

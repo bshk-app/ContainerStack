@@ -45,6 +45,26 @@ struct ComposeRunnerTests {
         #expect(started.duration(to: .now) < .seconds(10))
     }
 
+    @Test(arguments: ["config", "ps"])
+    func reloadReadOutlivingItsDeadlineIsTerminated(verb: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let docker = directory.appending(path: "docker")
+        try "#!/bin/sh\nexec /bin/sleep 2\n".write(to: docker, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: docker.path)
+        let runner = ComposeRunner(
+            socketPath: "/fixture/socket", executablePath: docker.path,
+            readTimeout: .milliseconds(750))
+        await #expect(throws: ProcessRunnerError.timedOut(executablePath: docker.path, seconds: 0.75)) {
+            if verb == "config" {
+                _ = try await runner.config(stack: stack)
+            } else {
+                _ = try await runner.status(stack: stack)
+            }
+        }
+    }
+
     /// `up` pulls images, which can legitimately take minutes; the stop deadline is not its.
     @Test("up is not cut off by the stop deadline")
     func upIsNotBoundedByTheStopDeadline() async throws {

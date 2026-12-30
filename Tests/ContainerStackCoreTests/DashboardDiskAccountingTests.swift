@@ -99,3 +99,74 @@ extension DashboardDiskAccountingTests {
         #expect(disk.images?.count == 3)
     }
 }
+
+extension DashboardDiskAccountingTests {
+    @Test
+    func capacitySelectsLargerAvailableResourceValue() {
+        let inputs: [(important: Int64?, plain: Int?, expected: Int64?)] = [
+            (0, 40, 40), (0, 0, 0), (60, 40, 60), (nil, 40, 40), (nil, nil, nil),
+        ]
+        for input in inputs {
+            var values: [URLResourceKey: Any] = [.isDirectoryKey: true, .volumeTotalCapacityKey: 100]
+            values[.volumeAvailableCapacityForImportantUsageKey] = input.important
+            values[.volumeAvailableCapacityKey] = input.plain
+            #expect(DashboardDiskCapacity.space(from: values)?.available == input.expected)
+        }
+    }
+
+    @Test
+    func capacityReadRejectsMissingPath() {
+        let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        #expect(DashboardDiskCapacity.read(missing) == nil)
+    }
+
+    @Test
+    func largestContainsExactlySixInSizeAndNameOrder() throws {
+        let disk = try decode(
+            """
+            {"Volumes":[{"Name":"g","UsageData":{"Size":1}},{"Name":"b","UsageData":{"Size":4}},
+            {"Name":"a","UsageData":{"Size":4}},{"Name":"c","UsageData":{"Size":3}},
+            {"Name":"d","UsageData":{"Size":3}},{"Name":"f","UsageData":{"Size":2}},
+            {"Name":"e","UsageData":{"Size":2}}]}
+            """)
+        let result = DashboardDiskAccounting(snapshot: disk, containers: [])
+        #expect(result.largest.map(\.name) == ["a", "b", "c", "d", "e", "f"])
+    }
+
+    @Test
+    func referenceCoverageExcludesHelpersAndPluginsAndTotalsUnusedVolumes() throws {
+        let disk = try decode(
+            """
+            {"Containers":[{"Id":"app","SizeRw":8,"Mounts":[{"Type":"volume","Name":"used"}]},
+              {"Id":"node","SizeRw":90,"Mounts":[]},{"Id":"apple","SizeRw":80,"Mounts":[]},
+              {"Id":"dns","Names":["/socktainer-dns-short"],"SizeRw":70}],
+            "Volumes":[{"Name":"used","UsageData":{"Size":60}},{"Name":"unused","UsageData":{"Size":20}},
+              {"Name":"buildx_buildkit_fixture_state","UsageData":{"Size":30}}]}
+            """)
+        let app = try containers(#"[{"Id":"app","Mounts":[{"Type":"volume","Name":"used"}]}]"#)
+        let nodes = try containers(#"[{"Id":"node","Mounts":[]}]"#)
+        let builders = try containers(#"[{"Id":"apple","Mounts":[]}]"#)
+        let helpers = [
+            DashboardHelperBundle(
+                name: "socktainer-dns-short", metadata: .init(networkID: "full"),
+                running: false, heldBytes: nil)
+        ]
+        let references = DashboardReferenceInventory(
+            containers: app, clusterNodes: nodes, appleBuilders: builders, bundles: helpers)
+        let result = DashboardDiskAccounting(
+            snapshot: disk, containers: app, references: references, publishedVolumes: disk.volumes)
+        #expect(result.containers.bytes == 8)
+        #expect(result.exclusions == [.dnsHelper, .cluster, .appleBuilder])
+        #expect(result.exclusionCoverageKnown)
+        #expect(result.unusedVolumes.bytes == 20)
+        #expect(result.unusedVolumes.complete)
+
+        let partial = DashboardReferenceInventory(
+            containers: app, clusterNodes: nodes, appleBuilders: nil, bundles: helpers)
+        let incomplete = DashboardDiskAccounting(
+            snapshot: disk, containers: app, references: partial, publishedVolumes: disk.volumes)
+        #expect(incomplete.exclusions == [.dnsHelper, .cluster])
+        #expect(!incomplete.exclusionCoverageKnown)
+        #expect(incomplete.unusedVolumes.bytes == nil)
+    }
+}

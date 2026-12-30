@@ -92,6 +92,7 @@ public final class DashboardDiskCoordinator {
         }
         if !reachable { cancelAlarm() }
         if recovered && visible { queueEntryOrRecovery() }
+        updatePhase()
     }
 
     public func publish(_ list: List, ids: Set<String>?, epoch: Int) {
@@ -99,9 +100,12 @@ public final class DashboardDiskCoordinator {
         settled.insert(list)
         if let ids {
             inventory[list] = ids
-            if visible, baselineEpoch == epoch, let known = baseline[list], known != ids {
-                stale = snapshot != nil
-                queued = true
+            if baselineEpoch == epoch {
+                if visible, let known = baseline[list], known != ids {
+                    stale = snapshot != nil
+                    queued = true
+                }
+                if baseline[list] == nil { baseline[list] = ids }
             }
         }
         startIfPossible()
@@ -146,8 +150,8 @@ public final class DashboardDiskCoordinator {
         }
 
         cancelAlarm()
-        queued = waitingForLists
-        queuedEntryOrRecovery = waitingForLists
+        queued = false
+        queuedEntryOrRecovery = false
         baseline = inventory
         baselineEpoch = epoch
         phase = .updating
@@ -186,7 +190,9 @@ public final class DashboardDiskCoordinator {
     }
 
     private func updatePhase() {
-        if read != nil {
+        if !reachable {
+            phase = .idle
+        } else if read != nil {
             phase = .updating
         } else if let deadline, deadline > now() {
             phase = .retryAt(deadline)

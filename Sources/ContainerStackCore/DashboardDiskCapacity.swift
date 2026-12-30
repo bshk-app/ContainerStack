@@ -47,9 +47,18 @@ public struct DashboardDiskCapacity: Sendable {
         guard
             let values = try? root.resourceValues(forKeys: [
                 .isDirectoryKey, .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
-            ]),
-            values.isDirectory == true, let total = values.volumeTotalCapacity, total > 0,
-            let available = values.volumeAvailableCapacityForImportantUsage, available >= 0
+                .volumeAvailableCapacityKey,
+            ])
+        else { return nil }
+        return space(from: values.allValues)
+    }
+
+    static func space(from values: [URLResourceKey: Any]) -> Space? {
+        let important = values[.volumeAvailableCapacityForImportantUsageKey] as? Int64
+        let plain = (values[.volumeAvailableCapacityKey] as? Int).map(Int64.init)
+        guard values[.isDirectoryKey] as? Bool == true,
+            let total = values[.volumeTotalCapacityKey] as? Int, total > 0,
+            let available = [important, plain].compactMap({ $0 }).filter({ $0 >= 0 }).max()
         else { return nil }
         return Space(total: Int64(total), available: available)
     }

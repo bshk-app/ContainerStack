@@ -184,3 +184,21 @@ extension DashboardConsumerTests {
         .init(rates: DashboardRates(cpuCores: cpu), memory: .init(usage: bytes, fileCache: 0, size: .known(64)))
     }
 }
+
+extension DashboardConsumerTests {
+    @Test
+    func buildxUsesItsOwnConsumerRow() throws {
+        let containers: [DockerContainerSummary] = try decode(
+            """
+            [{"Id":"builder","Names":["/buildx_buildkit_fixture"],"State":"running",
+              "Labels":{"com.docker.compose.project":"fixture"}},
+             {"Id":"stopped","Names":["/buildx_buildkit_old"],"State":"exited"}]
+            """)
+        let result = DashboardConsumers(
+            containers: containers, networks: [], helpers: [], diskBytes: ["stopped": 9])
+        #expect(result.running(sortedBy: .cpu).map(\.kind) == [.buildx])
+        #expect(result.targets.map(\.target.expectedDockerID) == ["builder"])
+        #expect(result.stopped.map(\.kind) == [.buildx])
+        #expect(result.stopped.first?.diskBytes == 9)
+    }
+}

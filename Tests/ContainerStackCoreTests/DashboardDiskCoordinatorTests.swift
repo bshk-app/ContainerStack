@@ -6,6 +6,51 @@ import Testing
 @MainActor
 struct DashboardDiskCoordinatorTests {
     @Test
+    func stoppedSocketStaysIdle() async throws {
+        let clock = DiskTestClock()
+        let coordinator = DashboardDiskCoordinator(
+            now: { clock.time }, sleepUntil: { _ in throw CancellationError() },
+            request: { throw URLError(.networkConnectionLost) })
+        coordinator.setVisible(true)
+        #expect(coordinator.phase == .idle)
+        coordinator.setRuntime(epoch: 1, reachable: true, root: nil)
+        for list in DashboardDiskCoordinator.List.allCases {
+            coordinator.publish(list, ids: [], epoch: 1)
+        }
+        await coordinator.waitForRead()
+        #expect(coordinator.phase == .retryAt(.seconds(15)))
+        clock.time = .seconds(16)
+        coordinator.setRuntime(epoch: 1, reachable: false, root: nil)
+        #expect(coordinator.phase == .idle)
+    }
+
+    @Test
+    func refreshConsumesListWaitAndTracksFirstPublication() async throws {
+        let counter = DiskRequestCounter()
+        let disk = try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(#"{"LayersSize":7}"#.utf8))
+        let coordinator = DashboardDiskCoordinator {
+            await counter.record()
+            return disk
+        }
+        coordinator.setRuntime(epoch: 1, reachable: true, root: nil)
+        coordinator.setVisible(true)
+        coordinator.publish(.containers, ids: ["one"], epoch: 1)
+        coordinator.refresh()
+        coordinator.publish(.volumes, ids: ["initial"], epoch: 1)
+        coordinator.publish(.images, ids: [], epoch: 1)
+        await coordinator.waitForRead()
+        #expect(coordinator.phase == .idle)
+        #expect(await counter.count == 1)
+        #expect(coordinator.snapshot?.inventory[.volumes] == nil)
+
+        coordinator.publish(.volumes, ids: ["changed"], epoch: 1)
+        try #require(coordinator.phase == .updating)
+        await coordinator.waitForRead()
+        #expect(await counter.count == 2)
+        #expect(coordinator.snapshot?.inventory[.volumes] == ["changed"])
+    }
+
+    @Test
     func entryAndRecoveryWaitForListsAndHideLetsReadFinish() async throws {
         let gate = DiskRequestGate()
         let disk = try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(#"{"LayersSize":7}"#.utf8))
@@ -40,6 +85,7 @@ struct DashboardDiskCoordinatorTests {
         await gate.release(.success(disk))
         await coordinator.waitForRead()
         #expect(await gate.count == 2)
+        #expect(coordinator.snapshot?.inventory == [.containers: ["two"], .volumes: [], .images: ["image"]])
     }
 
     @Test
@@ -68,7 +114,9 @@ struct DashboardDiskCoordinatorTests {
                 #expect(coordinator.phase == .retryAt(due))
             }
             coordinator.setRuntime(epoch: 1, reachable: false, root: nil)
+            #expect(coordinator.phase == .idle)
             coordinator.setRuntime(epoch: 1, reachable: true, root: nil)
+            #expect(coordinator.phase == .retryAt(due))
             #expect(await gate.count == index + 1)
             clock.time = due
             coordinator.retryIfDue()
@@ -93,6 +141,12 @@ struct DashboardDiskCoordinatorTests {
 @MainActor
 private final class DiskTestClock {
     var time: Duration = .zero
+}
+
+private actor DiskRequestCounter {
+    private(set) var count = 0
+
+    func record() { count += 1 }
 }
 
 private actor DiskRequestGate {

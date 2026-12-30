@@ -23,9 +23,9 @@ enum ResourceDashboardColumns: String, Hashable {
     var width: CGFloat? {
         switch self {
         case .name: nil
-        case .cpu: 112
+        case .cpu: 104
         case .held: 104
-        case .memory: 192
+        case .memory: 174
         case .network: 108
         case .io: 86
         case .stop: 330

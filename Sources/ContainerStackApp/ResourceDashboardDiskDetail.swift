@@ -21,7 +21,7 @@ struct ResourceDashboardDiskDetail: View {
             if disk.total != nil {
                 HStack(alignment: .top, spacing: 28) {
                     breakdown(disk.breakdownTitle, items: disk.breakdown, nameWidth: disk.showSummary ? 62 : 112)
-                    breakdown("Largest volumes and containers", items: disk.largest, nameWidth: 162)
+                    breakdown("Largest volumes and containers", items: disk.largest, nameWidth: 178)
                 }
                 .padding(.top, disk.showSummary ? 10 : 0)
             }

@@ -304,7 +304,7 @@ struct DashboardSamplerTests {
     func visibilityRuntimeAndInventoryChangesDiscardStaleRepliesAndAgeHistory() async throws {
         let clock = DashboardTestClock()
         let requests = DashboardTestRequests()
-        let vm = Self.vm("churn")
+        let vm = Self.vm("churn", start: "original")
         let start = clock.now
         let sampler = DashboardSampler(
             now: { clock.now }, hostCPUCount: 8,

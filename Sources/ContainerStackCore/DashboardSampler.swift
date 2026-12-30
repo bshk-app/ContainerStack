@@ -29,6 +29,12 @@ public struct DashboardRound: Sendable {
     public let measurements: [DashboardVM: DashboardMeasurement]
     public let history: [DashboardCPUPoint]
 
+    public func retainingMeasurements(for targets: Set<DashboardVM>) -> Self {
+        .init(
+            id: id, runtime: runtime, measurements: DashboardVM.retainedValues(measurements, for: targets),
+            history: history)
+    }
+
     public var network: DashboardTransferTotal {
         DashboardTransferTotal(measurements.values.map(\.rates.networkBytesPerSecond))
     }
@@ -51,7 +57,6 @@ public actor DashboardSampler {
     public typealias Request = @Sendable (DashboardTarget) async throws -> DashboardStats
 
     private struct Reply: Sendable {
-        let vm: DashboardVM
         let incarnation: UUID
         let outcome: Result<DashboardStats, any Error>
         let completed: ContinuousClock.Instant
@@ -103,7 +108,10 @@ public actor DashboardSampler {
         let visibilityChanged = self.visible != visible
         let socketChanged = self.socketAvailable != socketAvailable
         let lifecycleChanged = runtimeChanged || visibilityChanged || socketChanged
-        let inventoryChanged = Set(targets.keys) != inventory
+        let previous = Set(targets.keys)
+        let updated = DashboardVM.resolvingStartIdentities(in: inventory, previous: runtimeChanged ? [] : previous)
+        let retained = DashboardVM.retainedValues(targets, for: updated)
+        let inventoryChanged = retained.count != targets.count || retained.count != updated.count
         self.runtime = runtime
         self.visible = visible
         self.socketAvailable = socketAvailable
@@ -114,12 +122,10 @@ public actor DashboardSampler {
             settling?.cancel()
             if runtimeChanged { targets.removeAll() } else { clearBaselines() }
         }
-        if inventoryChanged || runtimeChanged {
-            inventoryRevision += 1
-            targets = targets.filter { inventory.contains($0.key) }
-            for vm in inventory where targets[vm] == nil {
-                targets[vm] = TargetState()
-            }
+        if inventoryChanged || runtimeChanged { inventoryRevision += 1 }
+        if updated != previous || runtimeChanged {
+            targets = DashboardVM.retainedValues(targets, for: updated)
+            for vm in updated where targets[vm] == nil { targets[vm] = TargetState() }
         }
         if lifecycleChanged || inventoryChanged {
             lastRoundID = nil
@@ -246,7 +252,7 @@ public actor DashboardSampler {
                     } catch {
                         outcome = .failure(error)
                     }
-                    return Reply(vm: vm, incarnation: state.incarnation, outcome: outcome, completed: now())
+                    return Reply(incarnation: state.incarnation, outcome: outcome, completed: now())
                 }
             }
             var replies: [Reply] = []
@@ -259,10 +265,11 @@ public actor DashboardSampler {
         _ replies: [Reply], runtime: String, started: ContinuousClock.Instant, inventoryChanged: Bool
     ) -> DashboardRound {
         var measurements = targets.mapValues { DashboardMeasurement(stats: nil, rates: .init(), retryAt: $0.retryAt) }
+        let byIncarnation = Dictionary(uniqueKeysWithValues: targets.map { ($0.value.incarnation, $0.key) })
         for reply in replies {
-            guard var state = targets[reply.vm], state.incarnation == reply.incarnation else { continue }
-            measurements[reply.vm] = update(&state, with: reply, started: started)
-            targets[reply.vm] = state
+            guard let vm = byIncarnation[reply.incarnation], var state = targets[vm] else { continue }
+            measurements[vm] = update(&state, with: reply, started: started)
+            targets[vm] = state
         }
         let finished = now()
         let missedTick = nextTick.map { finished >= $0 } ?? false

@@ -263,6 +263,11 @@ struct DashboardLiveMetricsTests {
         let transport = DashboardIntegrationTransport()
         let model = makeModel(clock: clock, transport: transport)
         try configureWorker(model)
+        model.setHost(
+            .init(
+                root: URL(filePath: "/fixture/runtime"),
+                held: ["worker": .init(bytes: 64, startIdentity: "original-pid")],
+                helpers: [], complete: true, missing: []))
         let status = DashboardIntegrationStatus()
         show(model, status: status, clock: clock)
         defer { hide(model) }

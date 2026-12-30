@@ -49,8 +49,10 @@ extension DashboardMetricsModel {
 
     private var guestMeasurements: [DashboardVM: DashboardConsumerMeasurement] {
         let nodes = Set((inventory.nodes ?? []).map(\.id))
+        let byTarget = Dictionary(grouping: targets, by: \.target)
         return Dictionary(
-            uniqueKeysWithValues: targets.map { vm in
+            uniqueKeysWithValues: observedTargets.map { observed in
+                let vm = byTarget[observed.target]?.first ?? observed
                 let sample = round?.measurements[vm]
                 var rates = sample?.rates ?? .unavailable
                 if nodes.contains(vm.target.expectedDockerID) {
@@ -58,7 +60,7 @@ extension DashboardMetricsModel {
                     rates.txBytesPerSecond = nil
                 }
                 return (
-                    vm,
+                    observed,
                     DashboardConsumerMeasurement(
                         rates: rates,
                         memory: .init(

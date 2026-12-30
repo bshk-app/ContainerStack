@@ -516,6 +516,8 @@ supply the measured values.
   “Measuring”. When the busy layout is shown and the app reads no stats, as with a foreign
   bridge, VM rows show “—” for CPU and guest use, with no CPU bar. The runtime strip stays.
   Failed rows say “No data” for stats and retain held and size.
+  A start identity that becomes known or temporarily unavailable does not restart measurement
+  for the same Docker target. A change between two known start identities starts a new measurement.
   Cluster and node rows show “Not measured” in Network after the first CPU value until node
   network rates are proven.
   Mark partial subtotals and name missing CPU contributors. Show CPU chart gaps. For unreadable

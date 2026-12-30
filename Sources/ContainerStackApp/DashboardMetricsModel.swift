@@ -109,29 +109,43 @@ final class DashboardMetricsModel {
         inspect = DashboardInspectCache { try await client.dashboardMemoryLimit(target: $0) }
     }
 
-    var targets: Set<DashboardVM> {
+    private(set) var targets: Set<DashboardVM> = []
+
+    var observedTargets: Set<DashboardVM> {
         inventory.consumers(builders: builders, host: host, diskBytes: [:], guest: [:]).targets
     }
 
+    @discardableResult
+    private func reconcileTargets() -> Bool {
+        let updated = DashboardVM.resolvingStartIdentities(in: observedTargets, previous: targets)
+        guard updated != targets else { return false }
+        targets = updated
+        if updated.isEmpty, round?.measurements.isEmpty == false {
+            round = nil
+        } else {
+            round = round?.retainingMeasurements(for: updated)
+        }
+        sizes = DashboardVM.retainedValues(sizes, for: updated)
+        inspectBackoff = DashboardVM.retainedValues(inspectBackoff, for: updated)
+        return true
+    }
+
     func setInventory(_ inventory: DashboardMetricsInventory) {
-        let previous = targets
         let hadContainerListOutcome = self.inventory.hasContainerListOutcome
         self.inventory = inventory
-        if targets != previous || inventory.hasContainerListOutcome != hadContainerListOutcome { configureSampling() }
+        if reconcileTargets() || inventory.hasContainerListOutcome != hadContainerListOutcome { configureSampling() }
     }
 
     func setHost(_ host: DashboardHostMetrics?) {
-        let previous = targets
         self.host = host
         hasCurrentHost = host != nil
-        if targets != previous { configureSampling() }
+        if reconcileTargets() { configureSampling() }
     }
 
     func setBuilders(_ builders: [DockerContainerSummary]?) {
-        let previous = targets
         self.builders = builders
         hasCurrentBuilders = builders != nil
-        if targets != previous { configureSampling() }
+        if reconcileTargets() { configureSampling() }
     }
 
     func setVisible(
@@ -179,6 +193,8 @@ final class DashboardMetricsModel {
             liveRoot = nil
             acceptedStatusStart = nil
             sizes = [:]
+            targets = []
+            reconcileTargets()
             cancelInspects()
             configureSampling()
             requestBuilders()
@@ -396,11 +412,12 @@ final class DashboardMetricsModel {
             let rounds = await sampler.rounds()
             for await round in rounds {
                 guard !Task.isCancelled, let self else { return }
+                if !round.measurements.isEmpty { await samplingConfiguration?.value }
                 guard await sampler.isCurrent(round), isResourceDashboardVisible,
                     round.runtime == samplingIdentity, runtime.canReadSocket,
                     round.measurements.isEmpty || !targets.isEmpty, !Task.isCancelled
                 else { continue }
-                self.publishRound(round)
+                self.publishRound(round.retainingMeasurements(for: targets))
             }
         }
     }

@@ -3,10 +3,12 @@ import Foundation
 
 extension DashboardMetricsModel {
     func presentation(runtime: RuntimeState, inventoryError: String? = nil) -> ResourceDashboardState {
+        let diskInventory = runtime.isHealthy ? inventory : DashboardMetricsInventory()
+        let references = diskInventory.references(builders: runtime.isHealthy ? builders : nil, host: host)
         let accounting = disk.snapshot.map {
             DashboardDiskAccounting(
-                snapshot: $0.usage, containers: inventory.containers,
-                references: inventory.references(builders: builders, host: host), publishedVolumes: inventory.volumes)
+                snapshot: $0.usage, containers: diskInventory.containers,
+                references: references, publishedVolumes: diskInventory.volumes)
         }
         let consumers = inventory.consumers(
             builders: builders, host: host, diskBytes: accounting?.containerBytes ?? [:], guest: guestMeasurements)
@@ -33,7 +35,9 @@ extension DashboardMetricsModel {
             runningSummary: DashboardCopy.vmCount(count, helpers: helperCount),
             stopped: stopped.map { projectRow($0, stopped: true) },
             stoppedSummary: stopped.isEmpty ? "No stopped containers or clusters" : "",
-            disk: diskPresentation(accounting, runtime: runtime, layout: layout), showsHeld: rootKnown,
+            disk: diskPresentation(
+                accounting, unusedImages: references.unusedImages(diskInventory.images), runtime: runtime,
+                layout: layout), showsHeld: rootKnown,
             showsCache: consumers.metrics.guest.labels == .excludingFileCache,
             helperNote: helperNote, inventoryError: inventoryError)
     }

@@ -65,7 +65,8 @@ extension RuntimeViewModel {
     }
 
     func dashboardListCompleted(_ list: DashboardList, epoch: Int, ids: Set<String>?) {
-        if ids != nil { dashboardInventoryEpochs[list] = epoch }
+        guard inventoryEpochIsCurrent(epoch) else { return }
+        dashboardInventoryEpochs[list] = ids == nil ? nil : epoch
         let metrics = dashboardMetrics
         if let diskList = list.diskList {
             metrics.disk.publish(diskList, ids: ids, epoch: epoch)

@@ -106,66 +106,73 @@ struct DashboardWiringTests {
         #expect(await gates.count("disk") == 0)
     }
 
-    @Test func wiredScreensRenderOffscreen() async throws {
+    @Test func clearedOfflineInventoryKeepsSnapshotButMarksUsageUnknown() async throws {
         let disk = DashboardDiskCoordinator {
             try JSONDecoder().decode(
                 DashboardDiskUsage.self,
                 from: Data(
-                    """
-                    {"LayersSize":4900000000,"Images":[],
-                    "Containers":[{"Id":"worker","Names":["/worker"],"SizeRw":1900000000}],
-                    "Volumes":[{"Name":"database","Driver":"local","UsageData":{"Size":2800000000,"RefCount":0}}]}
-                    """.utf8))
+                    #"{"LayersSize":4900000000,"Images":[{"Id":"alpine"}],"Containers":[],"Volumes":[]}"#.utf8))
         }
-        disk.setRuntime(epoch: 0, reachable: true, root: URL(fileURLWithPath: "/fixture/runtime"))
-        disk.setVisible(true)
-        for list in DashboardDiskCoordinator.List.allCases { disk.publish(list, ids: [], epoch: 0) }
+        let model = makeModel(disk: disk)
+        let metrics = model.dashboardMetrics
+        model.applyState(socketResponds: true)
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let epoch = model.inventoryEpoch
+        model.dashboardListCompleted(.images, epoch: epoch, ids: ["alpine"])
+        model.dashboardListCompleted(.containers, epoch: epoch, ids: [])
+        model.dashboardListCompleted(.volumes, epoch: epoch, ids: [])
         try await waitFor { disk.snapshot != nil }
-        disk.setVisible(false)
+
+        model.applyState(socketResponds: false)
+        #expect(metrics.inventory.images == nil)
+        #expect(metrics.inventory.containers == nil)
+        #expect(metrics.inventory.volumes == nil)
+        let state = metrics.presentation(runtime: model.runtimeState)
+        #expect(state.disk.total == 4_900_000_000)
+        #expect(state.disk.breakdown.first { $0.name == "Images" }?.note == "Unused unknown")
+        #expect(state.disk.breakdown.first { $0.name == "Containers" }?.note == "Stopped unknown")
+        #expect(state.disk.breakdown.first { $0.name == "Volumes" }?.note == "Unused unknown")
+    }
+
+    @Test func aFailedListRemovesDashboardCoverageUntilItPublishesAgain() {
+        let model = makeModel()
+        let epoch = model.inventoryEpoch
+        for list in [RuntimeViewModel.DashboardList.images, .containers, .volumes] {
+            model.dashboardListCompleted(list, epoch: epoch, ids: [])
+            model.dashboardListCompleted(list, epoch: epoch, ids: nil)
+        }
+        #expect(model.dashboardInventory.images == nil)
+        #expect(model.dashboardInventory.containers == nil)
+        #expect(model.dashboardInventory.volumes == nil)
+        model.dashboardListCompleted(.images, epoch: epoch, ids: [])
+        #expect(model.dashboardInventory.images == [])
+    }
+
+    @Test func wiredScreensRenderOffscreen() async throws {
         for frame in Frame.allCases {
-            let model = makeModel(disk: disk)
-            let metrics = model.dashboardMetrics
             let root = URL(fileURLWithPath: "/fixture/runtime")
-            let container = try JSONDecoder().decode(
-                DockerContainerSummary.self,
-                from: Data(
-                    #"{"Id":"worker","Names":["/worker"],"Image":"alpine","State":"running"}"#.utf8))
-            let network = try JSONDecoder().decode(
-                DockerNetworkSummary.self, from: Data(#"{"Id":"abc","Name":"frontend","Driver":"nat"}"#.utf8))
-            let helpers: [DashboardHelperBundle] =
-                frame == .helpers
-                ? [
-                    .init(
-                        name: "socktainer-dns-abc", metadata: .init(networkID: "abc"), running: true,
-                        heldBytes: 161_480_704)
-                ]
-                : []
-            metrics.setInventory(
-                .init(
-                    containers: frame == .busy ? [container] : [], networks: [network], images: [],
-                    volumes: [], clusters: [], nodes: []))
-            metrics.setBuilders([])
-            metrics.setHost(.init(root: root, held: [:], helpers: helpers, complete: true, missing: []))
-            let runtime: RuntimeState = frame == .offline ? .offline(RuntimeState.genericFailure) : .running
-            disk.setRuntime(epoch: 0, reachable: runtime.isHealthy, root: root)
+            let usage = try renderDiskUsage(frame)
+            let disk = DashboardDiskCoordinator { usage }
+            disk.setRuntime(epoch: 0, reachable: true, root: root)
+            disk.setVisible(true)
+            disk.publish(.containers, ids: Set(usage.containers?.map(\.id) ?? []), epoch: 0)
+            disk.publish(.images, ids: Set(usage.images?.map(\.id) ?? []), epoch: 0)
+            disk.publish(.volumes, ids: Set(usage.volumes?.map(\.name) ?? []), epoch: 0)
+            try await waitFor { disk.snapshot != nil }
+            disk.setVisible(false)
+
             let state: ResourceDashboardState
             if frame == .busy {
-                state = try await sampleBusyFrame(container, disk: disk)
+                state = try await sampleBusyFrame(usage, disk: disk)
             } else {
-                if frame == .offline {
-                    metrics.setHost(
-                        .init(
-                            root: root,
-                            held: [
-                                "worker": .init(bytes: 832 * 1024 * 1024),
-                                "database": .init(bytes: 906 * 1024 * 1024),
-                            ],
-                            helpers: [], complete: true, missing: []))
-                }
-                state = metrics.presentation(runtime: runtime)
+                state = try await sampleQuietFrame(frame, usage: usage, disk: disk)
             }
             #expect(state.sections == frame.sections)
-            #expect(state.disk.total == 9_600_000_000)
+            #expect(state.disk.total == (frame == .busy || frame == .offline ? 9_600_000_000 : 7_700_000_000))
+            #expect(state.disk.freeText == (frame == .busy ? "112 GB free of 994 GB" : "31 GB free of 994 GB"))
+            let imageNote = state.disk.kinds.first { $0.name == "Images" }?.note
+            #expect(imageNote == frame.imageNote)
             for scheme in [ColorScheme.dark, .light] {
                 for width in [792, 890] {
                     try capture(state, frame: frame, scheme: scheme, width: width)
@@ -174,8 +181,69 @@ struct DashboardWiringTests {
         }
     }
 
+    private func renderDiskUsage(_ frame: Frame) throws -> DashboardDiskUsage {
+        let containers =
+            frame == .busy || frame == .offline
+            ? """
+            [{"Id":"worker","Names":["/worker"],"Image":"alpine:latest","ImageID":"sha256:alpine",
+              "State":"running","Mounts":[],"SizeRw":1900000000}]
+            """
+            : "[]"
+        let images =
+            frame == .helpers
+            ? #"[{"Id":"sha256:alpine","RepoTags":["alpine:latest"]},{"Id":"sha256:dns","RepoTags":["socktainer-dns:embedded"]}]"#
+            : #"[{"Id":"sha256:alpine","RepoTags":["alpine:latest"]}]"#
+        return try JSONDecoder().decode(
+            DashboardDiskUsage.self,
+            from: Data(
+                """
+                {"LayersSize":4900000000,"Images":\(images),"Containers":\(containers),
+                 "Volumes":[{"Name":"database","Driver":"local","UsageData":{"Size":2800000000,"RefCount":0}}]}
+                """.utf8))
+    }
+
+    private func sampleQuietFrame(
+        _ frame: Frame, usage: DashboardDiskUsage, disk: DashboardDiskCoordinator
+    ) async throws -> ResourceDashboardState {
+        let runtime: RuntimeState = frame == .offline ? .offline(RuntimeState.genericFailure) : .running
+        let status = DashboardIntegrationStatus()
+        let helpers: [DashboardHelperBundle] =
+            frame == .helpers
+            ? [
+                .init(
+                    name: "socktainer-dns-abc", metadata: .init(networkID: "abc", imageDigest: "sha256:dns"),
+                    running: true, heldBytes: 161_480_704)
+            ]
+            : []
+        let held: [String: DashboardHeldVM] =
+            frame == .offline
+            ? ["worker": .init(bytes: 832 * 1024 * 1024), "database": .init(bytes: 906 * 1024 * 1024)] : [:]
+        let metrics = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: DashboardIntegrationTransport(),
+            sources: .init(
+                scan: { root, _ in .init(root: root, held: held, helpers: helpers, complete: true, missing: []) },
+                capacity: { _ in .init(total: 994_000_000_000, available: 31_000_000_000) }),
+            coordinator: disk)
+        metrics.setRuntime(.init(state: runtime, executable: "/fixture/container"))
+        if runtime.isHealthy {
+            let network = try JSONDecoder().decode(
+                DockerNetworkSummary.self, from: Data(#"{"Id":"abc","Name":"frontend","Driver":"nat"}"#.utf8))
+            metrics.setInventory(
+                .init(
+                    containers: usage.containers, networks: [network], images: usage.images,
+                    volumes: usage.volumes, clusters: [], nodes: []))
+        }
+        metrics.setVisible(
+            true, probe: { await status.probe(at: .now) }, latestStatus: { await status.latest })
+        defer { metrics.setVisible(false, probe: {}, latestStatus: { nil }) }
+        try await waitFor {
+            metrics.capacity != nil && metrics.host != nil && (!runtime.isHealthy || metrics.builders != nil)
+        }
+        return metrics.presentation(runtime: runtime)
+    }
+
     private func sampleBusyFrame(
-        _ container: DockerContainerSummary, disk: DashboardDiskCoordinator
+        _ usage: DashboardDiskUsage, disk: DashboardDiskCoordinator
     ) async throws -> ResourceDashboardState {
         let clock = DashboardIntegrationClock()
         let status = DashboardIntegrationStatus()
@@ -194,7 +262,9 @@ struct DashboardWiringTests {
             coordinator: disk)
         metrics.setRuntime(.init(state: .running, executable: "/fixture/container"))
         metrics.setInventory(
-            .init(containers: [container], networks: [], images: [], volumes: [], clusters: [], nodes: []))
+            .init(
+                containers: usage.containers, networks: [], images: usage.images, volumes: usage.volumes, clusters: [],
+                nodes: []))
         metrics.setVisible(true, probe: { await status.probe(at: clock.now) }, latestStatus: { await status.latest })
         defer { metrics.setVisible(false, probe: {}, latestStatus: { nil }) }
         try await waitFor { metrics.round?.measurements.values.contains(where: { $0.stats != nil }) == true }
@@ -240,7 +310,9 @@ struct DashboardWiringTests {
         _ state: ResourceDashboardState, frame: Frame, scheme: ColorScheme, width: Int
     ) throws {
         let bitmap = try renderOffscreen(
-            ResourceDashboardView(state: state, search: "", activate: { _ in }, reclaimSpace: {}),
+            ResourceDashboardView(
+                state: state, search: "", activate: { _ in }, reclaimSpace: {},
+                startRuntime: frame == .offline ? {} : nil, revealLog: frame == .offline ? {} : nil),
             scheme: scheme, size: CGSize(width: width, height: 680))
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(png.count > 5_000)
@@ -254,6 +326,15 @@ struct DashboardWiringTests {
 
     private enum Frame: String, CaseIterable {
         case busy, idle, helpers, offline
+
+        var imageNote: String {
+            switch self {
+            case .busy: "0 of 1 unused"
+            case .idle: "1 of 1 unused"
+            case .helpers: "1 of 2 unused"
+            case .offline: "Unused unknown"
+            }
+        }
 
         var sections: [ResourceDashboardState.Section] {
             switch self {

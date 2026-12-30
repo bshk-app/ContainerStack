@@ -3,9 +3,15 @@ import Foundation
 
 extension DashboardMetricsModel {
     func diskPresentation(
-        _ accounting: DashboardDiskAccounting?, runtime: RuntimeState, layout: ResourceDashboardState.Layout
+        _ accounting: DashboardDiskAccounting?, unusedImages: DashboardReferenceInventory.ImageCount?,
+        runtime: RuntimeState, layout: ResourceDashboardState.Layout
     ) -> ResourceDashboardDisk {
         let busy = if case .busy = layout { true } else { false }
+        let canReclaim: Bool
+        switch layout {
+        case .idle, .helpers: canReclaim = runtime.allowsMutations
+        case .busy, .offline: canReclaim = false
+        }
         let status: String? =
             switch disk.phase {
             case .idle: disk.stale ? "Stale" : nil
@@ -19,10 +25,10 @@ extension DashboardMetricsModel {
         var result = ResourceDashboardDisk(
             measured: measured, total: accounting?.reportedBytes,
             capacity: capacity?.total, free: capacity?.available, showSummary: !busy,
-            canReclaim: runtime.allowsMutations, coverage: coverage(accounting))
+            canReclaim: canReclaim, coverage: coverage(accounting))
         guard let accounting else { return result }
         result.hasCompleteTotal = accounting.total != nil
-        result.kinds = kindItems(accounting)
+        result.kinds = kindItems(accounting, unusedImages: unusedImages)
         result.breakdown = busy ? unusedItems(accounting) : result.kinds
         result.largest = accounting.largest.map { item in
             let target: ResourceDashboardTarget =
@@ -35,9 +41,10 @@ extension DashboardMetricsModel {
         return result
     }
 
-    private func kindItems(_ accounting: DashboardDiskAccounting) -> [ResourceDashboardDisk.Item] {
-        let unused = inventory.references(builders: builders, host: host).unusedImages(inventory.images)
-        let images = unused.map { "\($0.unused) of \($0.total) unused" } ?? "Unused unknown"
+    private func kindItems(
+        _ accounting: DashboardDiskAccounting, unusedImages: DashboardReferenceInventory.ImageCount?
+    ) -> [ResourceDashboardDisk.Item] {
+        let images = unusedImages.map { "\($0.unused) of \($0.total) unused" } ?? "Unused unknown"
         let stopped = accounting.stoppedContainers.bytes.map { "\(ResourceDashboardFormat.compactDisk($0)) stopped" }
         let volumes = accounting.unusedVolumes.bytes.map { "\(ResourceDashboardFormat.compactDisk($0)) unused" }
         return [
@@ -53,20 +60,21 @@ extension DashboardMetricsModel {
 
     private func unusedItems(_ accounting: DashboardDiskAccounting) -> [ResourceDashboardDisk.Item] {
         [
-            item("Stopped containers", accounting.stoppedContainers, target: .unused(.containers)),
-            item("Unused volumes", accounting.unusedVolumes, target: .unused(.volumes)),
+            item(
+                "Stopped containers", accounting.stoppedContainers,
+                note: accounting.stoppedContainers.bytes == nil ? "Stopped unknown" : nil, target: .unused(.containers)),
+            item(
+                "Unused volumes", accounting.unusedVolumes,
+                note: accounting.unusedVolumes.bytes == nil ? "Unused unknown" : nil, target: .unused(.volumes)),
         ]
     }
 
     private func item(
         _ name: String, _ amount: DashboardDiskSubtotal, note: String? = nil, target: ResourceDashboardTarget
     ) -> ResourceDashboardDisk.Item {
-        .init(
-            name: name, bytes: amount.bytes,
-            note: amount.complete
-                ? note
-                : [note, amount.bytes == nil ? nil : "Incomplete"].compactMap { $0 }
-                    .joined(separator: " · "),
+        let annotations = [note, amount.bytes != nil && !amount.complete ? "Incomplete" : nil].compactMap { $0 }
+        return .init(
+            name: name, bytes: amount.bytes, note: annotations.isEmpty ? nil : annotations.joined(separator: " · "),
             target: target)
     }
 

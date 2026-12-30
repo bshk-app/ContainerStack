@@ -14,31 +14,16 @@ releases belong in that section — move them there while reviewing.
 
 ## [0.15.0](https://github.com/bshk-app/ContainerStack/compare/v0.14.0...v0.15.0) (2026-12-30)
 
+This release has no visible changes. The app and the `cstack` command work the same as in 0.14.0.
 
-### Added
+### Internal changes
 
-* **core:** add dashboard Unix transport and stats decoding ([6fb48ab](https://github.com/bshk-app/ContainerStack/commit/6fb48ab1f3bca78210cf05ac586ac46fd62c6299))
-* **core:** add the Dashboard stats transport, sampler and memory calculation ([52de03d](https://github.com/bshk-app/ContainerStack/commit/52de03dfddb12fe4a8fa36c61d409a91e0ecec27))
-* **core:** sample dashboard rates and measure guest memory ([0f61ea9](https://github.com/bshk-app/ContainerStack/commit/0f61ea93e726d3371c8aaa6a5c9ec2b68810220a))
-* **dashboard:** add the VM footprint reader and the runtime root observation ([8ecf356](https://github.com/bshk-app/ContainerStack/commit/8ecf356f8df1a6397ced717a6fb51f239d40c631))
-* **dashboard:** observe completed runtime status reads ([374c9ae](https://github.com/bshk-app/ContainerStack/commit/374c9ae66f23d0fb99a498e5e076fe61a1662dbb))
-* **dashboard:** read VM footprints from verified bundles ([588f25e](https://github.com/bshk-app/ContainerStack/commit/588f25e1a357c43cf5ffe6383f341e82675675af))
+This release adds code that a later release will use for a resource dashboard:
 
+- The code reads the CPU, memory, network and disk counters of each container.
+- The code reads the host memory that each container VM holds.
 
-### Fixed
-
-* **core:** honor transfer encoding for dashboard replies ([ff903e5](https://github.com/bshk-app/ContainerStack/commit/ff903e5d1580b8ad0fbc3fee648c9b2ec545be53))
-* **core:** reject truncated dashboard HTTP replies ([0bb6fdb](https://github.com/bshk-app/ContainerStack/commit/0bb6fdb41eb5edf68206c8cfe796ce6eeeb103f0))
-* **dashboard:** ignore unusable vnode paths and exited candidates ([4ee4f79](https://github.com/bshk-app/ContainerStack/commit/4ee4f79601b3f03c46a60c72523e0f8cf17f4b8d))
-* **dashboard:** keep scan issues tied to VM attribution ([e133d2a](https://github.com/bshk-app/ContainerStack/commit/e133d2a4cc541a9987d98d653179092ed833ccb7))
-* **dashboard:** limit executable lookup issues to VM candidates ([1cabfda](https://github.com/bshk-app/ContainerStack/commit/1cabfdae75c99f531b16f5da46fdd46bd6b70db5))
-* **dashboard:** measure in-root VMs with unresolved owners ([88b568f](https://github.com/bshk-app/ContainerStack/commit/88b568f66c89ca992ca5f3a9b042a8073b789b2b))
-* **dashboard:** preserve stale vnode evidence and discard exited VMs ([47042b4](https://github.com/bshk-app/ContainerStack/commit/47042b44b0fe7031d752c87b82a3430dd738f52b))
-
-
-### Changed
-
-* **core:** remove redundant ticker round check ([8e097d7](https://github.com/bshk-app/ContainerStack/commit/8e097d726fe26c31849a9b51c662407f8382aac5))
+The app does not show this data yet.
 
 ## [0.14.0](https://github.com/bshk-app/ContainerStack/compare/v0.13.0...v0.14.0) (2026-12-25)
 

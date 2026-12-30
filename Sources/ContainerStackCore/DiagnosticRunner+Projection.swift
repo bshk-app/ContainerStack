@@ -181,7 +181,7 @@ extension DiagnosticRunner {
         guard commitment.hostBytes > 0 else {
             return indeterminate(
                 .memoryCommitment,
-                summary: "Container memory limits: \(ByteSize.formatted(commitment.configuredBytes))"
+                summary: "Container memory limits: \(ByteSize.formattedMemory(commitment.configuredBytes))"
                     + " configured (host memory unknown)",
                 detail: trailing.isEmpty ? nil : trailing.joined(separator: "\n"),
                 took: took
@@ -189,8 +189,8 @@ extension DiagnosticRunner {
         }
 
         let summary =
-            "\(ByteSize.formatted(commitment.configuredBytes)) in configured container limits"
-            + " vs \(ByteSize.formatted(commitment.hostBytes)) host memory"
+            "\(ByteSize.formattedMemory(commitment.configuredBytes)) in configured container limits"
+            + " vs \(ByteSize.formattedMemory(commitment.hostBytes)) host memory"
         var lines = trailing
         var text: String
         var remedy: Remedy?
@@ -236,7 +236,7 @@ extension DiagnosticRunner {
 
         if commitment.builderBytes > 0 {
             lines.append(
-                "\(ByteSize.formatted(commitment.builderBytes)) of that is the image builder."
+                "\(ByteSize.formattedMemory(commitment.builderBytes)) of that is the image builder."
                     + " It keeps the memory it has used until it stops."
             )
         }

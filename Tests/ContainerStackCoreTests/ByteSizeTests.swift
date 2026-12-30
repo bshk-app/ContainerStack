@@ -14,6 +14,15 @@ struct ByteSizeTests {
     }
 
     @Test
+    func promotesDecimalUnitsWhenRoundingWouldReachOneThousand() {
+        #expect(ByteSize.formatted(999_949_999) == "999.9 MB")
+        #expect(ByteSize.formatted(999_950_000) == "1.0 GB")
+        #expect(ByteSize.formatted(999_999_999) == "1.0 GB")
+        #expect(ByteSize.formatted(999_999) == "1.0 MB")
+        #expect(ByteSize.formatted(999_950_000_000_000_000) == "1000.0 PB")
+    }
+
+    @Test
     func formatsUnknownAndNegativeSizes() {
         #expect(ByteSize.formatted(nil) == "—")
         #expect(ByteSize.formatted(-1) == "—")

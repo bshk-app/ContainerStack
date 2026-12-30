@@ -50,14 +50,45 @@ struct DashboardRenderRegressionTests {
         #expect(DashboardDiskItems.resourceNameWidth(for: [short, long], paneWidth: 350) == 175)
     }
 
+    @Test func clearingSearchFromNoMatchesDiscardsSearchDisclosure() {
+        let disclosure = DashboardDisclosure()
+        let row = ResourceDashboardRow(id: "parent", name: "parent")
+        let columns = ResourceDashboardColumns.running(held: true, width: 744)
+        func table(_ rows: [ResourceDashboardRow], searching: Bool) -> some View {
+            ResourceDashboardTable(
+                rows: rows, columns: columns, searchActive: searching, activate: { _ in },
+                disclosure: disclosure
+            )
+            .frame(width: 744, height: 100)
+        }
+        let host = NSHostingView(rootView: table([row], searching: true))
+        host.frame = NSRect(x: 0, y: 0, width: 744, height: 100)
+        func draw() {
+            host.layoutSubtreeIfNeeded()
+            if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+            }
+        }
+        draw()
+        disclosure.set(false, for: row.id, searching: true)
+        host.rootView = table([], searching: true)
+        draw()
+        #expect(!disclosure.expanded("parent", default: true, searching: true))
+        host.rootView = table([], searching: false)
+        draw()
+        host.rootView = table([row], searching: true)
+        draw()
+        #expect(disclosure.expanded("parent", default: true, searching: true))
+    }
+
     @Test func emptyStoppedSectionHasNoColumnHeaders() {
         var state = ResourceDashboardState(
-            layout: .idle, stoppedSummary: "No stopped containers or clusters", disk: .init())
+            layout: .idle, disk: .init())
         #expect(state.stoppedRowsForTable(search: "") == nil)
-        #expect(state.stoppedSummary == "No stopped containers or clusters")
+        #expect(!state.sections.contains(.stopped))
 
         state.stopped = [.init(id: "worker", name: "worker")]
         #expect(state.stoppedRowsForTable(search: "")?.map(\.id) == ["worker"])
-        #expect(state.stoppedRowsForTable(search: "missing") == nil)
+        #expect(state.stoppedRowsForTable(search: "missing")?.isEmpty == true)
     }
 }

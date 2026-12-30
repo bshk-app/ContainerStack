@@ -42,7 +42,7 @@ enum ResourceDashboardColumns: String, Hashable {
     }
 }
 
-struct DashboardDisclosure {
+@Observable final class DashboardDisclosure {
     private var ordinary: [String: Bool] = [:]
     private var search: [String: Bool] = [:]
 
@@ -55,11 +55,11 @@ struct DashboardDisclosure {
         return expanded(row.id, default: initial, searching: searching)
     }
 
-    mutating func set(_ expanded: Bool, for id: String, searching: Bool) {
+    func set(_ expanded: Bool, for id: String, searching: Bool) {
         if searching { search[id] = expanded } else { ordinary[id] = expanded }
     }
 
-    mutating func resetSearch() { search.removeAll() }
+    func resetSearch() { search.removeAll() }
 }
 
 struct ResourceDashboardTable: View {
@@ -72,7 +72,7 @@ struct ResourceDashboardTable: View {
     let activate: (ResourceDashboardTarget) -> Void
 
     @Environment(\.appTheme) private var theme
-    @State private var disclosure = DashboardDisclosure()
+    @State var disclosure = DashboardDisclosure()
     @State private var sort: ResourceDashboardColumns = .cpu
 
     static func cpuFraction(_ cores: Double, largest: Double) -> Double {
@@ -86,11 +86,14 @@ struct ResourceDashboardTable: View {
     var showsColumnHeaders: Bool { !rows.isEmpty }
 
     var body: some View {
-        if showsColumnHeaders {
-            table
-        } else if searchActive {
-            DashboardBudgetLabel(text: "Nothing matches “\(searchText)”.")
+        Group {
+            if showsColumnHeaders {
+                table
+            } else if searchActive {
+                DashboardBudgetLabel(text: "Nothing matches “\(searchText)”.")
+            }
         }
+        .onChange(of: searchActive) { disclosure.resetSearch() }
     }
 
     private var table: some View {
@@ -114,7 +117,6 @@ struct ResourceDashboardTable: View {
         .onChange(of: columns) { _, visible in
             if !visible.contains(sort) { sort = .cpu }
         }
-        .onChange(of: searchActive) { disclosure.resetSearch() }
     }
 
     @ViewBuilder private func header(_ column: ResourceDashboardColumns) -> some View {

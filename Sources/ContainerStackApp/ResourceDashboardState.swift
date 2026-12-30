@@ -60,8 +60,8 @@ struct ResourceDashboardState: Sendable {
     }
 
     func stoppedRowsForTable(search: String) -> [ResourceDashboardRow]? {
-        let rows = filtered(stopped, search: search)
-        return rows.isEmpty ? nil : rows
+        guard !stopped.isEmpty else { return nil }
+        return filtered(stopped, search: search)
     }
 
     func filtered(_ rows: [ResourceDashboardRow], search: String) -> [ResourceDashboardRow] {

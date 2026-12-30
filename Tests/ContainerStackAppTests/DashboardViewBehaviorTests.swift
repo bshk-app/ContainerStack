@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct DashboardViewBehaviorTests {
     @Test func searchDisclosureCanCollapseAndExpandIndependently() {
-        var disclosure = DashboardDisclosure()
+        let disclosure = DashboardDisclosure()
         #expect(!disclosure.expanded("parent", default: false, searching: false))
         #expect(disclosure.expanded("parent", default: true, searching: true))
         disclosure.set(false, for: "parent", searching: true)
@@ -20,7 +20,7 @@ struct DashboardViewBehaviorTests {
         #expect(disclosure.expanded("parent", default: false, searching: false))
     }
     @Test func searchInheritsOrdinaryDisclosureUntilTheUserOverridesIt() {
-        var disclosure = DashboardDisclosure()
+        let disclosure = DashboardDisclosure()
         let row = ResourceDashboardRow(id: "parent", name: "parent")
         disclosure.set(true, for: row.id, searching: false)
         #expect(disclosure.expanded(row, searching: true))

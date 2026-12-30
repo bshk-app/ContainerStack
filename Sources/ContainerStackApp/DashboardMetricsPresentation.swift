@@ -188,6 +188,7 @@ extension DashboardMetricsModel {
         let isGroup = row.kind == .compose || (row.kind == .cluster && cluster == nil)
         var result = ResourceDashboardRow(
             id: row.id, name: row.name, subtitle: subtitle(row, cluster: cluster),
+            subtitleIsImage: [.standalone, .buildx, .appleBuilder].contains(row.kind) || cluster != nil,
             target: rowTarget(row, cluster: cluster, containerID: containerID),
             children: children, stats: statsState(row, sample: sample, guestChildren: guestChildren),
             cpu: metrics.cpuCores,
@@ -256,7 +257,7 @@ extension DashboardMetricsModel {
     private func subtitle(_ row: DashboardConsumerRow, cluster: String?) -> String? {
         switch row.kind {
         case .standalone, .buildx, .appleBuilder: row.image
-        case .compose: "Stack · \(row.runningContainerCount) of \(row.containerCount) containers running"
+        case .compose: DashboardCopy.runningStack(containers: row.containerCount, running: row.runningContainerCount)
         case .cluster: cluster == nil ? "Cluster · \(row.containerCount) nodes" : row.image
         case .shared: "\(row.sessionCount ?? 0) running sessions"
         case .dnsHelper: row.networkLabel

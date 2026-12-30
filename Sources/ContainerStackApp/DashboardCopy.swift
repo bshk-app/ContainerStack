@@ -55,6 +55,11 @@ enum DashboardCopy {
         hasRows ? "" : "No stopped containers or clusters"
     }
 
+    static func runningStack(containers total: Int, running: Int) -> String {
+        if running == total { return "Stack · \(total) \(total == 1 ? "container" : "containers")" }
+        return "Stack · \(running) of \(total) \(total == 1 ? "container" : "containers") running"
+    }
+
     static func stoppedStack(count: Int, helperRuns: Bool) -> String {
         let containers = "\(count) \(count == 1 ? "container" : "containers")"
         return containers + (helperRuns ? ", DNS helper runs" : "")

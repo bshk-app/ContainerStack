@@ -147,6 +147,7 @@ struct DashboardDiskItems: View {
                 .truncationMode(.middle)
                 .frame(width: nameWidth, alignment: .leading)
             DashboardMeter(used: Self.fraction(item.bytes, largest: largest), track: false)
+                .frame(minWidth: 24)
             Text(item.sizeText)
                 .monospacedDigit()
                 .frame(minWidth: 48, alignment: .trailing)

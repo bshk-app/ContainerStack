@@ -19,7 +19,8 @@ struct ResourceDashboardView: View {
                     if let actionStrip { actionStrip }
                     ForEach(state.sections, id: \.self) { section in
                         switch section {
-                        case .status: status
+                        case .status:
+                            DashboardStatusArea(state: state, startRuntime: startRuntime, revealLog: revealLog)
                         case .budgets:
                             if let budgets = state.budgets {
                                 ResourceDashboardBudgetBand(
@@ -53,41 +54,6 @@ struct ResourceDashboardView: View {
         .font(.system(size: 13))
         .foregroundStyle(theme.textPrimary)
         .background(theme.windowBackground)
-    }
-
-    private var status: some View {
-        VStack(spacing: 8) {
-            if let strip = state.strip {
-                HStack(spacing: 12) {
-                    LucideIcon(strip.icon).frame(width: 15, height: 15)
-                        .foregroundStyle(strip.warning ? theme.warning : theme.textPrimary)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(strip.title).fontWeight(.semibold)
-                        if let detail = strip.detail {
-                            Text(detail).foregroundStyle(theme.textSecondary)
-                                .lineLimit(1).minimumScaleFactor(0.58)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    if case .offline = state.layout {
-                        if let revealLog { Button("Reveal Log", action: revealLog) }
-                        if let startRuntime {
-                            Button("Start Runtime", action: startRuntime)
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                }
-                .padding(.vertical, 11)
-                .padding(.horizontal, 14)
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.hairline))
-            }
-            if let inventoryError = state.inventoryError {
-                DashboardWarning(text: inventoryError)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
     }
 
     private func running(width: CGFloat) -> some View {
@@ -131,6 +97,48 @@ struct ResourceDashboardView: View {
     }
 }
 
+struct DashboardStatusArea: View {
+    let state: ResourceDashboardState
+    var startRuntime: (() -> Void)?
+    var revealLog: (() -> Void)?
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let strip = state.strip {
+                HStack(spacing: 12) {
+                    LucideIcon(strip.icon).frame(width: 15, height: 15)
+                        .foregroundStyle(strip.warning ? theme.warning : theme.textPrimary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(strip.title).fontWeight(.semibold)
+                        if let detail = strip.detail {
+                            Text(detail).foregroundStyle(theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if case .offline = state.layout {
+                        if let revealLog { Button("Reveal Log", action: revealLog) }
+                        if let startRuntime {
+                            Button("Start Runtime", action: startRuntime)
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+                .padding(.vertical, 11)
+                .padding(.horizontal, 14)
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.hairline))
+            }
+            if let inventoryError = state.inventoryError {
+                DashboardWarning(text: inventoryError)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
 struct DashboardSectionHeading: View {
     let title: String
     var detail: String?
@@ -154,8 +162,7 @@ struct DashboardWarning: View {
         LucideLabel(title: text, icon: .triangleAlert)
             .font(.system(size: 11.5))
             .foregroundStyle(theme.warning)
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

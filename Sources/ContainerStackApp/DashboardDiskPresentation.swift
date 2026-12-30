@@ -101,6 +101,6 @@ extension DashboardMetricsModel {
             let names = ListFormatter.localizedString(byJoining: known)
             descriptions.append("\(names.capitalized.prefix(1))\(names.dropFirst()) disks are not counted")
         }
-        return descriptions.joined(separator: " · ")
+        return descriptions.joined(separator: "\n")
     }
 }

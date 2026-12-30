@@ -62,7 +62,7 @@ struct ResourceDashboardBudgetBand: View {
                 prefix: cpu.missing.isEmpty || cpu.used == nil ? nil : "at least",
                 value: cpu.used.map { String(format: "%.1f", $0) } ?? cpu.statusText,
                 suffix: cpu.used == nil ? nil : "of \(cpu.hostCores) cores")
-            if !cpu.missing.isEmpty { DashboardBudgetLabel(text: "\(cpu.missing.joined(separator: ", ")) not counted") }
+            if !cpu.uncountedVMs.isEmpty { DashboardUncountedVMs(names: cpu.uncountedVMs) }
             Spacer(minLength: 8)
             ResourceDashboardCPUChart(cpu: cpu)
         }
@@ -77,9 +77,7 @@ struct ResourceDashboardBudgetBand: View {
             let value = memory.rootKnown ? memory.coveredHeld : memory.configured
             Self.hostMemoryNumber(value, hostBytes: memory.host)
             if let unavailable = memory.heldUnavailable { DashboardBudgetLabel(text: unavailable) }
-            if !memory.missing.isEmpty {
-                DashboardBudgetLabel(text: "\(memory.missing.joined(separator: ", ")) not counted")
-            }
+            if !memory.missing.isEmpty { DashboardUncountedVMs(names: memory.missing) }
             if let helperCoverage = memory.helperCoverage { DashboardBudgetLabel(text: helperCoverage) }
             if memory.rootKnown {
                 meter(memory.coveredHeld, host: memory.host)
@@ -160,7 +158,7 @@ struct ResourceDashboardBudgetBand: View {
 
     private func valueLabel(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(name).lineLimit(1).minimumScaleFactor(0.65)
+            Text(name).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(value).monospacedDigit().fixedSize()
         }
@@ -190,14 +188,44 @@ struct ResourceDashboardBudgetBand: View {
     }
 }
 
+struct DashboardUncountedVMs: View {
+    let names: [String]
+    var detail: String {
+        names.count == 1 ? "\(names[0]) is not counted" : "\(names.count) VMs are not counted"
+    }
+
+    var fullLabel: String {
+        names.count == 1 ? detail : "\(detail): \(names.joined(separator: ", "))"
+    }
+
+    var body: some View {
+        Group {
+            if let name = names.first, names.count == 1 {
+                HStack(spacing: 3) {
+                    Text(name).lineLimit(1).truncationMode(.middle)
+                    Text("is not counted").fixedSize()
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(theme.textSecondary)
+            } else {
+                DashboardBudgetLabel(text: detail)
+            }
+        }
+        .help(fullLabel)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(fullLabel)
+    }
+
+    @Environment(\.appTheme) private var theme
+}
+
 struct DashboardBudgetLabel: View {
     let text: String
     @Environment(\.appTheme) private var theme
 
     var body: some View {
         Text(text).font(.system(size: 12)).foregroundStyle(theme.textSecondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

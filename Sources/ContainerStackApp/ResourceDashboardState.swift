@@ -125,6 +125,7 @@ struct ResourceDashboardBudgets: Sendable {
         var hasSample = false
 
         var statusText: String { hasSample ? "No data" : "Measuring" }
+        var uncountedVMs: [String] { used == nil ? [] : missing }
     }
 
     struct Memory: Sendable {
@@ -263,6 +264,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     var id: String
     var name: String
     var subtitle: String?
+    var subtitleIsImage = false
     var icon: Lucide?
     var target: ResourceDashboardTarget?
     var children: [Self] = []

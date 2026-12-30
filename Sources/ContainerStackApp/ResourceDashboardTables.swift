@@ -310,16 +310,21 @@ private struct ResourceDashboardTableRow: View {
                     .foregroundStyle(theme.textSecondary)
                     .accessibilityHidden(true)
             }
-            Text(row.name).fontWeight(depth == 0 ? .semibold : .regular).layoutPriority(1)
+            Text(row.name)
+                .fontWeight(depth == 0 ? .semibold : .regular)
+                .lineLimit(1).truncationMode(.middle)
+                .accessibilityLabel(row.name)
+                .layoutPriority(1)
             if let subtitle = row.subtitle {
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(theme.textSecondary)
+                Text(subtitle)
+                    .font(.system(size: 12)).foregroundStyle(theme.textSecondary)
+                    .lineLimit(1).truncationMode(row.subtitleIsImage ? .middle : .tail)
+                    .accessibilityLabel(subtitle)
             }
             if row.nearLimit {
                 DashboardWarning(text: "Near memory limit").fixedSize()
             }
         }
-        .lineLimit(1)
-        .truncationMode(.middle)
         .padding(.leading, depth > 0 ? 42 + CGFloat(depth - 1) * 20 : (columns.contains(.cpu) ? 20 : 0))
     }
 

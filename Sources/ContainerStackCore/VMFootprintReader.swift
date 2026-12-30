@@ -36,8 +36,7 @@ public struct VMFootprintReader {
         func identity(_ pid: Int32) throws(Failure) -> Identity
         func executable(_ pid: Int32) throws(Failure) -> String
         func vnodeDescriptors(_ pid: Int32) throws(Failure) -> [Int32]
-        func vnodePath(_ pid: Int32, descriptor: Int32) -> VnodePath?
-        func readVnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VnodePath?
+        func vnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VnodePath?
         func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64
     }
 
@@ -201,7 +200,7 @@ public struct VMFootprintReader {
         var firstFailure: Failure?
         for descriptor in Set(descriptors).sorted() {
             do {
-                if let path = try boundary.readVnodePath(pid, descriptor: descriptor) {
+                if let path = try boundary.vnodePath(pid, descriptor: descriptor) {
                     paths.append(path)
                 }
             } catch {
@@ -239,14 +238,5 @@ public struct VMFootprintReader {
             else { return nil }
             return String(relative[relative.startIndex + 1])
         }
-    }
-}
-
-extension VMFootprintReader.Boundary {
-    public func readVnodePath(
-        _ pid: Int32, descriptor: Int32
-    ) throws(VMFootprintReader.Failure) -> VMFootprintReader.VnodePath? {
-        guard let path = vnodePath(pid, descriptor: descriptor) else { throw .invalidPath("") }
-        return path
     }
 }

@@ -151,6 +151,21 @@ import Testing
         #expect(fake.footprintReads.isEmpty)
     }
 
+    @Test func foreignPathsWithUnreadableDescriptorLeaveVMUnverified() throws {
+        let fake = boundary()
+        fake.descriptors = [1, 2]
+        fake.paths = [1: [1: "/dev/null"]]
+
+        let scan = VMFootprintReader(boundary: fake).scan(root: root)
+        let process = try #require(scan.processes.first)
+        #expect(process.owner == .unverified)
+        #expect(process.paths == ["/dev/null"])
+        #expect(process.footprint == nil)
+        #expect(scan.outsideRootCount == 0)
+        #expect(scan.issues.map(\.pid) == [1])
+        #expect(fake.footprintReads.isEmpty)
+    }
+
     @Test func readableForeignPathsConfirmOutsideRoot() {
         let fake = boundary()
         fake.paths = [1: [1: "/foreign/rootfs.ext4"]]
@@ -348,16 +363,11 @@ private final class FakeFootprintBoundary: VMFootprintReader.Boundary {
         return descriptors ?? paths[pid]?.keys.sorted() ?? []
     }
 
-    func vnodePath(_ pid: Int32, descriptor: Int32) -> VMFootprintReader.VnodePath? {
+    func vnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VMFootprintReader.VnodePath? {
         pathReads.append(descriptor)
-        guard let path = paths[pid]?[descriptor] else { return nil }
-        return .init(path: path, isCurrent: staleDescriptors[pid]?.contains(descriptor) != true)
-    }
-
-    func readVnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VMFootprintReader.VnodePath? {
         if closedDescriptors.contains(descriptor) { return nil }
-        guard let path = vnodePath(pid, descriptor: descriptor) else { throw .invalidPath("") }
-        return path
+        guard let path = paths[pid]?[descriptor] else { throw .invalidPath("") }
+        return .init(path: path, isCurrent: staleDescriptors[pid]?.contains(descriptor) != true)
     }
 
     func physicalFootprint(_ pid: Int32) throws(Failure) -> UInt64 {

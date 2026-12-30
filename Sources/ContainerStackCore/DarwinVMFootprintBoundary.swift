@@ -56,11 +56,7 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         return descriptors.filter { $0.proc_fdtype == PROX_FDTYPE_VNODE }.map(\.proc_fd)
     }
 
-    func vnodePath(_ pid: Int32, descriptor: Int32) -> VnodePath? {
-        try? readVnodePath(pid, descriptor: descriptor)
-    }
-
-    func readVnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VnodePath? {
+    func vnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VnodePath? {
         var info = vnode_fdinfowithpath()
         let size = Int32(MemoryLayout.size(ofValue: info))
         errno = 0

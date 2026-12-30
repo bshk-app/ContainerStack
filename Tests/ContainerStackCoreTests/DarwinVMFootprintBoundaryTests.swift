@@ -33,14 +33,15 @@ import Testing
         let canonicalPath = try boundary.canonicalPath(target.path)
         #expect(try boundary.vnodeDescriptors(pid).contains(handle.fileDescriptor))
         #expect(
-            boundary.vnodePath(pid, descriptor: handle.fileDescriptor) == .init(path: canonicalPath, isCurrent: true))
+            try boundary.vnodePath(pid, descriptor: handle.fileDescriptor)
+                == .init(path: canonicalPath, isCurrent: true))
         #expect(try boundary.identity(pid) == identity)
 
         try FileManager.default.removeItem(at: target)
-        let unlinkedPath = boundary.vnodePath(pid, descriptor: handle.fileDescriptor)
+        let unlinkedPath = try boundary.vnodePath(pid, descriptor: handle.fileDescriptor)
         #expect(unlinkedPath == .init(path: canonicalPath, isCurrent: false))
         try Data([2]).write(to: target)
-        let replacedPath = boundary.vnodePath(pid, descriptor: handle.fileDescriptor)
+        let replacedPath = try boundary.vnodePath(pid, descriptor: handle.fileDescriptor)
         #expect(replacedPath == .init(path: canonicalPath, isCurrent: false))
 
         let replacement = try FileHandle(forReadingFrom: target)
@@ -77,6 +78,7 @@ import Testing
         let reaped = await ProcessRunner.offCooperativePool { waitForChild(pid, options: 0) }
         try #require(reaped == pid)
         #expect(throws: VMFootprintReader.Failure.processGone) { try boundary.physicalFootprint(pid) }
+        #expect(throws: VMFootprintReader.Failure.processGone) { try boundary.vnodePath(pid, descriptor: 0) }
     }
 
     private func spawnTrue() throws -> pid_t {

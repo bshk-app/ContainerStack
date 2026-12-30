@@ -45,20 +45,10 @@ public enum ComposeProjectDiscovery {
 
         return order.compactMap { project in
             guard let members = byProject[project] else { return nil }
-            // Compose writes the same project labels on every container it creates, but a container
-            // can be recreated by an older Compose or edited by hand, so take the first member that
-            // actually carries each value rather than assuming the first container has them all.
-            let membersByID = members.sorted { $0.id < $1.id }
             let configFiles =
-                membersByID
-                .compactMap { $0.labels?[configFilesLabel] }
-                .first
-                .map(parseConfigFiles) ?? []
+                members.compactMap { $0.labels?[configFilesLabel] }.min().map(parseConfigFiles) ?? []
             let workingDir =
-                membersByID
-                .compactMap { $0.labels?[workingDirLabel] }
-                .first
-                .map { URL(fileURLWithPath: $0) }
+                members.compactMap { $0.labels?[workingDirLabel] }.min().map { URL(fileURLWithPath: $0) }
 
             let services =
                 members

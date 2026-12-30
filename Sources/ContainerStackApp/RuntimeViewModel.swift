@@ -151,6 +151,8 @@ final class RuntimeViewModel {
     var stackRefreshRevision = 0
     @ObservationIgnored var stackReloadSequence = 0
     @ObservationIgnored var publishedStackReloadSequence = 0
+    @ObservationIgnored var stackReloadTask: Task<Void, Never>?
+    @ObservationIgnored var requestedStackReloadRevision: Int?
     internal(set) var stackStatuses: [UUID: [ComposeServiceStatus]] = [:]
     internal(set) var stackModels: [UUID: ComposeProjectModel] = [:]
     internal(set) var busyStackID: UUID?

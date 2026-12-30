@@ -37,6 +37,25 @@ struct ComposeProjectDiscoveryTests {
         )
     }
 
+    @Test func conflictingConfigLabelsKeepTheStackIDWhenMembersAreRecreated() throws {
+        func stack(front: String, back: String) throws -> ComposeStack {
+            let payload = #"""
+                [{"Id":"\#(front)","Names":["/front"],"Labels":{
+                  "com.docker.compose.project":"demo","com.docker.compose.project.config_files":"/fixture/front.yaml"}},
+                 {"Id":"\#(back)","Names":["/back"],"Labels":{
+                  "com.docker.compose.project":"demo","com.docker.compose.project.config_files":"/fixture/back.yaml"}}]
+                """#
+            let containers = try JSONDecoder().decode([DockerContainerSummary].self, from: Data(payload.utf8))
+            let project = try #require(ComposeProjectDiscovery.discover(from: containers).first)
+            return try #require(ComposeProjectDiscovery.stack(for: project))
+        }
+        let before = try stack(front: "a1", back: "z1")
+        let recreated = try stack(front: "z2", back: "a2")
+        #expect(before.id == recreated.id)
+        #expect(before.fileURL.lastPathComponent == "back.yaml")
+        #expect(recreated.fileURL.lastPathComponent == "back.yaml")
+    }
+
     @Test("containers of one project become one project, with its services and paths")
     func groupsByProject() {
         let projects = ComposeProjectDiscovery.discover(from: [

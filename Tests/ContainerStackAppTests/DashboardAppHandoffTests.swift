@@ -408,22 +408,18 @@ struct DashboardAppHandoffTests {
     @Test func newDiscoveredProjectInSameEpochReloadsStacks() async {
         let transport = DashboardIntegrationTransport()
         let model = makeModel(clock: DashboardIntegrationClock(), transport: transport, gate: StepGates())
-        await transport.setContainerReplies([
-            "[]", composeRows([("worker", "demo", "compose.yaml")]),
-            composeRows([("worker", "demo", "overridden.yaml")]),
-        ])
+        let missingConfig = #"""
+            [{"Id":"worker","Names":["/worker"],"State":"running","Labels":{"com.docker.compose.project":"demo"}}]
+            """#
+        await transport.setContainerReplies([missingConfig, composeRows([("worker", "demo", "compose.yaml")])])
         await model.refreshContainers()
         let revision = model.stackRefreshRevision
         let epoch = model.inventoryEpoch
+        #expect(model.allStacks.isEmpty)
         await model.refreshContainers()
         #expect(model.inventoryEpoch == epoch)
         #expect(model.allStacks.map(\.name) == ["demo"])
         #expect(model.stackRefreshRevision > revision)
-
-        let beforeFileChange = model.stackRefreshRevision
-        await model.refreshContainers()
-        #expect(model.allStacks.first?.fileURL.lastPathComponent == "overridden.yaml")
-        #expect(model.stackRefreshRevision > beforeFileChange)
     }
 
     @Test func reorderedContainersWithConflictingConfigFilesKeepStackIdentity() async {

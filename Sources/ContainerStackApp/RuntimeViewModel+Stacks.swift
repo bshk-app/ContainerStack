@@ -21,9 +21,28 @@ extension RuntimeViewModel {
     /// never aborts the rest: its error is folded into stackMessage so the list keeps working.
     func refreshStacks() async {
         let runner = stackRunner
-        await refreshStacks(
+        await scheduleStackReload(
             readConfig: { try await runner.config(stack: $0) },
-            readStatus: { try await runner.status(stack: $0) })
+            readStatus: { try await runner.status(stack: $0) }
+        ).value
+    }
+
+    func scheduleStackReload(
+        readConfig: @escaping @Sendable (ComposeStack) async throws -> ComposeProjectModel?,
+        readStatus: @escaping @Sendable (ComposeStack) async throws -> [ComposeServiceStatus]
+    ) -> Task<Void, Never> {
+        requestedStackReloadRevision = stackRefreshRevision
+        if let stackReloadTask { return stackReloadTask }
+        let worker = Task { [weak self] in
+            guard let self else { return }
+            while let revision = requestedStackReloadRevision {
+                await refreshStacks(readConfig: readConfig, readStatus: readStatus)
+                if requestedStackReloadRevision == revision { requestedStackReloadRevision = nil }
+            }
+            stackReloadTask = nil
+        }
+        stackReloadTask = worker
+        return worker
     }
 
     func refreshStacks(

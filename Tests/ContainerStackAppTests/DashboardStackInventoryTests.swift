@@ -27,6 +27,39 @@ struct DashboardStackInventoryTests {
         try await publish(model, running: 1, total: 1, shouldReload: true)
     }
 
+    @Test func stackReloadPublishesBeforeOneCoalescedFollowUp() async throws {
+        let front = (name: "front", state: "running")
+        let model = await subject([[front], [("front", "exited")], [front]])
+        await model.refreshContainers()
+        let stack = try #require(model.allStacks.first)
+        let gates = StepGates()
+        let sequence = StackReaderSequence()
+        await gates.hold("first")
+        await gates.hold("follow-up")
+        let read: @Sendable (ComposeStack) async throws -> [ComposeServiceStatus] = { _ in
+            let count = await sequence.next()
+            if count == 1 { await gates.pass("first") }
+            if count == 2 { await gates.pass("follow-up") }
+            return [.init(name: "request-\(count)", state: "running", health: nil, publishedPorts: [], isRunning: true)]
+        }
+        let reload = model.scheduleStackReload(readConfig: { _ in nil }, readStatus: read)
+        await gates.waitUntilEntered("first")
+        await model.refreshContainers()
+        let second = model.scheduleStackReload(readConfig: { _ in nil }, readStatus: read)
+        await model.refreshContainers()
+        let third = model.scheduleStackReload(readConfig: { _ in nil }, readStatus: read)
+        await gates.release("first")
+        await gates.waitUntilEntered("follow-up")
+        #expect(model.stackStatuses[stack.id]?.map(\.name) == ["request-1"])
+        #expect(await sequence.count == 2)
+        await gates.release("follow-up")
+        await reload.value
+        await second.value
+        await third.value
+        #expect(await sequence.count == 2)
+        #expect(model.stackStatuses[stack.id]?.map(\.name) == ["request-2"])
+    }
+
     private func subject(_ replies: [[(name: String, state: String)]]) async -> RuntimeViewModel {
         let transport = DashboardIntegrationTransport()
         await transport.setContainerReplies(
@@ -74,5 +107,14 @@ struct DashboardStackInventoryTests {
         let statuses = try #require(model.stackStatuses[stack.id])
         #expect(statuses.count == total)
         #expect(statuses.count(where: \.isRunning) == running)
+    }
+}
+
+private actor StackReaderSequence {
+    private(set) var count = 0
+
+    func next() -> Int {
+        count += 1
+        return count
     }
 }

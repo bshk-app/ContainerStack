@@ -254,7 +254,7 @@ extension String {
 
 struct ResourceDashboardRow: Identifiable, Sendable {
     enum Stats: Sendable {
-        case measuring, failed, helper, unmatched, measured
+        case measuring, failed, helper, unmatched, measured, notRunning
     }
 
     enum StopInstruction: Equatable, Sendable {
@@ -274,6 +274,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     var name: String
     var subtitle: String?
     var subtitleIsImage = false
+    var searchImage: String?
     var icon: Lucide?
     var target: ResourceDashboardTarget?
     var children: [Self] = []
@@ -310,13 +311,16 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     var displayedGuestBar: DashboardMemory.GuestBar? { stats == .measured ? guestBar : nil }
     var displayedUsed: ResourceDashboardValue? { stats == .measured ? used : nil }
     var instruction: String? { stop?.text }
-    var searchText: String { [name, subtitle, contents, instruction].compactMap { $0 }.joined(separator: " ") }
+    var searchText: String {
+        [name, subtitle, searchImage == subtitle ? nil : searchImage, contents, instruction]
+            .compactMap { $0 }.joined(separator: " ")
+    }
 
     var cpuText: String {
         switch stats {
         case .measuring: DashboardCopy.measuring
         case .failed: "No data"
-        case .helper: "—"
+        case .helper, .notRunning: "—"
         case .unmatched: "Not measured"
         case .measured: cpu.map { (partialCPU ? "≥ " : "") + String(format: "%.2f", $0) } ?? DashboardCopy.measuring
         }

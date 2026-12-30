@@ -64,6 +64,28 @@ struct DashboardRenderedTextTests {
         #expect(try dashboardDrawsText("nginx", in: image))
     }
 
+    @Test func exactFractionalSubtitleWidthDoesNotHideTheSubtitle() throws {
+        let nameWidth: CGFloat = 93.2
+        let subtitleWidth: CGFloat = 17.3
+        let bounds = nameWidth + 5 + subtitleWidth
+        #expect(bounds - (nameWidth + 5) < subtitleWidth)
+        let row = DashboardRowNameLayout {
+            Color.clear.frame(width: nameWidth, height: 20)
+            Color.blue.frame(width: subtitleWidth, height: 12)
+        }
+        .fixedSize()
+        .clipped()
+        let bitmap = try renderOffscreen(row.frame(width: 130, height: 24), scheme: .light)
+        let blue = (0..<bitmap.pixelsWide).count { column in
+            guard let color = bitmap.colorAt(x: column, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else {
+                return false
+            }
+            return color.blueComponent - color.redComponent > 0.25
+        }
+        let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
+        #expect(CGFloat(blue) / scale >= 16)
+    }
+
     @Test func emptySearchDrawsItsMessageWithoutTableHeaders() throws {
         let columns = ResourceDashboardColumns.running(held: true, width: 744)
         let view = ResourceDashboardTable(

@@ -15,7 +15,9 @@ enum DashboardCopy {
         let subject = count == 1 ? "1 DNS helper VM still" : "\(count) DNS helper VMs still"
         let verb = count == 1 ? "holds" : "hold"
         let predicate = held.map { "\(verb) \($0.memory) on this Mac." } ?? "have unavailable held memory."
-        return .init(title: "No containers are running. \(subject) \(predicate)", icon: .info)
+        return .init(
+            title: "No containers are running. \(subject) \(predicate)",
+            detail: helperExplanation + " Their CPU use is not reported.", icon: .info)
     }
 
     static func survivors(_ count: Int, held: ResourceDashboardValue) -> String {

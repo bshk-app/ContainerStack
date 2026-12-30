@@ -205,6 +205,7 @@ extension DashboardMetricsModel {
                 ? DashboardCopy.stoppedKind(row.kind)
                 : externalNetwork.map { _ in "Network · DNS helper" } ?? subtitle(row, cluster: cluster, stack: stack),
             subtitleIsImage: !stopped && row.kind == .standalone && stack == nil && row.image != nil,
+            searchImage: containerID == nil ? nil : row.image,
             icon: cluster == nil && stack == nil ? Self.icon(row.kind) : nil,
             target: rowTarget(row, cluster: cluster, containerID: containerID),
             children: children, stats: statsState(row, sample: sample, guestChildren: guestChildren),
@@ -257,13 +258,13 @@ extension DashboardMetricsModel {
         case .dnsHelper, .identifying: return .helper
         case .other: return .unmatched
         default:
-            if row.runningVMCount > 0 && row.runningVMCount == row.runningHelperCount { return .helper }
+            if row.runningVMCount == 0 { return .notRunning }
+            if row.runningVMCount == row.runningHelperCount { return .helper }
             if row.metrics.guest.usedBytes != nil || sample?.stats != nil
                 || guestChildren.contains(where: { $0.stats == .measured })
             {
                 return .measured
             }
-            if row.runningVMCount == 0 { return .measured }
             if sample?.retryAt != nil || (!guestChildren.isEmpty && guestChildren.allSatisfy({ $0.stats == .failed })) {
                 return .failed
             }

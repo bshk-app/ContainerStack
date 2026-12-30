@@ -90,6 +90,74 @@ struct DashboardRowProjectionTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func clusterRowsWithoutRunningVMsDoNotShowMeasuring(noMatchingNodes: Bool) throws {
+        let subject = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let nodes = try noMatchingNodes ? [] : [container("leader"), container("worker", running: false)]
+        subject.setInventory(
+            .init(
+                containers: [], networks: [], clusters: [try cluster(name: "dev", nodes: ["leader", "worker"])],
+                nodes: nodes))
+        subject.setBuilders([])
+        let state = subject.presentation(runtime: .running)
+        let cluster = try #require(state.running.first { $0.target == .cluster("dev") })
+        let row =
+            noMatchingNodes
+            ? cluster : try #require(cluster.children.first { $0.target == .node(cluster: "dev", name: "worker") })
+        #expect(row.cpuText == "—")
+        #expect(row.displayedCPU == nil)
+        if !noMatchingNodes {
+            #expect(
+                cluster.children.first { $0.target == .node(cluster: "dev", name: "leader") }?.cpuText == "Measuring")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func imageSearchFindsAndOpensTheParentWithoutAddingASubtitle(node: Bool) throws {
+        let subject = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let image = "search-image-tag:3.20"
+        let worker = try container(
+            "worker", labels: node ? [:] : ["com.docker.compose.project": "demo"], image: image)
+        subject.setInventory(
+            .init(
+                containers: node ? [] : [worker], networks: [],
+                clusters: node ? [try cluster(name: "dev", nodes: ["worker"])] : [],
+                nodes: node ? [worker] : []))
+        subject.setBuilders([])
+        let state = subject.presentation(runtime: .running)
+        let filtered = state.filtered(state.running, search: image)
+        #expect(filtered.map(\.target) == [node ? .cluster("dev") : .stack("demo")])
+        let parent = try #require(filtered.first)
+        #expect(parent.expanded)
+        let child = try #require(parent.children.first)
+        #expect(child.name == "worker")
+        #expect(child.subtitle == nil)
+        let columns = ResourceDashboardColumns.running(held: true, width: 744)
+        #expect(!child.help(columns: columns).contains(image))
+        let table = ResourceDashboardTable(rows: filtered, columns: columns, searchActive: true, activate: { _ in })
+        let bitmap = try renderOffscreen(table.frame(width: 744), scheme: .light)
+        #expect(try !dashboardDrawsText(image, in: bitmap))
+    }
+
+    @Test(arguments: [792, 1192])
+    func helperOnlyStripDrawsItsCompleteExplanation(width: Int) throws {
+        let expected = DashboardCopy.helperExplanation + " Their CPU use is not reported."
+        let states = try [ResourceDashboardFixture.helpers, .idle, .busy].map {
+            try model(frame: $0).presentation(runtime: .running)
+        }
+        let helpers = try #require(states.first)
+        #expect(helpers.sections.contains(.helpers))
+        #expect(helpers.strip?.detail == expected)
+        #expect(states.dropFirst().allSatisfy { $0.strip?.detail?.contains(DashboardCopy.helperExplanation) != true })
+        let view = ResourceDashboardView(state: helpers, search: "", activate: { _ in })
+        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: width, height: 680))
+        #expect(try dashboardDrawsText(DashboardCopy.helperExplanation, in: bitmap, fontSize: 13))
+        #expect(try dashboardDrawsText("Their CPU use is not reported.", in: bitmap, fontSize: 13))
+        for scheme in [ColorScheme.light, .dark] {
+            try captureDashboardReviewRender(view, named: "helper-explanation", width: width, scheme: scheme)
+        }
+    }
+
     private func checkRows(_ expected: [ResourceDashboardRow], against actual: [ResourceDashboardRow]) {
         #expect(expected.map(\.id) == actual.map(\.id))
         let byID = Dictionary(uniqueKeysWithValues: actual.map { ($0.id, $0) })

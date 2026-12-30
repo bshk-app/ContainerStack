@@ -379,7 +379,7 @@ private struct ResourceDashboardTableRow: View {
     }
 }
 
-private struct DashboardRowNameLayout: Layout {
+struct DashboardRowNameLayout: Layout {
     private let gap: CGFloat = 5
     private let minimumSubtitleWidth: CGFloat = 40
 
@@ -394,15 +394,17 @@ private struct DashboardRowNameLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let widths = widths(in: bounds.width, subviews: subviews)
+        let nameWidth = min(subviews[0].sizeThatFits(.unspecified).width, bounds.width)
         subviews[0].place(
             at: .init(x: bounds.minX, y: bounds.midY), anchor: .leading,
-            proposal: .init(width: widths.name, height: bounds.height))
+            proposal: .init(width: nameWidth, height: bounds.height))
         if subviews.count == 2 {
-            let origin = widths.subtitle > 0 ? bounds.minX + widths.name + gap : bounds.maxX + gap
+            let subtitleOffset = nameWidth + gap
+            let remaining = bounds.width - subtitleOffset
+            let origin = bounds.minX + (remaining > 0 ? subtitleOffset : bounds.width + gap)
             subviews[1].place(
                 at: .init(x: origin, y: bounds.midY), anchor: .leading,
-                proposal: .init(width: widths.subtitle, height: bounds.height))
+                proposal: .init(width: max(0, remaining), height: bounds.height))
         }
     }
 

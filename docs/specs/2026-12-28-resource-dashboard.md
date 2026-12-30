@@ -483,7 +483,8 @@ supply the measured values.
   for explicit Dashboard links to a hidden section. If the item disappeared, open the owning
   section, clear the item selection and report it unavailable.
 - Chevron toggles children only. Other VMs opens its own popover. Search filters table rows
-  and keeps matching parents. It does not change budgets, VM totals or the disk measurement.
+  by name, visible subtitle, container image even when it is hidden, contents and stop instruction.
+  Keep matching parents. Search does not change budgets, VM totals or the disk measurement.
 - **Acceptance.** Assert the default is `.overview`. Seed hidden items with
   `overview,images` and verify Dashboard stays visible and the stored value becomes `images`.
   Test target selection and search.
@@ -507,8 +508,10 @@ supply the measured values.
 - At 1040 × 680 with the widest sidebar, keep the three blocks side by side and allow vertical
   scrolling. Below 800 pt of content width, move validated I/O to accessible row help. Keep
   Held on Mac when available. Use truncation and help for names. Keep keyboard focus visible.
-- Table states follow the measurements. Before a reply use “Measuring”. After one reply show
-  memory and leave rates blank. Failed rows say “No data” for stats and retain held and size.
+- Table states follow the measurements. Before a reply use “Measuring” in the CPU cell.
+  After one reply show memory, keep “Measuring” in CPU and show “—” in Network and Disk I/O
+  until rates are available. A row with no running VM shows “—” in CPU with no bar.
+  Failed rows say “No data” for stats and retain held and size.
   Mark partial subtotals and name missing CPU contributors. Show CPU chart gaps. For unreadable
   held values show “—” and name missing owners. With an unknown root, hide Held on Mac,
   promote VM sizes and state “Memory held on this Mac is not available”.
@@ -526,7 +529,9 @@ supply the measured values.
   normal Running layout with Other VMs.
 - State 2b applies when a complete inventory and a current scan confirm that only DNS helpers
   run. Use the info strip “No containers are running. N DNS helper VMs still hold X on this
-  Mac.” Qualify missing held bytes per RD-102. Say “N VMs, all DNS helpers” above a compact
+  Mac.” Add the detail “DNS helpers resolve container names and run until their network is
+  removed. Their CPU use is not reported.” Qualify missing held bytes per RD-102.
+  Say “N VMs, all DNS helpers” above a compact
   Running table with Name, To stop it and Held on Mac. Under To stop it, a stack helper shows
   `docker compose down` and “also removes its containers”. For an unowned network show
   “Remove the network”. If the network cannot be listed, show the full verified ID and explain that

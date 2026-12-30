@@ -19,6 +19,38 @@ struct DashboardViewBehaviorTests {
         disclosure.resetSearch()
         #expect(disclosure.expanded("parent", default: false, searching: false))
     }
+    @Test func searchInheritsOrdinaryDisclosureUntilTheUserOverridesIt() {
+        var disclosure = DashboardDisclosure()
+        let row = ResourceDashboardRow(id: "parent", name: "parent")
+        disclosure.set(true, for: row.id, searching: false)
+        #expect(disclosure.expanded(row, searching: true))
+        disclosure.set(false, for: row.id, searching: true)
+        #expect(!disclosure.expanded(row, searching: true))
+        #expect(disclosure.expanded(row, searching: false))
+    }
+
+    @Test func unknownBudgetNumbersHaveNoAffixes() {
+        for bytes: Int64? in [nil, -1] {
+            let disk = DashboardDiskNumber(bytes: bytes).number
+            let memory = ResourceDashboardBudgetBand.hostMemoryNumber(
+                bytes.map { .init(bytes: $0, partial: true) }, hostBytes: 32 * 1024 * 1024 * 1024)
+            for number in [disk, memory] {
+                #expect(number.value == "—")
+                #expect(number.prefix == nil)
+                #expect(number.suffix == nil)
+            }
+        }
+    }
+
+    @Test func memorySortUsesCurrentWorkingMemoryAndPutsUnknownLast() {
+        let small = ResourceDashboardRow(id: "small", name: "small", used: .init(bytes: 32))
+        let large = ResourceDashboardRow(id: "large", name: "large", used: .init(bytes: 96))
+        let failed = ResourceDashboardRow(id: "failed", name: "failed", stats: .failed, used: .init(bytes: 200))
+        #expect(
+            ResourceDashboardTable.ordered([small, failed, large], by: .memory).map(\.id)
+                == ["large", "small", "failed"])
+    }
+
     @Test func dashboardCopyMatchesIdleAndOfflineStates() {
         let amount = ResourceDashboardValue(bytes: 794 * 1024 * 1024)
         #expect(DashboardCopy.idle.title == "No VMs are running")

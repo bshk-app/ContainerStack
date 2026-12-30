@@ -153,6 +153,67 @@ struct DashboardWiringTests {
         #expect(model.dashboardInventory.images == [])
     }
 
+    @Test func filteredPingDoesNotScanButPublishedDownAndUpDo() async {
+        let gates = StepGates()
+        let transport = GatedDockerTransport(answers: ["/containers/json": "[]"])
+        let metrics = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: transport,
+            sources: .init(
+                scan: { root, _ in
+                    await gates.pass("scan")
+                    return .init(root: root, held: [:], helpers: [], complete: true, missing: [])
+                }, capacity: { _ in nil }))
+        let model = RuntimeViewModel(
+            socketPath: "/fixture/dashboard.sock", startsRuntime: false,
+            dockerContextStore: InMemoryDockerContext().store, dockerContextTakeoverPreference: .inMemory(),
+            client: DockerAPIClient(transport: transport), dashboardMetrics: metrics)
+        model.steps = FakeRuntime().steps()
+        model.steps.ping = { false }
+        model.steps.systemStatus = { _ in
+            await gates.pass("status")
+            return "status running\npaths.appRoot /fixture/runtime"
+        }
+        model.applyState(socketResponds: true)
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        await awaitDashboardValue { metrics.hasCurrentHost }
+
+        await model.probeRuntime()
+        #expect(model.runtimeState == .running)
+        #expect(await gates.count("status") == 1)
+        #expect(await gates.count("scan") == 1)
+
+        await model.probeRuntime()
+        #expect(!model.runtimeState.isHealthy)
+        await gates.waitUntilEntered("status", count: 2)
+        await gates.waitUntilEntered("scan", count: 2)
+
+        model.applyState(socketResponds: true)
+        await gates.waitUntilEntered("status", count: 3)
+        await gates.waitUntilEntered("scan", count: 3)
+    }
+
+    @Test func dashboardReusesClusterPublicationWithoutAnotherNativeList() async {
+        let gates = StepGates()
+        let model = makeModel()
+        model.clusters = ClusterSectionModel(
+            services: .init(
+                capability: { .capable },
+                list: {
+                    await gates.pass("cluster list")
+                    return .init()
+                },
+                checkAPI: { _ in .ready }, run: { _, _ in }, stopForRestart: { _ in }))
+        await model.clusters.refresh()
+        model.applyState(socketResponds: true)
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        await awaitDashboardValue { model.dashboardMetrics.hasCurrentBuilders }
+        #expect(model.dashboardMetrics.inventory.clusters == [])
+        #expect(model.dashboardMetrics.inventory.nodes == [])
+        #expect(await gates.count("cluster list") == 1)
+    }
+
     @Test func wiredScreensRenderOffscreen() async throws {
         for frame in Frame.allCases {
             let root = URL(fileURLWithPath: "/fixture/runtime")

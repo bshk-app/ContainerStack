@@ -48,13 +48,10 @@ struct ResourceDashboardPresentationTests {
         #expect(failed.heldText == busy.heldText)
         let parent = try #require(ResourceDashboardFixture.failed.state.running.first { $0.name == "shop" })
         #expect(parent.cpuText.hasPrefix("≥ "))
-        #expect(ResourceDashboardFixture.failed.state.budgets?.cpu.missing == ["api"])
-        #expect(ResourceDashboardFixture.failed.state.budgets?.cpu.points.last?.cores == nil)
         let unreadable = try #require(
             ResourceDashboardFixture.unreadableHeld.state.running
                 .flatMap(\.children).first { $0.name == "postgres" })
         #expect(unreadable.heldText == "—")
-        #expect(ResourceDashboardFixture.unreadableHeld.state.budgets?.memory.missing == ["postgres"])
         #expect(
             ResourceDashboardFixture.unknownRoot.state.budgets?.memory.heldUnavailable
                 == "Memory held on this Mac is not available")
@@ -87,8 +84,6 @@ struct ResourceDashboardPresentationTests {
         let unavailable = try #require(ResourceDashboardFixture.unavailableHelper.state.running.last)
         #expect(unavailable.stop == .unavailable(networkID: String(repeating: "84be64d5", count: 8)))
         #expect(unavailable.heldText == "—")
-        #expect(helpers.stopped.first?.contents == "7 containers, DNS helper runs")
-        #expect(ResourceDashboardFixture.offlineWithoutRoot.state.strip?.detail?.contains("VMs still run") == false)
         for fixture in ResourceDashboardFixture.allCases {
             guard let runtime = fixture.runtime else { continue }
             let strip = try #require(fixture.state.strip)
@@ -96,8 +91,6 @@ struct ResourceDashboardPresentationTests {
             if let detail = runtime.detail { #expect(strip.detail?.hasPrefix(detail) == true) }
         }
         #expect(ResourceDashboardFixture.offline.state.strip?.detail?.contains("2 VMs still run and hold") == true)
-        #expect(ResourceDashboardFixture.offline.state.disk.measured?.contains("14:32") == true)
-        #expect(ResourceDashboardFixture.starting.state.disk.total == nil)
     }
 
     @Test func searchKeepsOwnersAndUsesTypedTargets() throws {

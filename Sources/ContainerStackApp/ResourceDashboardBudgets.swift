@@ -16,21 +16,32 @@ struct ResourceDashboardBudgetBand: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
-            GridRow(alignment: .top) {
-                ForEach(Pane.allCases, id: \.self) { item in
-                    pane {
-                        switch item {
-                        case .cpu: cpu
-                        case .memory: memory
-                        case .disk: diskBudget
+        VStack(alignment: .leading, spacing: 0) {
+            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow(alignment: .top) {
+                    ForEach(Pane.allCases, id: \.self) { item in
+                        pane {
+                            switch item {
+                            case .cpu: cpu
+                            case .memory: memory
+                            case .disk: diskBudget
+                            }
+                        }
+                        .frame(width: width * (item == .memory ? 1.12 : 1) / 3.12)
+                        .overlay(alignment: .leading) {
+                            if item != .cpu { Hairline(axis: .vertical) }
                         }
                     }
-                    .frame(width: width * (item == .memory ? 1.12 : 1) / 3.12)
-                    .overlay(alignment: .leading) {
-                        if item != .cpu { Hairline(axis: .vertical) }
-                    }
                 }
+            }
+            if budgets.memory.warning != nil || budgets.memory.sizeNote != nil {
+                Hairline()
+                VStack(alignment: .leading, spacing: 4) {
+                    if let warning = budgets.memory.warning { DashboardWarning(text: warning) }
+                    if let note = budgets.memory.sizeNote { DashboardBudgetLabel(text: note) }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.hairline))
@@ -64,14 +75,7 @@ struct ResourceDashboardBudgetBand: View {
                 text: memory.rootKnown
                     ? "Memory held on this Mac by VMs" : "Memory configured for running VMs")
             let value = memory.rootKnown ? memory.coveredHeld : memory.configured
-            let host = ResourceDashboardFormat.memory(memory.host)
-            let formatted = ResourceDashboardFormat.memory(value?.bytes)
-            let amount = formatted.split(separator: " ")
-            let sameUnit = amount.count == 2 && amount.last == host.split(separator: " ").last
-            DashboardBudgetNumber(
-                prefix: value?.bytes ?? -1 >= 0 && value?.partial == true ? "at least" : nil,
-                value: sameUnit ? String(amount[0]) : formatted,
-                suffix: value?.bytes ?? -1 >= 0 && memory.host > 0 ? "of \(host) host memory" : nil)
+            Self.hostMemoryNumber(value, hostBytes: memory.host)
             if let unavailable = memory.heldUnavailable { DashboardBudgetLabel(text: unavailable) }
             if !memory.missing.isEmpty {
                 DashboardBudgetLabel(text: "\(memory.missing.joined(separator: ", ")) not counted")
@@ -86,9 +90,19 @@ struct ResourceDashboardBudgetBand: View {
                 guest(memory)
             }
             Spacer(minLength: 0)
-            if let warning = memory.warning { DashboardWarning(text: warning).padding(.top, 4) }
-            if let note = memory.sizeNote { DashboardBudgetLabel(text: note) }
         }
+    }
+
+    static func hostMemoryNumber(_ value: ResourceDashboardValue?, hostBytes: Int64) -> DashboardBudgetNumber {
+        guard let value, value.bytes >= 0 else { return .init(value: "—") }
+        let host = ResourceDashboardFormat.memory(hostBytes)
+        let formatted = ResourceDashboardFormat.memory(value.bytes)
+        let amount = formatted.split(separator: " ")
+        let sameUnit = amount.count == 2 && amount.last == host.split(separator: " ").last
+        return DashboardBudgetNumber(
+            prefix: value.partial ? "at least" : nil,
+            value: hostBytes > 0 && sameUnit ? String(amount[0]) : formatted,
+            suffix: hostBytes > 0 ? "of \(host) host memory" : nil)
     }
 
     private func guest(_ memory: ResourceDashboardBudgets.Memory) -> some View {
@@ -118,7 +132,7 @@ struct ResourceDashboardBudgetBand: View {
         let sizeHelp =
             memory.helperCoverage == nil
             ? "VM sizes"
-            : "VM sizes exclude the 256 MB configured for each DNS helper. cstack doctor also excludes those sizes."
+            : DashboardCopy.helperSizeNote
         return VStack(alignment: .leading, spacing: 4) {
             valueLabel("VM sizes", memory.configuredLabel)
                 .help(sizeHelp)
@@ -140,9 +154,9 @@ struct ResourceDashboardBudgetBand: View {
 
     private func valueLabel(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(name)
+            Text(name).lineLimit(1).minimumScaleFactor(0.65)
             Spacer(minLength: 0)
-            Text(value).monospacedDigit()
+            Text(value).monospacedDigit().fixedSize()
         }
         .font(.system(size: 12))
     }
@@ -201,9 +215,11 @@ struct DashboardDiskNumber: View {
     let bytes: Int64?
     var complete = true
 
-    var body: some View {
+    var body: some View { number }
+
+    var number: DashboardBudgetNumber {
         let parts = ResourceDashboardFormat.disk(bytes).split(separator: " ", maxSplits: 1)
-        DashboardBudgetNumber(
+        return DashboardBudgetNumber(
             prefix: bytes.map { $0 >= 0 } == true ? (complete ? "up to" : "reported") : nil,
             value: parts.first.map(String.init) ?? "—",
             suffix: parts.dropFirst().first.map(String.init))

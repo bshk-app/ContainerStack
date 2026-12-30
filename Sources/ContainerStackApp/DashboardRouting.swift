@@ -27,6 +27,14 @@ struct DashboardRouting {
     let selection: Selection
     var unavailable: Bool = false
 
+    var settingsPane: SettingsPane? { destination == nil ? .imageBuilder : nil }
+
+    func revealingDestination(in storedItems: String) -> String {
+        guard let destination else { return storedItems }
+        let hidden = DashboardDestination.hiddenItems(from: storedItems).subtracting([destination])
+        return DashboardDestination.storedValue(hiding: hidden)
+    }
+
     static func resolve(_ target: ResourceDashboardTarget, inventory: Inventory) -> Self {
         switch target {
         case .container(let id):

@@ -88,6 +88,49 @@ struct DashboardInventoryOrderTests {
         #expect(list.error(subject.model) == nil)
     }
 
+    @Test func tickChecksRoutesFromTheNewerPublishedListAfterDroppingTheOldList() async {
+        let gates = StepGates()
+        let old = """
+            [{"Id":"old","Names":["/old"],"State":"running","Ports":[{"PublicPort":80}],
+              "NetworkSettings":{"Networks":{"old":{}}}}]
+            """
+        let new = """
+            [{"Id":"new","Names":["/new"],"State":"running","Ports":[{"PublicPort":80}],
+              "NetworkSettings":{"Networks":{"new":{}}}}]
+            """
+        let networkList = """
+            [{"Id":"1","Name":"old","Driver":"nat","IPAM":{"Config":[{"Subnet":"192.168.65.0/24"}]}},
+             {"Id":"2","Name":"new","Driver":"nat","IPAM":{"Config":[{"Subnet":"192.168.66.0/24"}]}}]
+            """
+        let transport = OrderedInventoryTransport(
+            older: old, newer: new, gates: gates,
+            supplemental: [
+                "/networks": networkList, "/images/json": "[]", "/volumes": #"{"Volumes":[]}"#,
+            ])
+        let model = RuntimeViewModel(
+            startsRuntime: false,
+            client: DockerAPIClient(transport: transport, retryPolicy: .init(maxAttempts: 1, delay: .zero)))
+        model.steps = FakeRuntime().steps()
+        model.steps.ping = { true }
+        model.steps.readRoutingTable = { "192.168.66/24 link#1" }
+        model.applyState(socketResponds: true)
+        _ = await model.appRootAdvisory.fresh { nil }
+        _ = await model.bridgeOwnerAdvisory.fresh { nil }
+        await gates.hold("old")
+
+        let tick = Task { await model.probeRuntime() }
+        await gates.waitUntilEntered("old")
+        await model.refreshContainers()
+        await gates.release("old")
+        await tick.value
+
+        #expect(model.containers.map(\.id) == ["new"])
+        #expect(
+            NetworkRouteHealth.publishingNetworks(containers: model.containers, networks: model.networks)
+                == [.init(networkName: "new", subnet: "192.168.66.0/24")])
+        #expect(model.runtimeState == .running)
+    }
+
     private func scenario(
         list: List, olderFails: Bool = false, newerFails: Bool = false
     ) async -> (model: RuntimeViewModel, older: Task<Void, Never>, gates: StepGates) {
@@ -110,19 +153,27 @@ private actor OrderedInventoryTransport: DockerAPITransport {
     let older: String
     let newer: String
     let gates: StepGates
+    let supplemental: [String: String]
     var started = 0
 
-    init(older: String, newer: String, gates: StepGates) {
+    init(older: String, newer: String, gates: StepGates, supplemental: [String: String] = [:]) {
         self.older = older
         self.newer = newer
         self.gates = gates
+        self.supplemental = supplemental
     }
 
     func send(request: Data) async throws -> Data {
-        started += 1
-        let first = started == 1
-        if first { await gates.pass("old") }
-        let body = first ? older : newer
+        let path = String(String(decoding: request, as: UTF8.self).split(separator: " ")[1].prefix { $0 != "?" })
+        let body: String
+        if let fixture = supplemental[path] {
+            body = fixture
+        } else {
+            started += 1
+            let first = started == 1
+            if first { await gates.pass("old") }
+            body = first ? older : newer
+        }
         return Data("HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
     }
 }

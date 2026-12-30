@@ -50,6 +50,11 @@ struct DashboardDisclosure {
         (searching ? search[id] : ordinary[id]) ?? initial
     }
 
+    func expanded(_ row: ResourceDashboardRow, searching: Bool) -> Bool {
+        let initial = row.expanded || (searching && expanded(row.id, default: false, searching: false))
+        return expanded(row.id, default: initial, searching: searching)
+    }
+
     mutating func set(_ expanded: Bool, for id: String, searching: Bool) {
         if searching { search[id] = expanded } else { ordinary[id] = expanded }
     }
@@ -140,13 +145,7 @@ struct ResourceDashboardTable: View {
         AnyView(
             ForEach(entries) { row in
                 let canExpand = columns.contains(.cpu) && !row.children.isEmpty
-                let open = disclosure.expanded(
-                    row.id,
-                    default: row.expanded
-                        || (searchActive
-                            && disclosure.expanded(
-                                row.id, default: false, searching: false)),
-                    searching: searchActive)
+                let open = disclosure.expanded(row, searching: searchActive)
                 Hairline()
                 ResourceDashboardTableRow(
                     row: row, columns: columns, cpuMax: cpuMax, depth: depth, open: open,

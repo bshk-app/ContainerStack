@@ -22,7 +22,15 @@ enum ResourceDashboardFixture: String, CaseIterable {
 
     var state: ResourceDashboardState {
         switch self {
-        case .idle, .idleUnknownRoot, .helpers, .unavailableHelper: idleState
+        case .idle, .helpers, .unavailableHelper: idleState
+        case .idleUnknownRoot:
+            .init(
+                layout: .busy(
+                    .init(
+                        cpu: .init(hostCores: 10, used: nil),
+                        memory: .init(
+                            host: mb(32 * 1024), rootKnown: false, commitmentBand: .notMeasured))),
+                disk: Self.disk(busy: true), showsHeld: false)
         case .offline, .offlineWithoutRoot, .unknown, .starting: offlineState
         default: busyState
         }
@@ -47,11 +55,6 @@ enum ResourceDashboardFixture: String, CaseIterable {
         var state = ResourceDashboardState(layout: .idle, disk: Self.disk(busy: false))
         state.stopped = Self.stopped(helpers: self == .helpers || self == .unavailableHelper)
         switch self {
-        case .idleUnknownRoot:
-            state.showsHeld = false
-            state.strip = .init(
-                title: "No containers are running",
-                detail: "Memory held on this Mac is not available", icon: .info)
         case .helpers, .unavailableHelper:
             state.layout = .helpers
             state.strip = DashboardCopy.helpers(

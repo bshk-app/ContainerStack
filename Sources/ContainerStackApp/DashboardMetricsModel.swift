@@ -79,7 +79,7 @@ final class DashboardMetricsModel {
     @ObservationIgnored private var builderTask: Task<Void, Never>?
     @ObservationIgnored private var hostTask: Task<Void, Never>?
     @ObservationIgnored private var samplingRevision = 0
-    @ObservationIgnored private var inspectBackoff: [DashboardVM: DashboardInspectBackoff] = [:]
+    private(set) var inspectBackoff: [DashboardVM: DashboardInspectBackoff] = [:]
     @ObservationIgnored private var inspectTasks: [DashboardVM: Task<Void, Never>] = [:]
 
     init(

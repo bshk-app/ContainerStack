@@ -154,7 +154,8 @@ struct DashboardWarning: View {
         LucideLabel(title: text, icon: .triangleAlert)
             .font(.system(size: 11.5))
             .foregroundStyle(theme.warning)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
     }
 }
 

@@ -48,7 +48,7 @@ struct DashboardRoutingTests {
     @Test func categoryAndMissingItemRoutes() {
         let inventory = DashboardRouting.Inventory()
         let builder = DashboardRouting.resolve(.appleBuilder, inventory: inventory)
-        #expect(builder.destination == nil)
+        #expect(builder.settingsPane == .imageBuilder)
         for (kind, destination) in [
             (ResourceDashboardTarget.DiskKind.builders, DashboardDestination.containers),
             (.images, .images), (.containers, .containers), (.volumes, .volumes),
@@ -61,9 +61,39 @@ struct DashboardRoutingTests {
             }
         }
 
-        let missing = DashboardRouting.resolve(.network("removed-network-id"), inventory: inventory)
-        #expect(missing.destination == .networks)
-        #expect(missing.selection == .none)
-        #expect(missing.unavailable)
+        let itemTargets: [(ResourceDashboardTarget, DashboardDestination)] = [
+            (.container("removed"), .containers), (.stack("removed"), .stacks), (.volume("removed"), .volumes),
+            (.network("removed"), .networks), (.cluster("removed"), .kubernetes),
+            (.node(cluster: "dev", name: "removed"), .kubernetes),
+        ]
+        for (target, destination) in itemTargets {
+            let missing = DashboardRouting.resolve(target, inventory: inventory)
+            #expect(missing.destination == destination)
+            #expect(missing.selection == .none)
+            #expect(missing.unavailable)
+        }
+    }
+
+    @Test func explicitJumpUnhidesOnlyItsDestination() {
+        let route = DashboardRouting.resolve(.network("network"), inventory: .init(networkIDs: ["network"]))
+        #expect(route.revealingDestination(in: "overview,images,networks,volumes") == "images,volumes")
+    }
+
+    @Test func clusterPollingFollowsDashboardVisibilityAndKeepsTheKubernetesKey() {
+        for visible in [true, false] {
+            for reachable in [true, false] {
+                #expect(DashboardView.resourceDashboardVisible(selection: .overview, windowVisible: visible) == visible)
+                #expect(!DashboardView.resourceDashboardVisible(selection: .containers, windowVisible: visible))
+                #expect(
+                    DashboardView.clusterPollKey(selection: .overview, windowVisible: visible, reachable: reachable)
+                        == (visible ? reachable : nil))
+                #expect(
+                    DashboardView.clusterPollKey(selection: .kubernetes, windowVisible: visible, reachable: reachable)
+                        == reachable)
+                #expect(
+                    DashboardView.clusterPollKey(selection: .containers, windowVisible: visible, reachable: reachable)
+                        == nil)
+            }
+        }
     }
 }

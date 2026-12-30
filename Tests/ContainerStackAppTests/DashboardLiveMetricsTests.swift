@@ -217,6 +217,102 @@ struct DashboardLiveMetricsTests {
         #expect(await transport.inspectCount == 2)
     }
 
+    @Test func inspectBackoffIsIndependentOfStatsAndTerminalHTTPStaysCached() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        await transport.setInspectReplies([.timeout, .notFound], for: "worker")
+        let model = makeModel(clock: clock, transport: transport)
+        try configureWorker(model)
+        let status = DashboardIntegrationStatus()
+        await status.removeRoot()
+        show(model, status: status, clock: clock)
+        defer { hide(model) }
+
+        let vm = try #require(model.targets.first)
+        await awaitDashboardValue { model.inspectBackoff[vm] != nil }
+        await awaitDashboardValue { model.round?.measurements[vm]?.stats != nil }
+        #expect(model.presentation(runtime: .running).running.first?.size == .unknown)
+        #expect(await transport.inspectCount == 1)
+        for expected in [2, 3, 4] {
+            await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+            await clock.advance(5)
+            await transport.gates.waitUntilEntered("stats", count: expected)
+            if expected == 2 { #expect(await transport.inspectCount == 1) }
+            if expected == 3 { await awaitDashboardValue { model.sizes[vm] == .unknown } }
+        }
+        #expect(await transport.inspectCount == 2)
+        #expect(model.inspectBackoff[vm] == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func groupedSizesDistinguishPartialTotalsFromNoLimit(unlimited: Bool) async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        await transport.setInspectReplies([.limit(unlimited ? 0 : 1_073_741_824)], for: "worker")
+        await transport.setInspectReplies([unlimited ? .limit(0) : .notFound], for: "second")
+        let model = makeModel(clock: clock, transport: transport)
+        let containers = try JSONDecoder().decode(
+            [DockerContainerSummary].self,
+            from: Data(
+                """
+                [{"Id":"worker","Names":["/worker"],"State":"running","Labels":{"com.docker.compose.project":"demo"}},
+                 {"Id":"second","Names":["/second"],"State":"running","Labels":{"com.docker.compose.project":"demo"}}]
+                """.utf8))
+        model.setInventory(.init(containers: containers))
+        model.setRuntime(.init(state: .running, executable: "/fixture/container"))
+        let status = DashboardIntegrationStatus()
+        await status.removeRoot()
+        show(model, status: status, clock: clock)
+        defer { hide(model) }
+        await awaitDashboardValue { model.sizes.count == 2 }
+        let group = try #require(model.presentation(runtime: .running).running.first)
+        #expect(group.size == (unlimited ? .withoutLimit : .known(1_073_741_824)))
+        #expect(group.partialSize == !unlimited)
+        #expect(group.memoryText.hasSuffix(unlimited ? " / No limit" : " / ≥ 1 GB"))
+    }
+
+    @Test(arguments: [false, true])
+    func aFirstScanFailureOrUnknownRootStillStartsMeasurements(rootUnavailable: Bool) async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let status = DashboardIntegrationStatus()
+        if rootUnavailable { await status.removeRoot() }
+        let model = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: transport,
+            sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
+                scan: { _, _ in nil }, capacity: { _ in nil }))
+        try configureWorker(model)
+        show(model, status: status, clock: clock)
+        defer { hide(model) }
+        await awaitDashboardValue { model.round?.measurements.values.first?.stats != nil }
+        #expect(model.host == nil)
+        #expect(model.presentation(runtime: .running).budgets?.memory.heldUnavailable != nil)
+    }
+
+    @Test(arguments: [false, true])
+    func appSamplingCancelsInFlightStatsOnHideOrSocketLoss(socketLoss: Bool) async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        await transport.gates.hold("stats")
+        let status = DashboardIntegrationStatus()
+        let model = makeModel(clock: clock, transport: transport)
+        try configureWorker(model)
+        show(model, status: status, clock: clock)
+        defer {
+            hide(model)
+            Task { await transport.gates.release("stats") }
+        }
+        await transport.gates.waitUntilEntered("stats")
+        if socketLoss {
+            model.setRuntime(.init(state: .offline("Fixture"), epoch: 1, executable: "/fixture/container"))
+        } else {
+            hide(model)
+        }
+        await transport.gates.waitUntilEntered("stats cancelled")
+        #expect(model.round == nil)
+    }
+
     private func configureWorker(_ model: DashboardMetricsModel) throws {
         let worker = try JSONDecoder().decode(
             DockerContainerSummary.self, from: Data(#"{"Id":"worker","Names":["/worker"],"State":"running"}"#.utf8))
@@ -336,11 +432,18 @@ actor DashboardIntegrationStatus {
 actor DashboardIntegrationTransport: DockerAPITransport {
     private(set) var lists: [String] = []
     private(set) var timeouts: [Duration?] = []
+    enum InspectReply: Sendable {
+        case timeout, notFound
+        case limit(Int64)
+    }
+    private var inspectReplies: [String: [InspectReply]] = [:]
     private var builderPresent = false
     private var samples = 0
     private(set) var inspectCount = 0
     var statsCount: Int { samples }
     let gates = StepGates()
+
+    func setInspectReplies(_ replies: [InspectReply], for id: String) { inspectReplies[id] = replies }
 
     func setBuilderPresent() { builderPresent = true }
 
@@ -364,6 +467,12 @@ actor DashboardIntegrationTransport: DockerAPITransport {
         }
         if path.contains("/containers/worker/stats?") {
             samples += 1
+            await withTaskCancellationHandler {
+                await gates.pass("stats")
+            } onCancel: {
+                Task { await self.gates.pass("stats cancelled") }
+            }
+            try Task.checkCancellation()
             let seconds = String(format: "%02d", samples * 5)
             let cpu = samples * samples * 650_000_000
             let bytes = samples * 2_500_000
@@ -377,10 +486,20 @@ actor DashboardIntegrationTransport: DockerAPITransport {
                       "blkio_stats":{"io_service_bytes_recursive":[{"op":"Read","value":\(bytes)},{"op":"Write","value":0}]}}
                     """)
         }
-        if path.hasSuffix("/containers/worker/json") {
+        if path.contains("/containers/"), path.hasSuffix("/json"),
+            let id = path.split(separator: "/").dropLast().last.map(String.init)
+        {
             inspectCount += 1
+            let result =
+                inspectReplies[id]?.isEmpty == false
+                ? inspectReplies[id]?.removeFirst() : .limit(2_147_483_648)
             await gates.pass("inspect")
-            return reply(body: #"{"Id":"worker","HostConfig":{"Memory":2147483648}}"#)
+            switch result {
+            case .timeout: throw UnixSocketError.timedOut
+            case .notFound, nil: return reply(body: "{}", status: 404)
+            case .limit(let size):
+                return reply(body: #"{"Id":"\#(id)","HostConfig":{"Memory":\#(size)}}"#)
+            }
         }
         return reply(body: "{}", status: 404)
     }

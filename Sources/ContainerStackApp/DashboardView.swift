@@ -295,24 +295,33 @@ struct DashboardView: View {
         var next = navigation
         var nextResources = resources
         let container = route.apply(navigation: &next, resources: &nextResources)
-        if let destination = route.destination {
-            var hidden = DashboardDestination.hiddenItems(from: hiddenSidebarItems)
-            hidden.remove(destination)
-            hiddenSidebarItems = DashboardDestination.storedValue(hiding: hidden)
+        if route.destination != nil {
+            hiddenSidebarItems = route.revealingDestination(in: hiddenSidebarItems)
             model.selectedContainerID = container
         }
         navigation = next
         resources = nextResources
-        if route.destination == nil { openSettings(pane: .imageBuilder) }
+        if let pane = route.settingsPane { openSettings(pane: pane) }
         if route.unavailable { model.serviceMessage = "The selected item is no longer available." }
     }
 
-    private var dashboardVisible: Bool { navigation.selection == .overview && windowVisible }
+    private var dashboardVisible: Bool {
+        Self.resourceDashboardVisible(selection: navigation.selection, windowVisible: windowVisible)
+    }
 
     private var clusterPollKey: Bool? {
-        switch navigation.selection {
-        case .overview: dashboardVisible ? model.clusterRuntimeReachable : nil
-        case .kubernetes: model.clusterRuntimeReachable
+        Self.clusterPollKey(
+            selection: navigation.selection, windowVisible: windowVisible, reachable: model.clusterRuntimeReachable)
+    }
+
+    static func resourceDashboardVisible(selection: DashboardDestination, windowVisible: Bool) -> Bool {
+        selection == .overview && windowVisible
+    }
+
+    static func clusterPollKey(selection: DashboardDestination, windowVisible: Bool, reachable: Bool) -> Bool? {
+        switch selection {
+        case .overview: resourceDashboardVisible(selection: selection, windowVisible: windowVisible) ? reachable : nil
+        case .kubernetes: reachable
         default: nil
         }
     }

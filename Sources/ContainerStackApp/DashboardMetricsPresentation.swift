@@ -79,11 +79,11 @@ extension DashboardMetricsModel {
         let hostMemory = sources.hostMemory()
         let guest = metrics.guest
         let members = Array(targets)
+        let unknownInventory = inventory.containers == nil || inventory.nodes == nil || builders == nil
+        let unmeasured = max(
+            unknownInventory ? 1 : 0, consumers.runningVMCount - consumers.runningHelperCount - members.count)
         let configured = DashboardMemory.commitment(
-            sizes: members.map { sizes[$0] ?? .unknown }
-                + Array(
-                    repeating: .unknown,
-                    count: max(0, consumers.runningVMCount - consumers.runningHelperCount - members.count)),
+            sizes: members.map { sizes[$0] ?? .unknown } + Array(repeating: .unknown, count: unmeasured),
             hostBytes: hostMemory)
         let missingHeld = Array(
             Set(

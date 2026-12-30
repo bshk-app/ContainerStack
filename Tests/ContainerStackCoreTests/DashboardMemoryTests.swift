@@ -84,10 +84,18 @@ struct DashboardMemoryTests {
         #expect(ByteSize.formattedMemory(-1) == "—")
         #expect(ByteSize.formattedMemory(0) == "0 B")
         #expect(ByteSize.formattedMemory(1023) == "1023 B")
-        #expect(ByteSize.formattedMemory(1024) == "1.0 KiB")
-        #expect(ByteSize.formattedMemory(1 << 20) == "1.0 MiB")
-        #expect(ByteSize.formattedMemory(3 << 29) == "1.5 GiB")
-        #expect(ByteSize.formattedMemory(1 << 40) == "1.0 TiB")
+        #expect(ByteSize.formattedMemory(1024) == "1 KB")
+        #expect(ByteSize.formattedMemory(1 << 20) == "1 MB")
+        #expect(ByteSize.formattedMemory(512 << 20) == "512 MB")
+        #expect(ByteSize.formattedMemory(633_025_331) == "604 MB")
+        #expect(ByteSize.formattedMemory(1 << 30) == "1 GB")
+        #expect(ByteSize.formattedMemory(3 << 29) == "1.5 GB")
+        #expect(ByteSize.formattedMemory(11 << 29) == "5.5 GB")
+        #expect(ByteSize.formattedMemory(1_073_427_251) == "1 GB")
+        #expect(ByteSize.formattedMemory(34_359_738_368) == "32 GB")
+        #expect(ByteSize.formattedMemory(1 << 40) == "1 TB")
+        #expect(ByteSize.formattedMemory(1 << 50) == "1 PB")
+        #expect(ByteSize.formattedMemory(1 << 60) == "1 EB")
     }
 
     @Test

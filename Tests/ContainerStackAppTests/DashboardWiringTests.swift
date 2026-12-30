@@ -55,6 +55,8 @@ struct DashboardWiringTests {
         }
         let model = makeModel(disk: disk)
         model.steps.ping = { true }
+        _ = await model.appRootAdvisory.fresh { nil }
+        _ = await model.bridgeOwnerAdvisory.fresh { nil }
         model.applyState(socketResponds: true)
         model.setResourceDashboardVisible(true)
         let epoch = model.inventoryEpoch
@@ -79,6 +81,8 @@ struct DashboardWiringTests {
         }
         #expect(await settled(action) == true)
         #expect(await settled(monitor) == true)
+        #expect(model.runtimeState == .running)
+        #expect(model.resourceMessage == "Removed volume removed.")
         #expect(model.busyResource == nil)
         #expect(!model.isLoading)
         #expect(disk.snapshot == nil)
@@ -144,7 +148,22 @@ struct DashboardWiringTests {
             metrics.setHost(.init(root: root, held: [:], helpers: helpers, complete: true, missing: []))
             let runtime: RuntimeState = frame == .offline ? .offline(RuntimeState.genericFailure) : .running
             disk.setRuntime(epoch: 0, reachable: runtime.isHealthy, root: root)
-            let state = metrics.presentation(runtime: runtime)
+            let state: ResourceDashboardState
+            if frame == .busy {
+                state = try await sampleBusyFrame(container, disk: disk)
+            } else {
+                if frame == .offline {
+                    metrics.setHost(
+                        .init(
+                            root: root,
+                            held: [
+                                "worker": .init(bytes: 832 * 1024 * 1024),
+                                "database": .init(bytes: 906 * 1024 * 1024),
+                            ],
+                            helpers: [], complete: true, missing: []))
+                }
+                state = metrics.presentation(runtime: runtime)
+            }
             #expect(state.sections == frame.sections)
             #expect(state.disk.total == 9_600_000_000)
             for scheme in [ColorScheme.dark, .light] {
@@ -153,6 +172,41 @@ struct DashboardWiringTests {
                 }
             }
         }
+    }
+
+    private func sampleBusyFrame(
+        _ container: DockerContainerSummary, disk: DashboardDiskCoordinator
+    ) async throws -> ResourceDashboardState {
+        let clock = DashboardIntegrationClock()
+        let status = DashboardIntegrationStatus()
+        let transport = DashboardIntegrationTransport()
+        let metrics = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: transport,
+            sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
+                scan: { root, _ in
+                    .init(
+                        root: root, held: ["worker": .init(bytes: 896 * 1024 * 1024)],
+                        helpers: [], complete: true, missing: [])
+                },
+                capacity: { _ in .init(total: 994_000_000_000, available: 112_000_000_000) },
+                hostMemory: { 32 * 1024 * 1024 * 1024 }, hostCores: 10),
+            coordinator: disk)
+        metrics.setRuntime(.init(state: .running, executable: "/fixture/container"))
+        metrics.setInventory(
+            .init(containers: [container], networks: [], images: [], volumes: [], clusters: [], nodes: []))
+        metrics.setVisible(true, probe: { await status.probe(at: clock.now) }, latestStatus: { await status.latest })
+        defer { metrics.setVisible(false, probe: {}, latestStatus: { nil }) }
+        try await waitFor { metrics.round?.measurements.values.contains(where: { $0.stats != nil }) == true }
+        for tick in 2...5 {
+            try await waitFor { await clock.hasSleeper(at: clock.now + .seconds(5)) }
+            await clock.advance(5)
+            try await waitFor { metrics.round?.history.count == tick }
+        }
+        let state = metrics.presentation(runtime: .running)
+        #expect(state.budgets?.cpu.used ?? 0 > 0)
+        #expect(state.running.first?.size == .known(2 * 1024 * 1024 * 1024))
+        return state
     }
 
     private func makeModel(disk: DashboardDiskCoordinator? = nil) -> RuntimeViewModel {

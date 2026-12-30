@@ -133,7 +133,7 @@ struct DashboardLiveMetricsTests {
     }
 }
 
-private actor DashboardIntegrationClock {
+actor DashboardIntegrationClock {
     private struct Sleeper {
         let time: ContinuousClock.Instant
         let continuation: CheckedContinuation<Void, any Error>
@@ -177,7 +177,7 @@ private actor DashboardIntegrationClock {
     }
 }
 
-private actor DashboardIntegrationStatus {
+actor DashboardIntegrationStatus {
     let gates = StepGates()
     private(set) var starts = 0
     private(set) var latest: DashboardRootReader.Observation?
@@ -196,10 +196,11 @@ private actor DashboardIntegrationStatus {
     }
 }
 
-private actor DashboardIntegrationTransport: DockerAPITransport {
+actor DashboardIntegrationTransport: DockerAPITransport {
     private(set) var lists: [String] = []
     private(set) var timeouts: [Duration?] = []
     private var builderPresent = false
+    private var samples = 0
 
     func setBuilderPresent() { builderPresent = true }
 
@@ -219,6 +220,24 @@ private actor DashboardIntegrationTransport: DockerAPITransport {
                 ? #"[{"Id":"builder","Names":["/buildkit"],"State":"running","Image":"builder:latest"}]"#
                 : "[]"
             return reply(body: body)
+        }
+        if path.contains("/containers/worker/stats?") {
+            samples += 1
+            let seconds = String(format: "%02d", samples * 5)
+            let cpu = samples * samples * 650_000_000
+            let bytes = samples * 2_500_000
+            return reply(
+                body:
+                    """
+                    {"id":"worker","read":"2026-12-30T00:00:\(seconds).000000000Z",
+                      "cpu_stats":{"cpu_usage":{"total_usage":\(cpu)}},
+                      "memory_stats":{"usage":1073741824,"stats":{"file":268435456}},
+                      "networks":{"eth0":{"rx_bytes":\(bytes),"tx_bytes":0}},
+                      "blkio_stats":{"io_service_bytes_recursive":[{"op":"Read","value":\(bytes)},{"op":"Write","value":0}]}}
+                    """)
+        }
+        if path.hasSuffix("/containers/worker/json") {
+            return reply(body: #"{"Id":"worker","HostConfig":{"Memory":2147483648}}"#)
         }
         return reply(body: "{}", status: 404)
     }

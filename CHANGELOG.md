@@ -12,6 +12,19 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
+## [0.15.0](https://github.com/bshk-app/ContainerStack/compare/v0.14.0...v0.15.0) (2026-12-30)
+
+This release has no visible changes. The app and the `cstack` command work the same as in 0.14.0.
+
+### Internal changes
+
+This release adds code that a later release will use for a resource dashboard:
+
+- The code reads the CPU, memory, network and disk counters of each container.
+- The code reads the host memory that each container VM holds.
+
+The app does not show this data yet.
+
 ## [0.14.0](https://github.com/bshk-app/ContainerStack/compare/v0.13.0...v0.14.0) (2026-12-25)
 
 ContainerStack now ships with **Apple Container 1.8.0-bshk.1** and the Docker bridge. The in-app updater and Homebrew cask update them together. You can keep an existing Homebrew installation of Apple Container.

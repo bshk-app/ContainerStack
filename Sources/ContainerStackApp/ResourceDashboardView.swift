@@ -197,16 +197,31 @@ struct DashboardMeter: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
 
+    static func fillWidths(fractions: [Double], width: CGFloat, height: CGFloat) -> [CGFloat] {
+        let positiveCount = fractions.count { $0 > 0 }
+        guard positiveCount > 0, width > 0 else { return fractions.map { _ in 0 } }
+        let minimum = min(height, width / CGFloat(positiveCount))
+        let extra = fractions.map { max(0, width * $0 - minimum) }
+        let desired = extra.reduce(0, +)
+        let remaining = max(0, width - minimum * CGFloat(positiveCount))
+        let scale = desired > remaining ? remaining / desired : 1
+        return zip(fractions, extra).map { fraction, extra in
+            fraction > 0 ? minimum + extra * scale : 0
+        }
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            let solid = geometry.size.width * min(max(used, 0), 1)
-            let pale = geometry.size.width * min(max(cache, 0), 1 - min(max(used, 0), 1))
+            let usedFraction = min(max(used, 0), 1)
+            let fills = Self.fillWidths(
+                fractions: [usedFraction, min(max(cache, 0), 1 - usedFraction)],
+                width: geometry.size.width, height: height)
             ZStack(alignment: .leading) {
                 ZStack(alignment: .leading) {
                     if track { Capsule().fill(theme.subtleFill) }
                     HStack(spacing: 0) {
-                        Rectangle().fill(warning ? theme.warningFill : theme.chartFill).frame(width: solid)
-                        Rectangle().fill(cacheColor).frame(width: pale)
+                        Rectangle().fill(warning ? theme.warningFill : theme.chartFill).frame(width: fills[0])
+                        Rectangle().fill(cacheColor).frame(width: fills[1])
                     }
                 }
                 .clipShape(Capsule())

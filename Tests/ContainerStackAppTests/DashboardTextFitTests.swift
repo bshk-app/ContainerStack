@@ -137,6 +137,23 @@ struct DashboardTextFitTests {
         try png.write(to: folder.appending(path: "layout-\(name)-\(width).png"))
     }
 
+    @Test func smallPositiveFillIsAtLeastAsWideAsItsBarIsHigh() throws {
+        #expect(DashboardMeter.fillWidths(fractions: [0.01, 0], width: 24, height: 8) == [8, 0])
+        let nearFull = DashboardMeter.fillWidths(fractions: [0.99, 0.01, 0], width: 24, height: 8)
+        #expect(nearFull == [16, 8, 0])
+        #expect(DashboardMeter.fillWidths(fractions: [0, 0], width: 24, height: 8) == [0, 0])
+        let disk = ResourceDashboardDisk(
+            total: 100,
+            kinds: [
+                .init(name: "Builder", bytes: 0, target: nil),
+                .init(name: "Images", bytes: 100, target: nil),
+                .init(name: "Containers", bytes: 0, target: nil),
+                .init(name: "Volumes", bytes: 1, target: nil),
+            ], showSummary: false)
+        let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
+        try capture(.init(layout: .busy(budgets), disk: disk), named: "small-disk-fill")
+    }
+
     private func measure(_ view: some View, width: CGFloat) throws -> CGFloat {
         try renderOffscreen(view.font(.system(size: 13)).frame(width: width), scheme: .light).size.height
     }

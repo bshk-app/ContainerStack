@@ -65,13 +65,13 @@ struct ResourceDashboardDiskDetail: View {
             let freeFraction = min(1, max(0, Double(free) / Double(total)))
             let usedFraction = min(
                 1 - freeFraction, max(0, Double(disk.hasCompleteTotal ? disk.total ?? 0 : 0) / Double(total)))
-            let width = geometry.size.width
+            let otherFraction = 1 - freeFraction - usedFraction
+            let fills = DashboardMeter.fillWidths(
+                fractions: [usedFraction, otherFraction, freeFraction], width: geometry.size.width, height: 10)
             HStack(spacing: 0) {
-                if usedFraction > 0 {
-                    Rectangle().fill(theme.chartFill).frame(width: width * usedFraction)
-                }
-                Rectangle().fill(theme.textTertiary)
-                Rectangle().fill(freeColor).frame(width: width * freeFraction)
+                Rectangle().fill(theme.chartFill).frame(width: fills[0])
+                Rectangle().fill(theme.textTertiary).frame(width: fills[1])
+                Rectangle().fill(freeColor).frame(width: fills[2])
             }
             .clipShape(Capsule())
         }

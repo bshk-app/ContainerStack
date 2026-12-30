@@ -59,9 +59,8 @@ public struct DashboardDiskCapacity: Sendable {
 
     static func readResourceValues(_ root: URL, forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {
         guard root.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
-        // A retained URL can cache filesystem values from an earlier scan.
-        let fresh = URL(fileURLWithPath: root.path, isDirectory: root.hasDirectoryPath)
-        return try fresh.resourceValues(forKeys: keys)
+        let uncachedURL = URL(fileURLWithPath: root.path, isDirectory: root.hasDirectoryPath)
+        return try uncachedURL.resourceValues(forKeys: keys)
     }
 
     static func space(isDirectory: Bool?, total: Int?, important: Int64?, plain: Int?) -> Space? {

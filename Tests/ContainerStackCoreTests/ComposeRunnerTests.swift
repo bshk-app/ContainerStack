@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 
@@ -51,7 +52,17 @@ struct ComposeRunnerTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let docker = directory.appending(path: "docker")
-        try "#!/bin/sh\nexec /bin/sleep 2\n".write(to: docker, atomically: true, encoding: .utf8)
+        let script = #"""
+            #!/bin/sh
+            trap '' TERM
+            directory=${0%/*}
+            case "$1" in
+              leaf) echo "$$" > "$directory/leaf.pid"; exec /bin/sleep 5 ;;
+              plugin) echo "$$" > "$directory/plugin.pid"; "$0" leaf & wait ;;
+              *) echo "$$" > "$directory/docker.pid"; "$0" plugin & wait ;;
+            esac
+            """#
+        try script.write(to: docker, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: docker.path)
         let runner = ComposeRunner(
             socketPath: "/fixture/socket", executablePath: docker.path,
@@ -63,6 +74,16 @@ struct ComposeRunnerTests {
                 _ = try await runner.status(stack: stack)
             }
         }
+        let pids = try ["docker", "plugin", "leaf"].map { name in
+            let value = try String(contentsOf: directory.appending(path: "\(name).pid"), encoding: .utf8)
+            return try #require(Int32(value.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while pids.contains(where: { kill($0, 0) == 0 }), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        for pid in pids { #expect(kill(pid, 0) == -1 && errno == ESRCH) }
+
     }
 
     /// `up` pulls images, which can legitimately take minutes; the stop deadline is not its.

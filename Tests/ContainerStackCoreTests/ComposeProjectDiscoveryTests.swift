@@ -38,6 +38,21 @@ struct ComposeProjectDiscoveryTests {
     }
 
     @Test(arguments: [false, true])
+    func relativeProjectKeepsTheMemberWithAWorkingDirectory(reverse: Bool) throws {
+        let data = Data(
+            #"""
+            [{"Id":"1","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"compose.yaml","com.docker.compose.project.working_dir":"/b"}},
+             {"Id":"2","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"compose.yaml"}}]
+            """#.utf8)
+        let members = try JSONDecoder().decode([DockerContainerSummary].self, from: data)
+        let project = try #require(
+            ComposeProjectDiscovery.discover(from: reverse ? Array(members.reversed()) : members).first)
+        #expect(ComposeProjectDiscovery.stack(for: project)?.fileURL.path == "/b/compose.yaml")
+    }
+
+    @Test(arguments: [false, true])
     func discoveredConfigKeepsLabelsFromOneMember(containsEmptyLabel: Bool) throws {
         let second = containsEmptyLabel ? "   " : "y.yaml"
         let data = Data(

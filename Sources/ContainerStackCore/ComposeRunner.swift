@@ -56,7 +56,8 @@ public struct ComposeRunner: Sendable {
     /// are captured separately to keep the JSON clean; a non-zero exit carries stderr verbatim.
     public func config(stack: ComposeStack) async throws -> ComposeProjectModel {
         let arguments = Self.composeArguments(for: stack, verb: "config", extra: ["--format", "json"])
-        let result = try await runWithDeadline(arguments, output: .captureSeparately, timeout: readTimeout)
+        let result = try await runWithDeadline(
+            arguments, output: .captureSeparately, timeout: readTimeout, terminateDescendants: true)
         guard result.status == 0 else {
             throw RunnerError.invalidComposeFile(result.errorOutput)
         }
@@ -71,7 +72,7 @@ public struct ComposeRunner: Sendable {
     public func status(stack: ComposeStack) async throws -> [ComposeServiceStatus] {
         let arguments = Self.composeArguments(for: stack, verb: "ps", extra: ["--format", "json", "--all"])
         let result = try await runWithDeadline(
-            arguments, output: .capture(includingStandardError: true), timeout: readTimeout)
+            arguments, output: .capture(includingStandardError: true), timeout: readTimeout, terminateDescendants: true)
         guard result.status == 0 else {
             throw RunnerError.commandFailed(result.output)
         }
@@ -261,11 +262,17 @@ public struct ComposeRunner: Sendable {
     }
 
     private func runWithDeadline(
-        _ arguments: [String], output: ProcessRunner.OutputMode, timeout: Duration
+        _ arguments: [String], output: ProcessRunner.OutputMode, timeout: Duration,
+        terminateDescendants: Bool = false
     ) async throws -> ProcessRunner.Result {
         let (executablePath, plan) = try plan(arguments)
         return try await ProcessRunner.offCooperativePool {
-            try ProcessRunner.run(
+            if terminateDescendants {
+                return try ProcessRunner.runTerminatingDescendants(
+                    executablePath: executablePath, arguments: plan.arguments, output: output,
+                    environment: plan.environment, timeout: timeout)
+            }
+            return try ProcessRunner.run(
                 executablePath: executablePath, arguments: plan.arguments, output: output,
                 environment: plan.environment, timeout: timeout)
         }

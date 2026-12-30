@@ -177,6 +177,15 @@ public enum ProcessRunner {
             timeout: timeout, gracePeriod: gracePeriod, registry: timeout == nil ? supervisedChildren : boundedChildren)
     }
 
+    static func runTerminatingDescendants(
+        executablePath: String, arguments: [String], output: OutputMode,
+        environment: [String: String], timeout: Duration
+    ) throws -> Result {
+        try run(
+            executablePath: executablePath, arguments: arguments, output: output, environment: environment,
+            timeout: timeout, registry: boundedChildren, terminateDescendantsOnTimeout: true)
+    }
+
     static func run(
         executablePath: String,
         arguments: [String] = [],
@@ -186,6 +195,7 @@ public enum ProcessRunner {
         gracePeriod: Duration = .milliseconds(500),
         registry: BoundedChildren,
         deadline: Deadline? = nil,
+        terminateDescendantsOnTimeout: Bool = false,
         startDrain: (Drain, @escaping @Sendable () -> Void) -> Void = { startOnOwnThread($1) }
     ) throws -> Result {
         let process = Process()
@@ -258,8 +268,12 @@ public enum ProcessRunner {
         }
 
         defer { registry.remove(process) }
+        let ownedRoot =
+            terminateDescendantsOnTimeout
+            ? OwnedProcess(pid: process.processIdentifier, parent: getpid()) : nil
         let timedOut = waitForExit(
-            process, exited: exited, timeout: timeout, gracePeriod: gracePeriod, deadline: deadline)
+            process, exited: exited, timeout: timeout, gracePeriod: gracePeriod, deadline: deadline,
+            ownedRoot: ownedRoot)
         finishDrain()
         if timedOut || deadline.map({ ContinuousClock.now >= $0.end }) == true { throw timeoutError }
 
@@ -307,7 +321,7 @@ public enum ProcessRunner {
 
     private static func waitForExit(
         _ process: Process, exited: DispatchSemaphore, timeout: Duration?,
-        gracePeriod: Duration, deadline: Deadline?
+        gracePeriod: Duration, deadline: Deadline?, ownedRoot: OwnedProcess?
     ) -> Bool {
         guard let timeout else {
             exited.wait()
@@ -321,6 +335,11 @@ public enum ProcessRunner {
                 kill: { kill(process.processIdentifier, SIGKILL) })
         }
         guard exited.wait(timeout: .now() + seconds(timeout)) == .timedOut else { return false }
+        if let ownedRoot {
+            ownedRoot.terminateTree()
+            exited.wait()
+            return true
+        }
         process.terminate()
         if exited.wait(timeout: .now() + seconds(gracePeriod)) == .timedOut {
             kill(process.processIdentifier, SIGKILL)
@@ -455,5 +474,66 @@ final class BoundedChildren: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return processes.count
+    }
+}
+
+private struct OwnedProcess {
+    let pid: pid_t
+    private let startSeconds: UInt64
+    private let startMicroseconds: UInt64
+
+    init?(pid: pid_t, parent: pid_t) {
+        guard pid > 0, let info = Self.info(pid), info.pbi_ppid == UInt32(parent), info.pbi_uid == getuid() else {
+            return nil
+        }
+        self.pid = pid
+        startSeconds = info.pbi_start_tvsec
+        startMicroseconds = info.pbi_start_tvusec
+    }
+
+    private static func info(_ pid: pid_t) -> proc_bsdinfo? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info : nil
+    }
+
+    private var liveStatus: UInt32? {
+        guard let info = Self.info(pid), info.pbi_start_tvsec == startSeconds,
+            info.pbi_start_tvusec == startMicroseconds, info.pbi_status != UInt32(SZOMB)
+        else { return nil }
+        return info.pbi_status
+    }
+
+    private func signal(_ value: Int32) {
+        if liveStatus != nil { Darwin.kill(pid, value) }
+    }
+
+    private func children() -> [OwnedProcess] {
+        var capacity = 16
+        while liveStatus != nil {
+            var pids = [pid_t](repeating: 0, count: capacity)
+            let count = pids.withUnsafeMutableBytes { buffer in
+                proc_listchildpids(pid, buffer.baseAddress, Int32(buffer.count))
+            }
+            guard count > 0 else { return [] }
+            if count < capacity { return pids.prefix(Int(count)).compactMap { OwnedProcess(pid: $0, parent: pid) } }
+            capacity *= 2
+        }
+        return []
+    }
+
+    func terminateTree() {
+        let freezeDeadline = ContinuousClock.now + .milliseconds(100)
+        var pending = [self]
+        var frozen: [OwnedProcess] = []
+        while let process = pending.popLast() {
+            process.signal(SIGSTOP)
+            while let status = process.liveStatus, status != UInt32(SSTOP), ContinuousClock.now < freezeDeadline {
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            frozen.append(process)
+            pending.append(contentsOf: process.children())
+        }
+        for process in frozen.reversed() { process.signal(SIGKILL) }
     }
 }

@@ -42,6 +42,7 @@ final class DashboardMetricsModel {
 
     let disk: DashboardDiskCoordinator
     let sources: Sources
+    let diskClockOrigin: ContinuousClock.Instant
     private let client: DockerAPIClient
     private let sampler: DashboardSampler
     private let inspect: DashboardInspectCache
@@ -80,7 +81,14 @@ final class DashboardMetricsModel {
             ?? DockerAPIClient(socketPath: socketPath)
         self.client = client
         self.sources = sources
-        disk = coordinator ?? DashboardDiskCoordinator { try await client.dashboardDiskUsage() }
+        let origin = sources.now()
+        diskClockOrigin = origin
+        disk =
+            coordinator
+            ?? DashboardDiskCoordinator(
+                now: { origin.duration(to: sources.now()) },
+                sleepUntil: { try await sources.sleep(origin + $0) },
+                request: { try await client.dashboardDiskUsage() })
         sampler = DashboardSampler(now: sources.now, sleepUntil: sources.sleep, hostCPUCount: sources.hostCores) {
             try await client.dashboardStats(target: $0)
         }
@@ -139,21 +147,37 @@ final class DashboardMetricsModel {
         let changedSocket = previous.state.isHealthy != next.state.isHealthy
         if changedIdentity || changedSocket || previous.canReadSocket != next.canReadSocket {
             generation += 1
-            hostTask?.cancel()
-            hostTask = nil
+            if changedIdentity || changedSocket {
+                hostTask?.cancel()
+                hostTask = nil
+            }
             builderDue = nil
             builders = nil
-            host = nil
-            liveRoot = nil
-            acceptedStatusStart = nil
             round = nil
-            if changedIdentity || changedSocket { sizes = [:] }
+            if changedIdentity || changedSocket {
+                host = nil
+                liveRoot = nil
+                acceptedStatusStart = nil
+                sizes = [:]
+            }
             cancelInspects()
             configureSampling()
             requestBuilders()
         }
         updateDiskRuntime()
-        if isResourceDashboardVisible { forceStatus() }
+        if isResourceDashboardVisible, changedIdentity || !Self.sameHealthCase(previous.state, next.state) {
+            forceStatus()
+        }
+    }
+
+    private static func sameHealthCase(_ left: RuntimeState, _ right: RuntimeState) -> Bool {
+        switch (left, right) {
+        case (.unknown, .unknown), (.starting, .starting), (.running, .running),
+            (.degraded, .degraded), (.detached, .detached), (.foreignBridge, .foreignBridge), (.offline, .offline):
+            true
+        default:
+            false
+        }
     }
 
     func refresh() {

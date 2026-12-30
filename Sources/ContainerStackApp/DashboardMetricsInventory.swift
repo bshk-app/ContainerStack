@@ -1,7 +1,7 @@
 import ContainerStackCore
 import Foundation
 
-struct DashboardMetricsInventory {
+struct DashboardMetricsInventory: Equatable {
     var containers: [DockerContainerSummary]?
     var networks: [DockerNetworkSummary]?
     var images: [DockerImageSummary]?

@@ -51,11 +51,6 @@ extension RuntimeViewModel {
         }
     }
 
-    var storageSummary: String {
-
-        ByteSize.formatted(diskUsage?.layersSize)
-    }
-
     func refreshVolumes(epoch: Int? = nil) async {
         let epoch = epoch ?? inventoryEpoch
         do {
@@ -63,9 +58,11 @@ extension RuntimeViewModel {
             guard inventoryEpochIsCurrent(epoch) else { return }
             volumes = fetched
             volumesErrorMessage = nil
+            dashboardListCompleted(.volumes, epoch: epoch, ids: Set(volumes.map(\.name)))
         } catch {
             guard inventoryEpochIsCurrent(epoch) else { return }
             volumesErrorMessage = "Volumes could not be listed: \(error)"
+            dashboardListCompleted(.volumes, epoch: epoch, ids: nil)
         }
     }
 
@@ -76,17 +73,12 @@ extension RuntimeViewModel {
             guard inventoryEpochIsCurrent(epoch) else { return }
             networks = fetched
             networksErrorMessage = nil
+            dashboardListCompleted(.networks, epoch: epoch, ids: Set(networks.map(\.id)))
         } catch {
             guard inventoryEpochIsCurrent(epoch) else { return }
             networksErrorMessage = "Networks could not be listed: \(error)"
+            dashboardListCompleted(.networks, epoch: epoch, ids: nil)
         }
-    }
-
-    func refreshDiskUsage(epoch: Int? = nil) async {
-        let epoch = epoch ?? inventoryEpoch
-        let usage = try? await client.diskUsage()
-        guard inventoryEpochIsCurrent(epoch) else { return }
-        diskUsage = usage
     }
 
     func restart(container: DockerContainerSummary) async {
@@ -135,7 +127,6 @@ extension RuntimeViewModel {
             let status = events.compactMap(\.status).last ?? "Pull complete"
             self.resourceMessage = "\(trimmed): \(status)"
             await self.refreshImages()
-            await self.refreshDiskUsage()
         }
     }
 
@@ -145,7 +136,6 @@ extension RuntimeViewModel {
             try await self.client.removeImage(reference: reference, force: true)
             self.resourceMessage = "Removed \(reference)."
             await self.refreshImages()
-            await self.refreshDiskUsage()
         }
     }
 
@@ -206,7 +196,6 @@ extension RuntimeViewModel {
                 + "reclaimed \(ByteSize.formatted(reclaimed))."
             await self.refreshContainers()
             await self.refreshImages()
-            await self.refreshDiskUsage()
         }
     }
 
@@ -218,7 +207,6 @@ extension RuntimeViewModel {
                 ? "No unused volumes to remove."
                 : "Removed \(result.deleted.joined(separator: ", "))."
             await self.refreshVolumes()
-            await self.refreshDiskUsage()
         }
     }
 

@@ -5,6 +5,9 @@ struct ResourceDashboardView: View {
     let search: String
     let activate: (ResourceDashboardTarget) -> Void
     var reclaimSpace: (() -> Void)?
+    var startRuntime: (() -> Void)?
+    var revealLog: (() -> Void)?
+    var actionStrip: AnyView?
 
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
@@ -13,6 +16,7 @@ struct ResourceDashboardView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let actionStrip { actionStrip }
                     ForEach(state.sections, id: \.self) { section in
                         switch section {
                         case .status: status
@@ -61,6 +65,13 @@ struct ResourceDashboardView: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
+                    if case .offline = state.layout {
+                        if let revealLog { Button("Reveal Log", action: revealLog) }
+                        if let startRuntime {
+                            Button("Start Runtime", action: startRuntime)
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
                 }
                 .padding(.vertical, 11)
                 .padding(.horizontal, 14)

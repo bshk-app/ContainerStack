@@ -10,7 +10,8 @@ extension DashboardMetricsModel {
             switch disk.phase {
             case .idle: disk.stale ? "Stale" : nil
             case .updating: "Updating"
-            case .retryAt: "Waiting to retry"
+            case .retryAt(let deadline):
+                "Retry in \(max(1, (deadline - diskClockOrigin.duration(to: sources.now())).components.seconds + 1)) s"
             }
         let time = disk.snapshot?.measuredAt.formatted(date: .omitted, time: .shortened)
         let measured = [time.map { "Measured at \($0)" } ?? "Disk sizes unavailable", status]

@@ -149,7 +149,12 @@ extension RuntimeViewModel {
         let read = DashboardStatusRead(
             output: output, startedAt: startedAt, executable: executable, generation: generation)
         let reader = dashboardRootReader
-        Task { await reader.accept(read) }
+        Task { [weak self] in
+            await reader.accept(read)
+            if let observation = await reader.latest, observation.read == read {
+                self?.dashboardMetrics.receiveStatus(observation)
+            }
+        }
         return output
     }
 

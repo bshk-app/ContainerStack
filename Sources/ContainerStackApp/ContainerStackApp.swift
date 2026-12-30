@@ -201,7 +201,7 @@ private struct MenuBarView: View {
             }
 
             Button("Refresh") {
-                Task { await model.refresh() }
+                Task { await model.refreshFromRuntimeControls() }
             }
             .disabled(model.isLoading)
 

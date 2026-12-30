@@ -62,7 +62,7 @@ struct KubernetesPresentationTests {
         doctor.appeared()
         await doctor.inFlight?.value
 
-        try capture(OverviewView(model: runtime) { _ in }, to: root.appending(path: "overview.png"))
+        try capture(OverviewView(model: runtime, activate: { _ in }), to: root.appending(path: "overview.png"))
         try capture(DoctorView(doctor: doctor), to: root.appending(path: "doctor.png"))
     }
 

@@ -73,9 +73,11 @@ extension RuntimeViewModel {
             guard inventoryEpochIsCurrent(epoch) else { return }
             images = fetched.filter { !$0.isRuntimeImage }
             imagesErrorMessage = nil
+            dashboardListCompleted(.images, epoch: epoch, ids: Set(images.map(\.id)))
         } catch {
             guard inventoryEpochIsCurrent(epoch) else { return }
             imagesErrorMessage = "Images could not be listed: \(error)"
+            dashboardListCompleted(.images, epoch: epoch, ids: nil)
         }
     }
 
@@ -91,6 +93,7 @@ extension RuntimeViewModel {
 
             discoveredProjects = ComposeProjectDiscovery.discover(from: containers)
             containersErrorMessage = nil
+            dashboardListCompleted(.containers, epoch: epoch, ids: Set(containers.map(\.id)))
             if let selectedContainerID,
                 !containers.contains(where: { $0.id == selectedContainerID })
             {
@@ -99,6 +102,7 @@ extension RuntimeViewModel {
         } catch {
             guard inventoryEpochIsCurrent(epoch) else { return }
             containersErrorMessage = "Containers could not be listed: \(error)"
+            dashboardListCompleted(.containers, epoch: epoch, ids: nil)
         }
     }
 }

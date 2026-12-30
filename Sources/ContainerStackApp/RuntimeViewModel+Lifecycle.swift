@@ -50,6 +50,7 @@ extension RuntimeViewModel {
         }
         if origin == .user { manualLifecycleRevision &+= 1 }
         isStopping = lifecycle.latest.isStop
+        syncDashboardRuntime()
         return turn
     }
 

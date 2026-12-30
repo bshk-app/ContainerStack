@@ -64,6 +64,7 @@ struct DashboardView: View {
     @State private var isConfirmingPrune = false
     @State private var isChoosingImageToRun = false
     @State private var showsContextLocation = false
+    @State private var windowVisible = false
     @AppStorage(DashboardDestination.hiddenItemsKey) private var hiddenSidebarItems = ""
     /// Outlives the section's view, so a run in flight when the section is left is still the one
     /// a return visit joins (F-007), and the 30s window holds across visits (F-011).
@@ -93,7 +94,9 @@ struct DashboardView: View {
                 Group {
                     switch navigation.selection {
                     case .overview:
-                        OverviewView(model: model) { navigation.open($0) }
+                        OverviewView(
+                            model: model, search: navigation.searchText, activate: { _ in },
+                            reclaimSpace: { isConfirmingPrune = true })
                     case .containers:
                         ContainersView(
                             model: model,
@@ -163,7 +166,7 @@ struct DashboardView: View {
                             Button("Reclaim Space") { isConfirmingPrune = true }
                                 .disabled(!model.canMutate || model.busyResource != nil)
                             Button("Refresh") {
-                                Task { await model.refresh() }
+                                Task { await model.refreshFromRuntimeControls() }
                             }
                             .disabled(model.isLoading || model.isStarting)
                         } label: {
@@ -223,6 +226,15 @@ struct DashboardView: View {
                     .padding(.bottom, 44)
             }
         }
+        .background {
+            DashboardWindowVisibility { windowVisible = $0 }
+        }
+        .onChange(of: dashboardVisible, initial: true) { _, visible in
+            model.setResourceDashboardVisible(visible)
+        }
+        .onChange(of: model.dashboardInventory) { _, inventory in
+            if dashboardVisible { model.dashboardMetrics.setInventory(inventory) }
+        }
         .modifier(ThemedToolbarBackground())
         .modifier(AppThemeInjector())
         .onChange(of: WelcomeSidebarNavigation.shared.destination, initial: true) { _, step in
@@ -259,6 +271,7 @@ struct DashboardView: View {
         }
         .onDisappear {
             model.isDashboardOpen = false
+            model.setResourceDashboardVisible(false)
         }
         .sheet(isPresented: logsBinding) {
             ContainerLogsSheet(model: model)
@@ -266,10 +279,12 @@ struct DashboardView: View {
         .frame(minWidth: 1040, minHeight: 680)
     }
 
-    // Keep the same poll when moving between the two views of the inventory.
+    private var dashboardVisible: Bool { navigation.selection == .overview && windowVisible }
+
     private var clusterPollKey: Bool? {
         switch navigation.selection {
-        case .overview, .kubernetes: model.clusterRuntimeReachable
+        case .overview: dashboardVisible ? model.clusterRuntimeReachable : nil
+        case .kubernetes: model.clusterRuntimeReachable
         default: nil
         }
     }
@@ -366,7 +381,9 @@ private struct OutputSheet: View {
 
 struct OverviewView: View {
     let model: RuntimeViewModel
-    let open: (DashboardDestination) -> Void
+    var search = ""
+    var activate: (ResourceDashboardTarget) -> Void
+    var reclaimSpace: (() -> Void)?
     @State private var presentedOutput: PresentedOutput?
 
     private struct PresentedOutput: Identifiable {
@@ -375,29 +392,21 @@ struct OverviewView: View {
     }
 
     var body: some View {
-        let clusters = model.clusters.overview
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if let result = model.overviewActionResult {
+        ResourceDashboardView(
+            state: model.dashboardMetrics.presentation(
+                runtime: model.runtimeState, inventoryError: model.clusters.inventoryError),
+            search: search, activate: activate,
+            reclaimSpace: model.busyResource == nil ? reclaimSpace : nil,
+            startRuntime: model.isHealthy || model.isStarting || model.isRestarting ? nil : model.startRuntime,
+            revealLog: model.revealRuntimeLog,
+            actionStrip: model.overviewActionResult.map { result in
+                AnyView(
                     OverviewActionStrip(
                         result: result,
                         showOutput: { presentedOutput = PresentedOutput(text: $0) },
-                        dismiss: model.dismissOverviewActionResult)
-                }
-
-                RuntimeHero(model: model)
-                ResourceSummary(model: model, clusterCount: clusters?.count, open: open)
-
-                if let error = model.clusters.inventoryError {
-                    MessageCard(title: error, icon: .info, tint: .secondary)
-                } else if let rows = clusters?.rows, !rows.isEmpty {
-                    ClusterOverviewCard(rows: rows)
-                }
-
-                RecentContainers(model: model) { open(.containers) }
+                        dismiss: model.dismissOverviewActionResult))
             }
-            .padding(28)
-        }
+        )
         .sheet(item: $presentedOutput) { output in
             OutputSheet(title: "Run Output", text: output.text) { presentedOutput = nil }
         }
@@ -441,173 +450,6 @@ struct OverviewActionStrip: View {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(theme.hairline)
                 .allowsHitTesting(false)
-        }
-    }
-}
-
-private struct RuntimeHero: View {
-    let model: RuntimeViewModel
-
-    private var tint: Color {
-        switch model.runtimeState {
-        case .running: .green
-        case .degraded: .yellow
-        case .detached, .foreignBridge: .yellow
-        case .starting: .blue
-        case .offline: .orange
-        case .unknown: .secondary
-        }
-    }
-
-    private var detail: String {
-        if let statusDetail = model.statusDetail {
-            return statusDetail
-        }
-        guard let snapshot = model.snapshot else {
-            return "Apple Container with a Docker-compatible socket."
-        }
-        let api = snapshot.version.apiVersion ?? "unknown"
-        let architecture = snapshot.info.architecture ?? "unknown"
-        return "Docker API \(api) · \(architecture) · \(model.socketPath)"
-    }
-
-    var body: some View {
-        HStack(spacing: 18) {
-            LucideIcon(model.runtimeState.lucide)
-                .frame(width: 28, height: 28)
-                .foregroundStyle(tint)
-                .frame(width: 56, height: 56)
-                .background(tint.opacity(0.12), in: .rect(cornerRadius: 14))
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(model.statusTitle)
-                    .font(.title2.weight(.semibold))
-                Text(detail)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-            }
-
-            Spacer(minLength: 12)
-        }
-        .padding(22)
-        .background(.regularMaterial, in: .rect(cornerRadius: 16))
-    }
-}
-
-private struct ResourceSummary: View {
-    let model: RuntimeViewModel
-    let clusterCount: String?
-    let open: (DashboardDestination) -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                open(.containers)
-            } label: {
-                MetricCard(
-                    title: "Containers",
-                    value: model.containers.count,
-                    icon: .container,
-                    tint: .blue
-                )
-            }
-            .buttonStyle(.plain)
-            MetricCard(
-                title: "Running",
-                value: model.containers.filter(\.isRunning).count,
-                icon: .circlePlay,
-                tint: .green
-            )
-            MetricCard(
-                title: "Images",
-                value: model.images.count,
-                icon: .package,
-                tint: .purple
-            )
-            MetricCard(
-                title: "Volumes",
-                value: model.volumes.count,
-                icon: .hardDrive,
-                tint: .teal
-            )
-            MetricCard(
-                title: "Image storage",
-                value: model.storageSummary,
-                icon: .database,
-                tint: .orange
-            )
-            if let clusterCount {
-                Button {
-                    open(.kubernetes)
-                } label: {
-                    MetricCard(title: "Clusters", value: clusterCount, icon: .network, tint: .indigo)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-private struct ClusterOverviewCard: View {
-    let rows: [ClusterRow]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Kubernetes").font(.headline)
-            ForEach(rows) { row in
-                HStack(spacing: 8) {
-                    Text(row.id).fontWeight(.medium)
-                    Text(row.overviewDetail).foregroundStyle(.secondary)
-                }
-                .font(.callout)
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 14))
-    }
-}
-
-private struct RecentContainers: View {
-    let model: RuntimeViewModel
-    let openContainers: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Recent containers")
-                    .font(.headline)
-                Spacer()
-                Text("\(model.containers.count) total")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if model.containers.isEmpty {
-                EmptyResourceView(
-                    title: "No containers yet",
-                    description: "Run an image from the Images section to create a container.",
-                    icon: .container
-                )
-            } else {
-                ForEach(model.containers.prefix(5)) { container in
-                    ContainerRow(
-                        container: container,
-                        model: model,
-                        onShowLogs: {
-                            Task { await model.showLogs(for: container) }
-                        },
-                        onSelect: openContainers
-                    )
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
-                }
-            }
         }
     }
 }

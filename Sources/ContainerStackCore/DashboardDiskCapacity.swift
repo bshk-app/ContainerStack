@@ -45,14 +45,23 @@ public struct DashboardDiskCapacity: Sendable {
 
     public static func read(_ root: URL) -> Space? {
         guard
-            let values = try? root.resourceValues(forKeys: [
-                .isDirectoryKey, .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
-                .volumeAvailableCapacityKey,
-            ])
+            let values = try? readResourceValues(
+                root,
+                forKeys: [
+                    .isDirectoryKey, .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
+                    .volumeAvailableCapacityKey,
+                ])
         else { return nil }
         return space(
             isDirectory: values.isDirectory, total: values.volumeTotalCapacity,
             important: values.volumeAvailableCapacityForImportantUsage, plain: values.volumeAvailableCapacity)
+    }
+
+    static func readResourceValues(_ root: URL, forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {
+        guard root.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        // A retained URL can cache filesystem values from an earlier scan.
+        let fresh = URL(fileURLWithPath: root.path, isDirectory: root.hasDirectoryPath)
+        return try fresh.resourceValues(forKeys: keys)
     }
 
     static func space(isDirectory: Bool?, total: Int?, important: Int64?, plain: Int?) -> Space? {

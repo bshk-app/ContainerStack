@@ -122,6 +122,22 @@ extension DashboardDiskAccountingTests {
     }
 
     @Test
+    func capacityResourceReadRefreshesValuesOnAKeptURL() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let file = directory.appending(path: "growing-file")
+        try Data(repeating: 0, count: 1000).write(to: file)
+        let first = try DashboardDiskCapacity.readResourceValues(file, forKeys: [.fileSizeKey])
+        #expect(first.fileSize == 1000)
+
+        try Data(repeating: 0, count: 1500).write(to: file)
+        let second = try DashboardDiskCapacity.readResourceValues(file, forKeys: [.fileSizeKey])
+        #expect(second.fileSize == 1500)
+    }
+
+    @Test
     func capacityReadRejectsMissingPath() {
         let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         #expect(DashboardDiskCapacity.read(missing) == nil)

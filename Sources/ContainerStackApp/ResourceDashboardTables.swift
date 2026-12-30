@@ -185,8 +185,7 @@ struct ResourceDashboardTable: View {
                 return rhs.stats == .helper
             }
             if value(lhs) != value(rhs) { return value(lhs) > value(rhs) }
-            let order = lhs.name.localizedStandardCompare(rhs.name)
-            return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+            return ResourceDashboardRow.namePrecedes(lhs, rhs)
         }
     }
 }
@@ -390,7 +389,7 @@ private struct DashboardRowNameLayout: Layout {
         guard widths.subtitle > 0 else { return name }
         let subtitle = subviews[1].sizeThatFits(.init(width: widths.subtitle, height: proposal.height))
         return .init(
-            width: widths.name + gap + max(widths.subtitle, minimumSubtitleWidth),
+            width: widths.name + gap + widths.subtitle,
             height: max(name.height, subtitle.height))
     }
 
@@ -412,8 +411,8 @@ private struct DashboardRowNameLayout: Layout {
         let name = min(idealName, available ?? idealName)
         guard subviews.count == 2 else { return (name, 0) }
         let idealSubtitle = subviews[1].sizeThatFits(.unspecified).width
-        let remaining = available.map { $0 - name - gap } ?? max(idealSubtitle, minimumSubtitleWidth)
-        return (name, remaining >= minimumSubtitleWidth ? min(remaining, idealSubtitle) : 0)
+        let remaining = available.map { $0 - (name + gap) } ?? idealSubtitle
+        return (name, remaining >= min(minimumSubtitleWidth, idealSubtitle) ? min(remaining, idealSubtitle) : 0)
     }
 }
 

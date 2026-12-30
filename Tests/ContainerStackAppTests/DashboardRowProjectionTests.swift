@@ -1,9 +1,9 @@
 import AppKit
-import ContainerStackCore
 import SwiftUI
 import Testing
 
 @testable import ContainerStackApp
+@testable import ContainerStackCore
 
 @MainActor
 struct DashboardRowProjectionTests {
@@ -11,23 +11,55 @@ struct DashboardRowProjectionTests {
     private let missingNetwork = String(repeating: "84be64d5", count: 8)
 
     @Test(arguments: [
-        ResourceDashboardFixture.busy, .other, .idle, .helpers, .unavailableHelper,
+        ResourceDashboardFixture.first, .other, .idle, .helpers, .unavailableHelper,
     ])
-    func fixtureRowsMatchProductionProjection(frame: ResourceDashboardFixture) throws {
+    func fixtureRowsMatchProductionProjection(frame: ResourceDashboardFixture) async throws {
         let expected = frame.state
-        let actual = try model(frame: frame).presentation(runtime: .running)
-        checkRows(expected.running, against: actual.running)
+        let disk = try await stoppedDisk()
+        let subject = try model(frame: frame, disk: disk)
+        let actual = subject.presentation(runtime: .running)
+        if frame == .other {
+            checkRows(
+                expected.running.filter { $0.stats == .unmatched },
+                against: actual.running.filter { $0.stats == .unmatched })
+        } else {
+            checkRows(expected.running, against: actual.running)
+        }
         checkRows(expected.stopped, against: actual.stopped)
+    }
+
+    private func stoppedDisk() async throws -> DashboardDiskCoordinator {
+        let payload = #"""
+            {"LayersSize":0,"Containers":[
+              {"Id":"cp-stub-1","SizeRw":3600000000},{"Id":"app-db","SizeRw":753000000},
+              {"Id":"letai-dev-postgres","SizeRw":743000000},{"Id":"cpqueue-pg","SizeRw":546000000},
+              {"Id":"buildx_buildkit_containerstack","SizeRw":482000000},{"Id":"shared-off","SizeRw":440000000}],
+             "Volumes":[]}
+            """#
+        let usage = try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(payload.utf8))
+        let disk = DashboardDiskCoordinator { usage }
+        disk.setRuntime(epoch: 0, reachable: true, root: root)
+        disk.setVisible(true)
+        for list in DashboardDiskCoordinator.List.allCases { disk.publish(list, ids: [], epoch: 0) }
+        await disk.waitForRead()
+        #expect(disk.snapshot != nil)
+        disk.setVisible(false)
+        return disk
     }
 
     @Test(arguments: [ColorScheme.light, .dark])
     func helperTableFromProductionShowsStackLoneAndUnresolvedNetwork(scheme: ColorScheme) throws {
         let subject = try model(frame: .helpers, withUnresolvedNetwork: true)
         let state = subject.presentation(runtime: .running)
+        #expect(
+            state.running.map(\.target) == [
+                .stack("app"), .stack("cp-stub-e2e"), .network("zz-alpha"), .network("proxy"), .network(missingNetwork),
+            ])
         let stack = try #require(state.running.first { $0.target == .stack("cp-stub-e2e") })
         #expect(stack.subtitle == "Stack · 0 of 7 containers running")
         #expect(stack.held?.bytes == 276_824_064)
         #expect(stack.children.first?.name == "DNS helper")
+        #expect(stack.children.first?.subtitle == "cp-stub-e2e_default")
         #expect(stack.children.first?.stop == .compose)
         #expect(state.running.first { $0.target == .network("proxy") }?.name == "proxy")
         #expect(state.running.first { $0.target == .network(missingNetwork) }?.subtitle == missingNetwork)
@@ -47,32 +79,44 @@ struct DashboardRowProjectionTests {
     @Test func imageSubtitleTruncatesInTheMiddleOnlyForContainerImages() throws {
         let subject = try model(frame: .busy)
         let running = subject.presentation(runtime: .running).running
-        let child = try #require(running.first { $0.target == .stack("shop") }?.children.first)
-        #expect(child.subtitleIsImage)
-        #expect(running.first { $0.target == .stack("shop") }?.subtitleIsImage == false)
+        let standalone = try #require(running.first { $0.target == .container("standalone") })
+        #expect(standalone.subtitle == "alpine:3.20")
+        #expect(standalone.subtitleIsImage)
+        for group in [ResourceDashboardTarget.stack("shop"), .cluster("dev")] {
+            let children = try #require(running.first { $0.target == group }?.children)
+            let containers = children.filter { $0.stats != .helper }
+            #expect(!containers.isEmpty)
+            #expect(containers.allSatisfy { $0.subtitle == nil && !$0.subtitleIsImage })
+        }
     }
 
     private func checkRows(_ expected: [ResourceDashboardRow], against actual: [ResourceDashboardRow]) {
-        #expect(expected.count == actual.count)
+        #expect(expected.map(\.id) == actual.map(\.id))
+        let byID = Dictionary(uniqueKeysWithValues: actual.map { ($0.id, $0) })
+        let columns = ResourceDashboardColumns.running(held: true, width: 1144)
         for row in expected {
-            guard let match = actual.first(where: { $0.target == row.target }) else {
-                Issue.record("Missing row: \(row.name)")
+            guard let match = byID[row.id] else {
+                Issue.record("Missing row: \(row.id)")
                 continue
             }
+            #expect(row.target == match.target)
             #expect(row.name == match.name)
             #expect(row.subtitle == match.subtitle)
+            #expect(row.subtitleIsImage == match.subtitleIsImage)
             #expect(row.icon == match.icon)
             #expect(row.stop == match.stop)
             #expect(row.contents == match.contents)
+            #expect(row.help(columns: columns) == match.help(columns: columns))
             checkRows(row.children, against: match.children)
         }
     }
 
     private func model(
-        frame: ResourceDashboardFixture, withUnresolvedNetwork: Bool = false, helpersHaveBytes: Bool = true
+        frame: ResourceDashboardFixture, withUnresolvedNetwork: Bool = false, helpersHaveBytes: Bool = true,
+        disk: DashboardDiskCoordinator? = nil
     ) throws -> DashboardMetricsModel {
-        let busy = frame == .busy || frame == .other
-        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let busy = frame == .busy || frame == .other || frame == .first
+        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock", coordinator: disk)
         let containers = try busy ? busyContainers() : stoppedContainers()
         let nodes =
             try busy
@@ -87,21 +131,27 @@ struct DashboardRowProjectionTests {
             ? [("shop_default", "shop", 262), ("analytics_default", "analytics", 258)]
             : [("cp-stub-e2e_default", "cp-stub-e2e", 264), ("app_default", "app", 259)]
         let withHelpers = frame != .idle
-        let projectedRecords = withUnresolvedNetwork ? records.prefix(1) : records[...]
-        var networks = try projectedRecords.map { try network($0.0, owner: $0.1) }
-        var helpers = projectedRecords.map { bundle($0.0, mb: helpersHaveBytes ? $0.2 : nil) }
+        var networks = try records.map { try network($0.0, owner: $0.1) }
+        var helpers = records.map { bundle($0.0, mb: helpersHaveBytes ? $0.2 : nil) }
         if helpersHaveBytes && frame != .unavailableHelper {
             networks.append(try network("proxy"))
             helpers.append(bundle("proxy", mb: 271))
         }
+        if withUnresolvedNetwork {
+            networks.append(try network("zz-alpha", name: "Alpha"))
+            helpers.append(bundle("zz-alpha", mb: 200))
+        }
         if frame == .unavailableHelper || withUnresolvedNetwork {
-            helpers.append(bundle(missingNetwork, mb: 245))
+            helpers.append(bundle(missingNetwork, mb: withUnresolvedNetwork ? 245 : nil))
+        }
+        if frame == .first {
+            helpers.append(.init(name: "socktainer-dns-pending", metadata: nil, running: true, heldBytes: 64))
         }
         model.setInventory(
             .init(
                 containers: containers, networks: networks, images: [], volumes: [],
                 clusters: [cluster], nodes: nodes))
-        model.setBuilders(busy ? [try container("buildkit")] : [])
+        model.setBuilders([try container("buildkit", running: busy)])
         model.setHost(
             .init(
                 root: root, held: hostHeld(frame: frame, containers: containers + nodes),
@@ -116,7 +166,7 @@ struct DashboardRowProjectionTests {
             uniqueKeysWithValues: containers.filter { $0.isRunning && !$0.isSession }.map {
                 ($0.name, DashboardHeldVM(bytes: 64))
             })
-        if frame == .busy || frame == .other { held["buildkit"] = .init(bytes: 64) }
+        if frame == .busy || frame == .other || frame == .first { held["buildkit"] = .init(bytes: 64) }
         if frame == .other { held["old-test"] = .init(bytes: 64) }
         return held
     }
@@ -134,7 +184,9 @@ struct DashboardRowProjectionTests {
                 "session-\($0)",
                 labels: ["containerstack.session.group": "mcp-catalog", "containerstack.session.container": parent.id])
         }
-        return shop + analytics + [parent, try container("buildx_buildkit_containerstack")] + sessions
+        return shop + analytics + [
+            parent, try container("buildx_buildkit_containerstack"), try container("standalone"),
+        ] + sessions
     }
 
     private func stoppedContainers() throws -> [DockerContainerSummary] {
@@ -144,11 +196,12 @@ struct DashboardRowProjectionTests {
         let app = try container("app-db", running: false, labels: ["com.docker.compose.project": "app"])
         let postgres = try container("letai-dev-postgres", running: false, image: "pgvector:0.8.1-pg18-trixie")
         let queue = try container("cpqueue-pg", running: false, image: "postgres:18-alpine")
-        return shop + [app, postgres, queue, try container("buildx_buildkit_containerstack", running: false)]
+        let shared = try container("shared-off", running: false, labels: ["containerstack.shared.group": "shared-off"])
+        return shop + [app, postgres, queue, shared, try container("buildx_buildkit_containerstack", running: false)]
     }
 
     private func container(
-        _ name: String, running: Bool = true, labels: [String: String] = [:], image: String? = nil
+        _ name: String, running: Bool = true, labels: [String: String] = [:], image: String = "alpine:3.20"
     ) throws -> DockerContainerSummary {
         var payload: [String: Any] = [
             "Id": name, "Names": ["/\(name)"], "State": running ? "running" : "exited", "Labels": labels,
@@ -158,9 +211,9 @@ struct DashboardRowProjectionTests {
             DockerContainerSummary.self, from: JSONSerialization.data(withJSONObject: payload))
     }
 
-    private func network(_ name: String, owner: String? = nil) throws -> DockerNetworkSummary {
+    private func network(_ id: String, name: String? = nil, owner: String? = nil) throws -> DockerNetworkSummary {
         let payload: [String: Any] = [
-            "Id": name, "Name": name, "Labels": owner.map { ["com.docker.compose.project": $0] } ?? [:],
+            "Id": id, "Name": name ?? id, "Labels": owner.map { ["com.docker.compose.project": $0] } ?? [:],
         ]
         return try JSONDecoder().decode(
             DockerNetworkSummary.self, from: JSONSerialization.data(withJSONObject: payload))

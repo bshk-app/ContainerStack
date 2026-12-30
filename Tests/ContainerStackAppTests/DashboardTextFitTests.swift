@@ -102,8 +102,8 @@ struct DashboardTextFitTests {
             let onlySuffix = try renderOffscreen(DashboardUncountedVMs(names: [""]).padding(3), scheme: .light)
             let measured = try trailingDashboardInkWidth(onlySuffix, columns: onlySuffix.size.width)
             #expect(abs(expected - measured) <= 3)
-            let visible = try trailingDashboardInkWidth(image, columns: ceil(expected) + 2)
-            #expect(visible >= expected - 3)
+            let paddedLine = try renderOffscreen(line.frame(width: 206, height: 28).padding(5), scheme: .light)
+            #expect(try dashboardDrawsReference(onlySuffix, in: paddedLine))
         } else {
             #expect(try dashboardDrawsText("2 VMs are not counted", in: image))
         }
@@ -122,10 +122,24 @@ struct DashboardTextFitTests {
         let help = row.help(columns: columns)
         #expect(help.contains("abcdefghijkl"))
         #expect(help.contains(expected))
-        let table = ResourceDashboardTable(rows: [row], columns: columns, searchActive: false, activate: { _ in })
-        let width: CGFloat = running == 3 ? 744 : 844
-        let image = try renderOffscreen(table.frame(width: width), scheme: .light)
-        #expect(try dashboardDrawsText(expected, in: image))
+        for width: CGFloat in running == 3 ? [744] : [744, 1144] {
+            let columns = ResourceDashboardColumns.running(held: true, width: width)
+            let table = ResourceDashboardTable(rows: [row], columns: columns, searchActive: false, activate: { _ in })
+            let image = try renderOffscreen(table.frame(width: width), scheme: .light)
+            let complete = try dashboardDrawsText(expected, in: image)
+            #expect(complete == (running == 3 || width == 1144))
+            if running == 1, width == 744 {
+                #expect(try dashboardDrawsText("Stack · 1 of 3", in: image))
+                var middleCut = row
+                middleCut.subtitleIsImage = true
+                let other = ResourceDashboardTable(
+                    rows: [middleCut], columns: columns, searchActive: false, activate: { _ in })
+                #expect(
+                    try image.tiffRepresentation
+                        != renderOffscreen(other.frame(width: width), scheme: .light)
+                        .tiffRepresentation)
+            }
+        }
         let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
         try capture(.init(layout: .busy(budgets), running: [row], disk: .init()), named: "stack-\(running)-of-3")
     }

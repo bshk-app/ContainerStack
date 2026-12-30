@@ -32,21 +32,36 @@ struct DashboardRenderedTextTests {
         let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         let nameWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
         let width = columns.compactMap(\.width).reduce(0, +) + 2 * ResourceDashboardColumns.cellInset + 38 + nameWidth
-        let narrow = table(row, columns: columns, width: width + 35)
-        let wide = table(row, columns: columns, width: width + 65)
+        let narrow = table(row, columns: columns, width: width + 39)
+        let wide = table(row, columns: columns, width: width + 41)
         let noSubtitle = table(
-            .init(id: row.id, name: row.name, icon: row.icon), columns: columns, width: width + 35)
+            .init(id: row.id, name: row.name, icon: row.icon), columns: columns, width: width + 39)
         let hidden = try renderOffscreen(narrow, scheme: .light)
         let absent = try renderOffscreen(noSubtitle, scheme: .light)
         #expect(hidden.tiffRepresentation == absent.tiffRepresentation)
         let visible = try renderOffscreen(wide, scheme: .light)
-        #expect(try dashboardDrawsText("held", in: visible))
+        let absentAtWide = try renderOffscreen(
+            table(
+                .init(id: row.id, name: row.name, icon: row.icon), columns: columns, width: width + 41), scheme: .light)
+        #expect(visible.tiffRepresentation != absentAtWide.tiffRepresentation)
         #expect(row.help(columns: columns).contains(subtitle))
         let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
         let state = ResourceDashboardState(layout: .busy(budgets), running: [row], disk: .init())
         try captureDashboardReviewRender(
             ResourceDashboardView(state: state, search: "", activate: { _ in }),
             named: "subtitle-below-minimum", width: 792)
+    }
+
+    @Test func shortSubtitleFitsInsideThirtyFivePoints() throws {
+        let title = "buildx_buildkit_rd-l5-builder0"
+        let subtitle = "nginx"
+        let row = ResourceDashboardRow(id: "short", name: title, subtitle: subtitle, icon: .container)
+        let columns = ResourceDashboardColumns.running(held: true, width: 744)
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let nameWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        let width = columns.compactMap(\.width).reduce(0, +) + 2 * ResourceDashboardColumns.cellInset + 38 + nameWidth
+        let image = try renderOffscreen(table(row, columns: columns, width: width + 35), scheme: .light)
+        #expect(try dashboardDrawsText("nginx", in: image))
     }
 
     @Test func emptySearchDrawsItsMessageWithoutTableHeaders() throws {
@@ -119,9 +134,12 @@ func dashboardDrawsText(
         (monospaced ? label.monospacedDigit() : label)
             .foregroundStyle(AppTheme.resolve(.light).textSecondary)
             .fixedSize().padding(3), scheme: .light)
-    let target = try DashboardTextBitmap(bitmap)
-    let template = try DashboardTextBitmap(reference)
-    return target.contains(template)
+    return try dashboardDrawsReference(reference, in: bitmap)
+}
+
+@MainActor
+func dashboardDrawsReference(_ reference: NSBitmapImageRep, in bitmap: NSBitmapImageRep) throws -> Bool {
+    try DashboardTextBitmap(bitmap).contains(DashboardTextBitmap(reference))
 }
 
 @MainActor

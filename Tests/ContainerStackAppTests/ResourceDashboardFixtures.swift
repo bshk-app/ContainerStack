@@ -54,7 +54,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
     private var idleState: ResourceDashboardState {
         var state = ResourceDashboardState(layout: .idle, disk: Self.disk(busy: false))
         state.stopped = Self.stopped(helpers: self == .helpers || self == .unavailableHelper)
-        state.stoppedSummary = DashboardCopy.stoppedSummary(containers: 10, builders: 1, clusters: 1)
+        state.stoppedSummary = DashboardCopy.stoppedSummary(containers: 11, builders: 2, clusters: 1)
         switch self {
         case .helpers, .unavailableHelper:
             state.layout = .helpers
@@ -72,8 +72,8 @@ enum ResourceDashboardFixture: String, CaseIterable {
         let groups = runningGroups()
         let extra = self == .other ? [Self.otherVM] : []
         let helpers = self == .unknownRoot ? [] : [Self.helper("proxy", held: 271, standalone: true)]
-        let rows = groups + helpers + extra
-        let count = self == .unknownRoot ? 14 : 17 + extra.count
+        let rows = self == .first ? firstRoundRows(groups + helpers) : groups + helpers + extra
+        let count = self == .unknownRoot ? 14 : 17 + extra.count + (self == .first ? 2 : 0)
         let budgets = budgets(rows)
         return ResourceDashboardState(
             layout: .busy(budgets), strip: runtime.map { .init(runtime: $0) }, running: rows,
@@ -82,6 +82,22 @@ enum ResourceDashboardFixture: String, CaseIterable {
             helperNote: helpers.isEmpty
                 ? nil
                 : DashboardCopy.helperNote)
+    }
+
+    private func firstRoundRows(_ rows: [ResourceDashboardRow]) -> [ResourceDashboardRow] {
+        let added = [
+            ResourceDashboardRow(
+                id: "helper:socktainer-dns-pending", name: "Identifying VM", icon: .container, stats: .helper),
+            ResourceDashboardRow(
+                id: "container:standalone", name: "standalone", subtitle: "alpine:3.20", subtitleIsImage: true,
+                icon: .container, target: .container("standalone"), stats: .measuring),
+        ]
+        let byName = Dictionary(uniqueKeysWithValues: (rows + added).map { ($0.name, $0) })
+        let order = [
+            "Identifying VM", "Image builder", "proxy", "analytics", "buildx_buildkit_containerstack", "dev",
+            "mcp-catalog", "shop", "standalone",
+        ]
+        return order.compactMap { byName[$0] }
     }
 
     private func budgets(_ rows: [ResourceDashboardRow]) -> ResourceDashboardBudgets {
@@ -201,7 +217,8 @@ enum ResourceDashboardFixture: String, CaseIterable {
 
     private func runningGroups() -> [ResourceDashboardRow] {
         members().map { group in
-            let children = group.samples.map { sample -> ResourceDashboardRow in
+            let samples = self == .first ? group.samples.sorted { $0.name < $1.name } : group.samples
+            let children = samples.map { sample -> ResourceDashboardRow in
                 let target: ResourceDashboardTarget =
                     group.name == "dev"
                     ? .node(cluster: group.name, name: sample.name) : .container(sample.name)
@@ -209,6 +226,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
             }
             let helpers = self == .unknownRoot ? [] : [group.helper].compactMap { $0 }
             if children.count == 1, var leaf = children.first {
+                if case .container(let id) = group.target { leaf.id = "container:\(id)" }
                 leaf.name = group.name
                 leaf.subtitle = group.subtitle
                 leaf.icon = group.icon
@@ -230,7 +248,8 @@ enum ResourceDashboardFixture: String, CaseIterable {
         let cpu = liveSamples.map(\.cpu).reduce(0, +)
         let node = group.name == "dev"
         return ResourceDashboardRow(
-            id: group.name, name: group.name, subtitle: group.subtitle, icon: group.icon, target: group.target,
+            id: "\(node ? "cluster" : "compose"):\(group.name)", name: group.name, subtitle: group.subtitle,
+            icon: group.icon, target: group.target,
             children: children + helpers, expanded: group.expanded, stats: self == .first ? .measuring : .measured,
             cpu: self == .first ? nil : cpu,
             held: self == .unknownRoot
@@ -260,7 +279,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
         let live = self != .first && !failed
         let memory = member(sample, live: live)
         return ResourceDashboardRow(
-            id: sample.name, name: sample.name, target: target,
+            id: "container:\(sample.name)", name: sample.name, target: target,
             stats: failed ? .failed : (live ? .measured : .measuring), cpu: live && hasRates ? sample.cpu : nil,
             held: lost || self == .unknownRoot ? nil : .init(bytes: mb(sample.held)), heldUnreadable: lost,
             used: memory.measurement.usedBytes.map { .init(bytes: $0) }, guestBar: memory.measurement.bar,
@@ -272,7 +291,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
 
     private static func helper(_ network: String, held: Int64, standalone: Bool = false) -> ResourceDashboardRow {
         ResourceDashboardRow(
-            id: network, name: standalone ? network : "DNS helper",
+            id: "helper:socktainer-dns-\(network)", name: standalone ? network : "DNS helper",
             subtitle: standalone ? "Network · DNS helper" : network, icon: standalone ? .network : nil,
             target: .network(network), stats: .helper, held: .init(bytes: mb(held)),
             stop: standalone ? .removeNetwork : .compose)
@@ -284,6 +303,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
         var proxy = helper("proxy", held: 271, standalone: true)
         if unavailable {
             let id = String(repeating: "84be64d5", count: 8)
+            proxy.id = "helper:socktainer-dns-\(id)"
             proxy.name = "DNS helper"
             proxy.subtitle = id
             proxy.target = .network(id)
@@ -293,13 +313,14 @@ enum ResourceDashboardFixture: String, CaseIterable {
         }
         return [
             ResourceDashboardRow(
-                id: "cp-stub-e2e", name: "cp-stub-e2e", subtitle: DashboardCopy.runningStack(containers: 7, running: 0),
-                icon: .layers, target: .stack("cp-stub-e2e"),
-                children: [shop], held: shop.held),
-            ResourceDashboardRow(
-                id: "app", name: "app", subtitle: DashboardCopy.runningStack(containers: 1, running: 0),
+                id: "compose:app", name: "app", subtitle: DashboardCopy.runningStack(containers: 1, running: 0),
                 icon: .layers, target: .stack("app"),
                 children: [app], held: app.held),
+            ResourceDashboardRow(
+                id: "compose:cp-stub-e2e", name: "cp-stub-e2e",
+                subtitle: DashboardCopy.runningStack(containers: 7, running: 0),
+                icon: .layers, target: .stack("cp-stub-e2e"),
+                children: [shop], held: shop.held),
             proxy,
         ]
     }
@@ -311,28 +332,37 @@ enum ResourceDashboardFixture: String, CaseIterable {
     private static func stopped(helpers: Bool) -> [ResourceDashboardRow] {
         return [
             .init(
-                id: "cp-stub-e2e", name: "cp-stub-e2e", subtitle: DashboardCopy.stoppedKind(.compose), icon: .layers,
+                id: "compose:cp-stub-e2e", name: "cp-stub-e2e", subtitle: DashboardCopy.stoppedKind(.compose),
+                icon: .layers,
                 target: .stack("cp-stub-e2e"), contents: DashboardCopy.stoppedStack(count: 7, helperRuns: helpers),
                 disk: gb(3.6)),
             .init(
-                id: "app", name: "app", subtitle: DashboardCopy.stoppedKind(.compose), icon: .layers,
+                id: "compose:app", name: "app", subtitle: DashboardCopy.stoppedKind(.compose), icon: .layers,
                 target: .stack("app"), contents: DashboardCopy.stoppedStack(count: 1, helperRuns: helpers),
                 disk: gb(0.753)),
             .init(
-                id: "letai-dev-postgres", name: "letai-dev-postgres", subtitle: DashboardCopy.stoppedKind(.standalone),
+                id: "container:letai-dev-postgres", name: "letai-dev-postgres",
+                subtitle: DashboardCopy.stoppedKind(.standalone),
                 icon: .container,
                 target: .container("letai-dev-postgres"), contents: "pgvector:0.8.1-pg18-trixie", disk: gb(0.743)),
             .init(
-                id: "cpqueue-pg", name: "cpqueue-pg", subtitle: DashboardCopy.stoppedKind(.standalone),
+                id: "container:cpqueue-pg", name: "cpqueue-pg", subtitle: DashboardCopy.stoppedKind(.standalone),
                 icon: .container,
                 target: .container("cpqueue-pg"), contents: "postgres:18-alpine", disk: gb(0.546)),
             .init(
-                id: "buildx", name: "buildx_buildkit_containerstack", subtitle: DashboardCopy.stoppedKind(.buildx),
+                id: "container:buildx_buildkit_containerstack", name: "buildx_buildkit_containerstack",
+                subtitle: DashboardCopy.stoppedKind(.buildx),
                 icon: .package,
                 target: .container("buildx_buildkit_containerstack"), contents: DashboardCopy.count(1, of: "container"),
                 disk: gb(0.482)),
             .init(
-                id: "demo", name: "demo", subtitle: DashboardCopy.stoppedKind(.cluster), icon: .network,
+                id: "container:shared-off", name: "shared-off", subtitle: "Container", icon: .container,
+                target: .container("shared-off"), contents: "alpine:3.20", disk: gb(0.44)),
+            .init(
+                id: "container:buildkit", name: "Image builder", subtitle: "Builder", icon: .package,
+                target: .appleBuilder, contents: "1 container"),
+            .init(
+                id: "cluster:demo", name: "demo", subtitle: DashboardCopy.stoppedKind(.cluster), icon: .network,
                 target: .cluster("demo"), contents: DashboardCopy.clusterContents(nodes: 1, version: "v1.35.5")),
         ]
     }

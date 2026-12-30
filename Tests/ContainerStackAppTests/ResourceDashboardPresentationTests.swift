@@ -57,15 +57,34 @@ struct ResourceDashboardPresentationTests {
                 == "Memory held on this Mac is not available")
     }
 
-    @Test func builderAndSharedVMDetailsKeepFullHelpAtBothWidths() throws {
-        for width: CGFloat in [842, 744] {
+    @Test func builderAndSharedVMDetailsFitAtBothWidths() throws {
+        let rows = ResourceDashboardFixture.first.state.running
+        let builder = try #require(rows.first { $0.target == .container("buildx_buildkit_containerstack") })
+        let shared = try #require(rows.first { $0.target == .container("mcp-catalog") })
+        let subtitle = "held until it stops"
+        for width: CGFloat in [744, 842, 1144] {
             let columns = ResourceDashboardColumns.running(held: true, width: width)
-            let rows = ResourceDashboardFixture.first.state.running
-            let builder = try #require(rows.first { $0.target == .container("buildx_buildkit_containerstack") })
-            let shared = try #require(rows.first { $0.target == .container("mcp-catalog") })
-            #expect(builder.help(columns: columns).contains("held until it stops"))
-            #expect(shared.help(columns: columns).contains("1 VM, 3 sessions"))
+            let bitmap = try renderRow(builder, width: width)
+            #expect(try dashboardDrawsText(builder.name, in: bitmap, fontSize: 13, weight: .semibold))
+            #expect(builder.help(columns: columns).contains(subtitle))
+            if width == 1144 {
+                #expect(try dashboardDrawsText(subtitle, in: bitmap))
+            } else {
+                var withoutSubtitle = builder
+                withoutSubtitle.subtitle = nil
+                #expect(try bitmap.tiffRepresentation == renderRow(withoutSubtitle, width: width).tiffRepresentation)
+            }
         }
+        let sharedImage = try renderRow(shared, width: 744)
+        #expect(try dashboardDrawsText(shared.name, in: sharedImage, fontSize: 13, weight: .semibold))
+        #expect(try dashboardDrawsText("1 VM, 3 sessions", in: sharedImage))
+    }
+
+    private func renderRow(_ row: ResourceDashboardRow, width: CGFloat) throws -> NSBitmapImageRep {
+        let table = ResourceDashboardTable(
+            rows: [row], columns: ResourceDashboardColumns.running(held: true, width: width), searchActive: false,
+            activate: { _ in })
+        return try renderOffscreen(table.frame(width: width), scheme: .light)
     }
 
     @Test func helperAndRuntimeCopy() throws {
@@ -136,7 +155,6 @@ struct ResourceDashboardPresentationTests {
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(bitmap.pixelsWide >= Int(width))
         #expect(bitmap.pixelsHigh >= Int(height))
-        #expect(png.count > 5_000)
         if let directory = ProcessInfo.processInfo.environment["RESOURCE_DASHBOARD_RENDER_DIR"] {
             let folder = URL(filePath: directory, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

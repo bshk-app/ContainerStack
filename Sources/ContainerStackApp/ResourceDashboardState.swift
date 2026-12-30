@@ -301,6 +301,11 @@ struct ResourceDashboardRow: Identifiable, Sendable {
         var held: Int64?
     }
 
+    static func namePrecedes(_ left: Self, _ right: Self) -> Bool {
+        let order = left.name.localizedStandardCompare(right.name)
+        return order == .orderedSame ? left.id < right.id : order == .orderedAscending
+    }
+
     var displayedCPU: Double? { stats == .measured ? cpu : nil }
     var displayedGuestBar: DashboardMemory.GuestBar? { stats == .measured ? guestBar : nil }
     var displayedUsed: ResourceDashboardValue? { stats == .measured ? used : nil }

@@ -163,10 +163,18 @@ extension DashboardMetricsModel {
     private func rowLayout(
         _ rows: [DashboardConsumerRow], layout: ResourceDashboardState.Layout
     ) -> [ResourceDashboardRow] {
-        if case .helpers = layout {
-            return rows.filter { $0.runningHelperCount > 0 }.map { projectRow($0) }
+        guard case .helpers = layout else { return rows.map { projectRow($0) } }
+        return rows.filter { $0.runningHelperCount > 0 }.map { projectRow($0) }.sorted { left, right in
+            let leftGroup = Self.helperRowGroup(left)
+            let rightGroup = Self.helperRowGroup(right)
+            if leftGroup != rightGroup { return leftGroup < rightGroup }
+            return ResourceDashboardRow.namePrecedes(left, right)
         }
-        return rows.map { projectRow($0) }
+    }
+
+    private static func helperRowGroup(_ row: ResourceDashboardRow) -> Int {
+        if case .stack = row.target { return 0 }
+        return row.stop == .removeNetwork ? 1 : 2
     }
 
     private func projectRow(
@@ -193,8 +201,8 @@ extension DashboardMetricsModel {
             id: row.id, name: externalNetwork?.name ?? row.name,
             subtitle: stopped
                 ? DashboardCopy.stoppedKind(row.kind)
-                : externalNetwork.map { _ in "Network · DNS helper" } ?? subtitle(row, cluster: cluster),
-            subtitleIsImage: !stopped && (row.kind == .standalone || cluster != nil),
+                : externalNetwork.map { _ in "Network · DNS helper" } ?? subtitle(row, cluster: cluster, stack: stack),
+            subtitleIsImage: !stopped && row.kind == .standalone && stack == nil && row.image != nil,
             icon: cluster == nil && stack == nil ? Self.icon(row.kind) : nil,
             target: rowTarget(row, cluster: cluster, containerID: containerID),
             children: children, stats: statsState(row, sample: sample, guestChildren: guestChildren),
@@ -270,12 +278,12 @@ extension DashboardMetricsModel {
         }
     }
 
-    private func subtitle(_ row: DashboardConsumerRow, cluster: String?) -> String? {
+    private func subtitle(_ row: DashboardConsumerRow, cluster: String?, stack: String?) -> String? {
         switch row.kind {
-        case .standalone: row.image
+        case .standalone: stack == nil ? row.image : nil
         case .buildx, .appleBuilder: DashboardCopy.runningBuilder
         case .compose: DashboardCopy.runningStack(containers: row.containerCount, running: row.runningContainerCount)
-        case .cluster: cluster == nil ? DashboardCopy.runningCluster(nodes: row.containerCount) : row.image
+        case .cluster: cluster == nil ? DashboardCopy.runningCluster(nodes: row.containerCount) : nil
         case .shared: DashboardCopy.sharedVM(sessions: row.sessionCount ?? 0)
         case .dnsHelper: row.networkLabel
         case .identifying: nil

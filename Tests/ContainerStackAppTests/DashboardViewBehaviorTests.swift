@@ -42,6 +42,21 @@ struct DashboardViewBehaviorTests {
         }
     }
 
+    @Test func memoryHeadlineKeepsOneDecimalForGBAndWholeMB() {
+        let gib = Int64(1) << 30
+        let mib = Int64(1) << 20
+        let exact = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: gib), hostBytes: 16 * gib)
+        let rising = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: gib + 100 * mib), hostBytes: 16 * gib)
+        let smaller = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: 896 * mib), hostBytes: 16 * gib)
+        let noHost = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: gib), hostBytes: 0)
+
+        #expect(exact.value == "1.0")
+        #expect(exact.suffix == "of 16 GB host memory")
+        #expect(rising.value == "1.1")
+        #expect(smaller.value == "896 MB")
+        #expect(noHost.value == "1.0 GB")
+    }
+
     @Test func memorySortUsesCurrentWorkingMemoryAndPutsUnknownLast() {
         let small = ResourceDashboardRow(id: "small", name: "small", used: .init(bytes: 32))
         let large = ResourceDashboardRow(id: "large", name: "large", used: .init(bytes: 96))

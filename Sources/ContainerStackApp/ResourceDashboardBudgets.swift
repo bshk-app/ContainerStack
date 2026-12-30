@@ -97,11 +97,17 @@ struct ResourceDashboardBudgetBand: View {
         guard let value, value.bytes >= 0 else { return .init(value: "—") }
         let host = ResourceDashboardFormat.memory(hostBytes)
         let formatted = ResourceDashboardFormat.memory(value.bytes)
-        let amount = formatted.split(separator: " ")
-        let sameUnit = amount.count == 2 && amount.last == host.split(separator: " ").last
+        let amount = formatted.split(separator: " ", maxSplits: 1)
+        let unit = amount.dropFirst().first
+        let digits = String(amount.first ?? "—")
+        let headline = unit == "GB" && !digits.contains(".") ? digits + ".0" : digits
+        let sameUnit = unit != nil && unit == host.split(separator: " ").last
         return DashboardBudgetNumber(
             prefix: value.partial ? "at least" : nil,
-            value: hostBytes > 0 && sameUnit ? String(amount[0]) : formatted,
+            value: hostBytes > 0 && sameUnit
+                ? headline
+                : [headline, unit.map(String.init)].compactMap { $0 }
+                    .joined(separator: " "),
             suffix: hostBytes > 0 ? "of \(host) host memory" : nil)
     }
 

@@ -321,7 +321,7 @@ struct DashboardWiringTests {
                 now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
                 scan: { root, _ in
                     .init(
-                        root: root, held: ["worker": .init(bytes: 896 * 1024 * 1024)],
+                        root: root, held: ["worker": .init(bytes: 1024 * 1024 * 1024)],
                         helpers: [], complete: true, missing: [])
                 },
                 capacity: { _ in .init(total: 994_000_000_000, available: 112_000_000_000) },

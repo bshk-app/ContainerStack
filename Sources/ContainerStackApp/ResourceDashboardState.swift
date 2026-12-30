@@ -192,10 +192,7 @@ struct ResourceDashboardDisk: Sendable {
 
 enum ResourceDashboardFormat {
     static func memory(_ bytes: Int64?) -> String {
-        guard let bytes, bytes >= 0 else { return "—" }
-        return ByteSize.formattedMemory(bytes)
-            .replacingOccurrences(of: "iB", with: "B")
-            .replacingOccurrences(of: ".0 ", with: " ")
+        ByteSize.formattedMemory(bytes)
     }
 
     static func disk(_ bytes: Int64?) -> String {

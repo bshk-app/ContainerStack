@@ -105,4 +105,8 @@ struct DashboardViewBehaviorTests {
         let state = ResourceDashboardState(layout: .helpers, disk: .init(), showsHeld: false)
         #expect(state.helperColumns == [.name, .stop])
     }
+    @Test(arguments: [nil, -1, 0, (1 << 30) - 1, (1 << 30) + (1 << 28)] as [Int64?])
+    func dashboardUsesTheCoreMemoryFormatter(bytes: Int64?) {
+        #expect(ResourceDashboardFormat.memory(bytes) == ByteSize.formattedMemory(bytes))
+    }
 }

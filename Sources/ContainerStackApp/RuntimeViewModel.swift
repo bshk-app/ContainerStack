@@ -27,6 +27,8 @@ final class RuntimeViewModel {
     let dashboardRootReader = DashboardRootReader()
     let dashboardMetrics: DashboardMetricsModel
     @ObservationIgnored var dashboardInventoryEpochs: [DashboardList: Int] = [:]
+    @ObservationIgnored var listRequestSequence = 0
+    @ObservationIgnored var publishedListStarts: [DashboardList: Int] = [:]
     @ObservationIgnored var dashboardHealthyEpoch = 0
     @ObservationIgnored var inventoryPollCadence = DiagnosticCadence(interval: .seconds(60))
     /// Both cost far more than a socket read -- `container system status` is a CLI spawn plus an

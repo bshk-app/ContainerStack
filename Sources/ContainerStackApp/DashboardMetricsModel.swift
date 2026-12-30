@@ -70,6 +70,7 @@ final class DashboardMetricsModel {
     @ObservationIgnored private var builderTask: Task<Void, Never>?
     @ObservationIgnored private var hostTask: Task<Void, Never>?
     @ObservationIgnored private var samplingRevision = 0
+    @ObservationIgnored private var inspectBackoff: [DashboardVM: DashboardInspectBackoff] = [:]
     @ObservationIgnored private var inspectTasks: [DashboardVM: Task<Void, Never>] = [:]
 
     init(
@@ -338,6 +339,7 @@ final class DashboardMetricsModel {
         let identity = runtime.identity
         let targets = targets
         sizes = sizes.filter { targets.contains($0.key) }
+        inspectBackoff = inspectBackoff.filter { targets.contains($0.key) }
         for vm in inspectTasks.keys where !targets.contains(vm) {
             inspectTasks.removeValue(forKey: vm)?.cancel()
         }
@@ -355,15 +357,29 @@ final class DashboardMetricsModel {
 
     private func inspectTargets() {
         guard isResourceDashboardVisible, runtime.canReadSocket else { return }
-        for target in targets where sizes[target] == nil && inspectTasks[target] == nil {
+        let started = sources.now()
+        for target in targets where shouldInspect(target, at: started) {
             let current = generation
             inspectTasks[target] = Task { [weak self, inspect] in
-                let size = await inspect.size(for: target)
+                _ = await inspect.size(for: target)
+                let result = await inspect.state(for: target)
                 guard let self, generation == current, !Task.isCancelled, targets.contains(target) else { return }
                 inspectTasks[target] = nil
-                sizes[target] = size
+                switch result {
+                case .answered(let size):
+                    sizes[target] = size
+                    inspectBackoff[target] = nil
+                case .transportFailed:
+                    inspectBackoff[target, default: .init()].recordFailure(started: started)
+                case .unattempted:
+                    break
+                }
             }
         }
+    }
+
+    private func shouldInspect(_ vm: DashboardVM, at now: ContinuousClock.Instant) -> Bool {
+        sizes[vm] == nil && inspectTasks[vm] == nil && (inspectBackoff[vm]?.isDue(at: now) ?? true)
     }
 
     private func cancelInspects() {

@@ -53,9 +53,10 @@ extension RuntimeViewModel {
 
     func refreshVolumes(epoch: Int? = nil) async {
         let epoch = epoch ?? inventoryEpoch
+        let started = beginListRequest()
         do {
             let fetched = try await client.listVolumes()
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListSuccess(.volumes, epoch: epoch, started: started) else { return }
             volumes = fetched
             volumesErrorMessage = nil
             dashboardListCompleted(.volumes, epoch: epoch, ids: Set(volumes.map(\.name)))
@@ -68,9 +69,10 @@ extension RuntimeViewModel {
 
     func refreshNetworks(epoch: Int? = nil) async {
         let epoch = epoch ?? inventoryEpoch
+        let started = beginListRequest()
         do {
             let fetched = try await client.listNetworks()
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListSuccess(.networks, epoch: epoch, started: started) else { return }
             networks = fetched
             networksErrorMessage = nil
             dashboardListCompleted(.networks, epoch: epoch, ids: Set(networks.map(\.id)))

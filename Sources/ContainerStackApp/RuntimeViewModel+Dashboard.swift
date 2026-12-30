@@ -53,6 +53,17 @@ extension RuntimeViewModel {
         if isResourceDashboardVisible { dashboardMetrics.setInventory(dashboardInventory) }
     }
 
+    func beginListRequest() -> Int {
+        listRequestSequence &+= 1
+        return listRequestSequence
+    }
+
+    func acceptListSuccess(_ list: DashboardList, epoch: Int, started: Int) -> Bool {
+        guard inventoryEpochIsCurrent(epoch), started > publishedListStarts[list, default: 0] else { return false }
+        publishedListStarts[list] = started
+        return true
+    }
+
     func dashboardListCompleted(_ list: DashboardList, epoch: Int, ids: Set<String>?) {
         if ids != nil { dashboardInventoryEpochs[list] = epoch }
         let metrics = dashboardMetrics

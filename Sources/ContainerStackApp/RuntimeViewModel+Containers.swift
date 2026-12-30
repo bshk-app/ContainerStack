@@ -68,9 +68,10 @@ extension RuntimeViewModel {
     /// `epoch` is the refresh's when a refresh calls this; called on its own, the fetch takes its own.
     func refreshImages(epoch: Int? = nil) async {
         let epoch = epoch ?? inventoryEpoch
+        let started = beginListRequest()
         do {
             let fetched = try await client.listImages()
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListSuccess(.images, epoch: epoch, started: started) else { return }
             images = fetched.filter { !$0.isRuntimeImage }
             imagesErrorMessage = nil
             dashboardListCompleted(.images, epoch: epoch, ids: Set(images.map(\.id)))
@@ -83,9 +84,10 @@ extension RuntimeViewModel {
 
     func refreshContainers(epoch: Int? = nil) async {
         let epoch = epoch ?? inventoryEpoch
+        let started = beginListRequest()
         do {
             let fetched = try await client.listContainers(all: true)
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListSuccess(.containers, epoch: epoch, started: started) else { return }
             containers = fetched
             // The Stacks list is built from these: Compose labels every container it creates with its
             // project, working directory and config files, so a project started outside the app is

@@ -137,18 +137,18 @@ extension DashboardDestination {
         .containers, .stacks, .kubernetes, .images, .volumes, .networks, .doctor,
     ]
 
-    static let generalItems: [DashboardDestination] = [.overview]
-
     /// Where the sidebar keeps the rows a user hid.
     static let hiddenItemsKey = "sidebarHiddenItems"
 
     // Comma-separated raw values keep the preference inspectable and need no Codable wrapper.
     static func hiddenItems(from stored: String) -> Set<DashboardDestination> {
-        Set(stored.split(separator: ",").compactMap { DashboardDestination(rawValue: String($0)) })
+        Set(stored.split(separator: ",").compactMap { DashboardDestination(rawValue: String($0)) }).subtracting([
+            .overview
+        ])
     }
 
     static func storedValue(hiding hidden: Set<DashboardDestination>) -> String {
-        hidden.map(\.rawValue).sorted().joined(separator: ",")
+        hidden.subtracting([.overview]).map(\.rawValue).sorted().joined(separator: ",")
     }
 
     static func visibleDockerItems(hiding hidden: Set<DashboardDestination>) -> [DashboardDestination] {
@@ -167,16 +167,16 @@ struct DashboardSidebar: View {
 
     var body: some View {
         List(selection: listSelection) {
+            row(.overview)
             Section("Docker") {
                 ForEach(DashboardDestination.visibleDockerItems(hiding: hidden)) { item in
                     row(item)
                 }
             }
-            Section("General") {
-                ForEach(DashboardDestination.generalItems) { item in
-                    row(item)
-                }
-            }
+        }
+        .onChange(of: hiddenRaw, initial: true) { _, value in
+            let normalized = DashboardDestination.storedValue(hiding: DashboardDestination.hiddenItems(from: value))
+            if normalized != value { hiddenRaw = normalized }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)

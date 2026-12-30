@@ -15,7 +15,7 @@ enum DashboardDestination: String, CaseIterable, Hashable, Identifiable {
 
     var title: String {
         switch self {
-        case .overview: "Overview"
+        case .overview: "Dashboard"
         case .containers: "Containers"
         case .images: "Images"
         case .volumes: "Volumes"
@@ -36,7 +36,7 @@ enum DashboardDestination: String, CaseIterable, Hashable, Identifiable {
 
 /// The section on screen, the stack in the editor, and the toolbar query every section filters by.
 struct DashboardNavigation: Equatable {
-    var selection: DashboardDestination = .containers {
+    var selection: DashboardDestination = .overview {
         // The editor is part of Stacks. If it stays set, the next visit to Stacks opens it again.
         didSet { if selection != oldValue { openedStackID = nil } }
     }
@@ -61,6 +61,7 @@ struct DashboardView: View {
     let resourceSettings: ContainerResourceSettings
     @State private var navigation = DashboardNavigation()
     @State private var resources = ResourceSelection()
+    @Environment(\.openSettings) private var openSettings
     @State private var isConfirmingPrune = false
     @State private var isChoosingImageToRun = false
     @State private var showsContextLocation = false
@@ -95,7 +96,7 @@ struct DashboardView: View {
                     switch navigation.selection {
                     case .overview:
                         OverviewView(
-                            model: model, search: navigation.searchText, activate: { _ in },
+                            model: model, search: navigation.searchText, activate: openDashboardTarget,
                             reclaimSpace: { isConfirmingPrune = true })
                     case .containers:
                         ContainersView(
@@ -277,6 +278,30 @@ struct DashboardView: View {
             ContainerLogsSheet(model: model)
         }
         .frame(minWidth: 1040, minHeight: 680)
+    }
+
+    private func openDashboardTarget(_ target: ResourceDashboardTarget) {
+        let clusters = model.clusters.dashboardClusterInventory?.clusters ?? []
+        let inventory = DashboardRouting.Inventory(
+            containerIDs: Set(model.containers.map(\.id)),
+            stackIDs: Dictionary(model.allStacks.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first }),
+            clusterNodes: Dictionary(
+                clusters.map { ($0.name, Set($0.nodes.map(\.name))) }, uniquingKeysWith: { first, _ in first }),
+            networkIDs: Set(model.networks.map(\.id)), volumeNames: Set(model.volumes.map(\.name)))
+        let route = DashboardRouting.resolve(target, inventory: inventory)
+        var next = navigation
+        var nextResources = resources
+        let container = route.apply(navigation: &next, resources: &nextResources)
+        if let destination = route.destination {
+            var hidden = DashboardDestination.hiddenItems(from: hiddenSidebarItems)
+            hidden.remove(destination)
+            hiddenSidebarItems = DashboardDestination.storedValue(hiding: hidden)
+            model.selectedContainerID = container
+        }
+        navigation = next
+        resources = nextResources
+        if route.destination == nil { openSettings(pane: .imageBuilder) }
+        if route.unavailable { model.serviceMessage = "The selected item is no longer available." }
     }
 
     private var dashboardVisible: Bool { navigation.selection == .overview && windowVisible }

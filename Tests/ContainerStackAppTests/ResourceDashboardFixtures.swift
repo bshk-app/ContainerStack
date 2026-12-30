@@ -72,8 +72,9 @@ enum ResourceDashboardFixture: String, CaseIterable {
         let groups = runningGroups()
         let extra = self == .other ? [Self.otherVM] : []
         let helpers = self == .unknownRoot ? [] : [Self.helper("proxy", held: 271, standalone: true)]
-        let rows = self == .first ? firstRoundRows(groups + helpers) : groups + helpers + extra
-        let count = self == .unknownRoot ? 14 : 17 + extra.count + (self == .first ? 2 : 0)
+        let startup = self == .first || self == .second
+        let rows = startup ? firstRoundRows(groups + helpers) : groups + helpers + extra
+        let count = self == .unknownRoot ? 14 : 17 + extra.count + (startup ? 2 : 0)
         let budgets = budgets(rows)
         return ResourceDashboardState(
             layout: .busy(budgets), strip: runtime.map { .init(runtime: $0) }, running: rows,
@@ -87,10 +88,12 @@ enum ResourceDashboardFixture: String, CaseIterable {
     private func firstRoundRows(_ rows: [ResourceDashboardRow]) -> [ResourceDashboardRow] {
         let added = [
             ResourceDashboardRow(
-                id: "helper:socktainer-dns-pending", name: "Identifying VM", icon: .container, stats: .helper),
+                id: "helper:socktainer-dns-pending", name: "Identifying VM", icon: .container,
+                stats: .helper, held: .init(bytes: 64)),
             ResourceDashboardRow(
                 id: "container:standalone", name: "standalone", subtitle: "alpine:3.20", subtitleIsImage: true,
-                icon: .container, target: .container("standalone"), stats: .measuring),
+                icon: .container, target: .container("standalone"), stats: self == .first ? .measuring : .measured,
+                held: .init(bytes: 64), used: self == .first ? nil : .init(bytes: mb(128))),
         ]
         let byName = Dictionary(uniqueKeysWithValues: (rows + added).map { ($0.name, $0) })
         let order = [
@@ -217,7 +220,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
 
     private func runningGroups() -> [ResourceDashboardRow] {
         members().map { group in
-            let samples = self == .first ? group.samples.sorted { $0.name < $1.name } : group.samples
+            let samples = hasRates ? group.samples : group.samples.sorted { $0.name < $1.name }
             let children = samples.map { sample -> ResourceDashboardRow in
                 let target: ResourceDashboardTarget =
                     group.name == "dev"
@@ -251,7 +254,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
             id: "\(node ? "cluster" : "compose"):\(group.name)", name: group.name, subtitle: group.subtitle,
             icon: group.icon, target: group.target,
             children: children + helpers, expanded: group.expanded, stats: self == .first ? .measuring : .measured,
-            cpu: self == .first ? nil : cpu,
+            cpu: hasRates ? cpu : nil,
             held: self == .unknownRoot
                 ? nil
                 : .init(
@@ -260,7 +263,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
             guestBar: self == .first ? nil : measurement.bar, size: .known(mb(configured)),
             network: hasRates && !node
                 ? .init(bytes: liveSamples.map(\.net).reduce(0, +) * 1000, partial: missing) : nil,
-            networkUnmeasured: hasRates && node,
+            networkUnmeasured: node,
             io: hasRates ? .init(bytes: liveSamples.map(\.io).reduce(0, +) * 1000, partial: missing) : nil,
             partialCPU: missing)
     }
@@ -285,7 +288,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
             used: memory.measurement.usedBytes.map { .init(bytes: $0) }, guestBar: memory.measurement.bar,
             size: memory.size,
             network: live && hasRates && !sample.name.hasPrefix("dev-") ? .init(bytes: sample.net * 1000) : nil,
-            networkUnmeasured: live && hasRates && sample.name.hasPrefix("dev-"),
+            networkUnmeasured: sample.name.hasPrefix("dev-"),
             io: live && hasRates ? .init(bytes: sample.io * 1000) : nil, nearLimit: memory.isNearLimit)
     }
 
@@ -315,12 +318,12 @@ enum ResourceDashboardFixture: String, CaseIterable {
             ResourceDashboardRow(
                 id: "compose:app", name: "app", subtitle: DashboardCopy.runningStack(containers: 1, running: 0),
                 icon: .layers, target: .stack("app"),
-                children: [app], held: app.held),
+                children: [app], stats: .helper, held: app.held),
             ResourceDashboardRow(
                 id: "compose:cp-stub-e2e", name: "cp-stub-e2e",
                 subtitle: DashboardCopy.runningStack(containers: 7, running: 0),
                 icon: .layers, target: .stack("cp-stub-e2e"),
-                children: [shop], held: shop.held),
+                children: [shop], stats: .helper, held: shop.held),
             proxy,
         ]
     }
@@ -334,36 +337,43 @@ enum ResourceDashboardFixture: String, CaseIterable {
             .init(
                 id: "compose:cp-stub-e2e", name: "cp-stub-e2e", subtitle: DashboardCopy.stoppedKind(.compose),
                 icon: .layers,
-                target: .stack("cp-stub-e2e"), contents: DashboardCopy.stoppedStack(count: 7, helperRuns: helpers),
+                target: .stack("cp-stub-e2e"), stats: helpers ? .helper : .notRunning,
+                held: helpers ? .init(bytes: mb(264)) : nil,
+                contents: DashboardCopy.stoppedStack(count: 7, helperRuns: helpers),
                 disk: gb(3.6)),
             .init(
                 id: "compose:app", name: "app", subtitle: DashboardCopy.stoppedKind(.compose), icon: .layers,
-                target: .stack("app"), contents: DashboardCopy.stoppedStack(count: 1, helperRuns: helpers),
+                target: .stack("app"), stats: helpers ? .helper : .notRunning,
+                held: helpers ? .init(bytes: mb(259)) : nil,
+                contents: DashboardCopy.stoppedStack(count: 1, helperRuns: helpers),
                 disk: gb(0.753)),
             .init(
                 id: "container:letai-dev-postgres", name: "letai-dev-postgres",
                 subtitle: DashboardCopy.stoppedKind(.standalone),
                 icon: .container,
-                target: .container("letai-dev-postgres"), contents: "pgvector:0.8.1-pg18-trixie", disk: gb(0.743)),
+                target: .container("letai-dev-postgres"), stats: .notRunning, contents: "pgvector:0.8.1-pg18-trixie",
+                disk: gb(0.743)),
             .init(
                 id: "container:cpqueue-pg", name: "cpqueue-pg", subtitle: DashboardCopy.stoppedKind(.standalone),
                 icon: .container,
-                target: .container("cpqueue-pg"), contents: "postgres:18-alpine", disk: gb(0.546)),
+                target: .container("cpqueue-pg"), stats: .notRunning, contents: "postgres:18-alpine", disk: gb(0.546)),
             .init(
                 id: "container:buildx_buildkit_containerstack", name: "buildx_buildkit_containerstack",
                 subtitle: DashboardCopy.stoppedKind(.buildx),
                 icon: .package,
-                target: .container("buildx_buildkit_containerstack"), contents: DashboardCopy.count(1, of: "container"),
+                target: .container("buildx_buildkit_containerstack"), stats: .notRunning,
+                contents: DashboardCopy.count(1, of: "container"),
                 disk: gb(0.482)),
             .init(
                 id: "container:shared-off", name: "shared-off", subtitle: "Container", icon: .container,
-                target: .container("shared-off"), contents: "alpine:3.20", disk: gb(0.44)),
+                target: .container("shared-off"), stats: .notRunning, contents: "alpine:3.20", disk: gb(0.44)),
             .init(
                 id: "container:buildkit", name: "Image builder", subtitle: "Builder", icon: .package,
-                target: .appleBuilder, contents: "1 container"),
+                target: .appleBuilder, stats: .notRunning, contents: "1 container"),
             .init(
                 id: "cluster:demo", name: "demo", subtitle: DashboardCopy.stoppedKind(.cluster), icon: .network,
-                target: .cluster("demo"), contents: DashboardCopy.clusterContents(nodes: 1, version: "v1.35.5")),
+                target: .cluster("demo"), stats: .notRunning, networkUnmeasured: true,
+                contents: DashboardCopy.clusterContents(nodes: 1, version: "v1.35.5")),
         ]
     }
 

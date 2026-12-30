@@ -40,10 +40,7 @@ struct DashboardRenderedTextTests {
         let absent = try renderOffscreen(noSubtitle, scheme: .light)
         #expect(hidden.tiffRepresentation == absent.tiffRepresentation)
         let visible = try renderOffscreen(wide, scheme: .light)
-        let absentAtWide = try renderOffscreen(
-            table(
-                .init(id: row.id, name: row.name, icon: row.icon), columns: columns, width: width + 41), scheme: .light)
-        #expect(visible.tiffRepresentation != absentAtWide.tiffRepresentation)
+        #expect(try dashboardDrawsText("held", in: visible))
         #expect(row.help(columns: columns).contains(subtitle))
         let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
         let state = ResourceDashboardState(layout: .busy(budgets), running: [row], disk: .init())

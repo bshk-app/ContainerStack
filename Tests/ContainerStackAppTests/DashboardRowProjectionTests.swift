@@ -11,12 +11,26 @@ struct DashboardRowProjectionTests {
     private let missingNetwork = String(repeating: "84be64d5", count: 8)
 
     @Test(arguments: [
-        ResourceDashboardFixture.first, .other, .idle, .helpers, .unavailableHelper,
+        ResourceDashboardFixture.first, .second, .other, .idle, .helpers, .unavailableHelper,
     ])
     func fixtureRowsMatchProductionProjection(frame: ResourceDashboardFixture) async throws {
         let expected = frame.state
         let disk = try await stoppedDisk()
-        let subject = try model(frame: frame, disk: disk)
+        let startup = frame == .first || frame == .second
+        let transport = DashboardIntegrationTransport()
+        let subject = try model(frame: frame, disk: disk, transport: transport)
+        defer {
+            if startup {
+                subject.setVisible(false, probe: {}, latestStatus: { nil })
+                Task {
+                    await transport.gates.release("stats")
+                    await transport.gates.release("list")
+                }
+            }
+        }
+        if startup {
+            try await prepareStartup(subject, transport: transport, expected: expected, firstSample: frame == .second)
+        }
         let actual = subject.presentation(runtime: .running)
         if frame == .other {
             checkRows(
@@ -26,6 +40,60 @@ struct DashboardRowProjectionTests {
             checkRows(expected.running, against: actual.running)
         }
         checkRows(expected.stopped, against: actual.stopped)
+    }
+
+    private func prepareStartup(
+        _ model: DashboardMetricsModel, transport: DashboardIntegrationTransport,
+        expected: ResourceDashboardState, firstSample: Bool
+    ) async throws {
+        let expectedVMs = Dictionary(
+            uniqueKeysWithValues: leaves(expected.running).compactMap { row in
+                row.id.hasPrefix("container:") ? (String(row.id.dropFirst("container:".count)), row) : nil
+            })
+        await transport.gates.hold("stats")
+        await transport.gates.hold("list")
+        for vm in model.targets {
+            let inspect: DashboardIntegrationTransport.InspectReply
+            switch expectedVMs[vm.target.expectedDockerID]?.size {
+            case .known(let bytes): inspect = .limit(bytes)
+            default: inspect = .notFound
+            }
+            await transport.setInspectReplies([inspect], for: vm.target.requestName)
+        }
+        let status = DashboardIntegrationStatus()
+        let now = model.sources.now
+        let builders = model.builders
+        model.setRuntime(.init(state: .running, executable: "/fixture/container"))
+        model.setBuilders(builders)
+        model.setVisible(true, probe: { await status.probe(at: now()) }, latestStatus: { await status.latest })
+        await awaitDashboardValue { model.hasCurrentHost && model.sizes.count == model.targets.count }
+        if firstSample {
+            let measurements = try Dictionary(
+                uniqueKeysWithValues: model.targets.map { vm in
+                    let bytes = expectedVMs[vm.target.expectedDockerID]?.used?.bytes ?? 0
+                    return (
+                        vm,
+                        DashboardMeasurement(
+                            stats: try stats(id: vm.target.expectedDockerID, usage: bytes),
+                            rates: .unavailable, retryAt: nil)
+                    )
+                })
+            model.publishRound(.init(id: UUID(), runtime: "", measurements: measurements, history: []))
+        }
+    }
+
+    private func stats(id: String, usage: Int64) throws -> DashboardStats {
+        try JSONDecoder().decode(
+            DashboardStats.self,
+            from: Data(
+                #"""
+                {"id":"\#(id)","read":"2026-12-30T00:00:00.000000000Z",
+                 "memory_stats":{"usage":\#(usage),"stats":{"file":0}}}
+                """#.utf8))
+    }
+
+    private func leaves(_ rows: [ResourceDashboardRow]) -> [ResourceDashboardRow] {
+        rows.flatMap { $0.children.isEmpty ? [$0] : leaves($0.children) }
     }
 
     private func stoppedDisk() async throws -> DashboardDiskCoordinator {
@@ -158,6 +226,34 @@ struct DashboardRowProjectionTests {
         }
     }
 
+    @Test func clusterAndNodeNetworkTextChangesOnlyAfterTheirFirstCPUValue() throws {
+        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let worker = try container("worker")
+        model.setInventory(
+            .init(
+                containers: [], networks: [], clusters: [try cluster(name: "dev", nodes: ["worker"])],
+                nodes: [worker]))
+        model.setBuilders([])
+        let vm = try #require(model.targets.first)
+        let sample = try stats(id: worker.id, usage: 128)
+        for baseline in [true, false] {
+            var rates = DashboardRates.unavailable
+            if !baseline { rates.cpuCores = 0.39 }
+            model.publishRound(
+                .init(
+                    id: UUID(), runtime: "",
+                    measurements: [
+                        vm: .init(stats: sample, rates: rates, retryAt: nil)
+                    ], history: []))
+            let parent = try #require(model.presentation(runtime: .running).running.first)
+            let node = try #require(parent.children.first)
+            for row in [parent, node] {
+                #expect(row.networkUnmeasured)
+                #expect(row.transferText(.network) == (baseline ? "—" : "Not measured"))
+            }
+        }
+    }
+
     private func checkRows(_ expected: [ResourceDashboardRow], against actual: [ResourceDashboardRow]) {
         #expect(expected.map(\.id) == actual.map(\.id))
         let byID = Dictionary(uniqueKeysWithValues: actual.map { ($0.id, $0) })
@@ -174,6 +270,13 @@ struct DashboardRowProjectionTests {
             #expect(row.icon == match.icon)
             #expect(row.stop == match.stop)
             #expect(row.contents == match.contents)
+            #expect(row.stats == match.stats)
+            #expect(row.cpuText == match.cpuText)
+            #expect(row.networkUnmeasured == match.networkUnmeasured)
+            #expect(row.transferText(.network) == match.transferText(.network))
+            #expect(row.transferText(.io) == match.transferText(.io))
+            #expect(row.heldText == match.heldText)
+            #expect(row.memoryText == match.memoryText)
             #expect(row.help(columns: columns) == match.help(columns: columns))
             checkRows(row.children, against: match.children)
         }
@@ -181,10 +284,10 @@ struct DashboardRowProjectionTests {
 
     private func model(
         frame: ResourceDashboardFixture, withUnresolvedNetwork: Bool = false, helpersHaveBytes: Bool = true,
-        disk: DashboardDiskCoordinator? = nil
+        disk: DashboardDiskCoordinator? = nil, transport: DashboardIntegrationTransport? = nil
     ) throws -> DashboardMetricsModel {
-        let busy = frame == .busy || frame == .other || frame == .first
-        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock", coordinator: disk)
+        let startup = frame == .first || frame == .second
+        let busy = frame == .busy || frame == .other || startup
         let containers = try busy ? busyContainers() : stoppedContainers()
         let nodes =
             try busy
@@ -212,18 +315,24 @@ struct DashboardRowProjectionTests {
         if frame == .unavailableHelper || withUnresolvedNetwork {
             helpers.append(bundle(missingNetwork, mb: withUnresolvedNetwork ? 245 : nil))
         }
-        if frame == .first {
+        if startup {
             helpers.append(.init(name: "socktainer-dns-pending", metadata: nil, running: true, heldBytes: 64))
         }
+        let host = DashboardHostMetrics(
+            root: root, held: hostHeld(frame: frame, containers: containers + nodes),
+            helpers: withHelpers ? helpers : [], complete: true, missing: [])
+        let clock = DashboardIntegrationClock()
+        let model = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: transport,
+            sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
+                scan: { _, _ in host }, capacity: { _ in nil }), coordinator: disk)
         model.setInventory(
             .init(
                 containers: containers, networks: networks, images: [], volumes: [],
                 clusters: [cluster], nodes: nodes))
         model.setBuilders([try container("buildkit", running: busy)])
-        model.setHost(
-            .init(
-                root: root, held: hostHeld(frame: frame, containers: containers + nodes),
-                helpers: withHelpers ? helpers : [], complete: true, missing: []))
+        model.setHost(host)
         return model
     }
 
@@ -234,8 +343,14 @@ struct DashboardRowProjectionTests {
             uniqueKeysWithValues: containers.filter { $0.isRunning && !$0.isSession }.map {
                 ($0.name, DashboardHeldVM(bytes: 64))
             })
-        if frame == .busy || frame == .other || frame == .first { held["buildkit"] = .init(bytes: 64) }
-        if frame == .other { held["old-test"] = .init(bytes: 64) }
+        if frame == .busy || frame == .other || frame == .first || frame == .second {
+            held["buildkit"] = .init(bytes: 64)
+        }
+        if frame == .other { held["old-test"] = .init(bytes: 690 * 1024 * 1024) }
+        for row in leaves(frame.state.running) where row.id.hasPrefix("container:") {
+            guard let bytes = row.held?.bytes else { continue }
+            held[String(row.id.dropFirst("container:".count))] = .init(bytes: UInt64(bytes))
+        }
         return held
     }
 

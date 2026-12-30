@@ -36,11 +36,13 @@ struct DashboardShellRenderTests {
     func actionStripWrapsTheMessageBelowItsSingleDismissButton(scheme: ColorScheme) throws {
         let width = 736
         let short = OverviewActionResult(message: "Operation failed.", output: nil)
-        let long = OverviewActionResult(
-            message: String(repeating: "The operation could not complete. ", count: 15), output: nil)
+        let lines = Array(repeating: short.message, count: 6)
+        let long = OverviewActionResult(message: lines.joined(separator: "\n"), output: nil)
         let shortImage = try renderStrip(short, name: "one-button-result", scheme: scheme, width: width)
         let longImage = try renderStrip(long, name: "one-button-long-result", scheme: scheme, width: width)
-        #expect(longImage.size.height >= shortImage.size.height + 24)
+        let line = try renderOffscreen(Text(short.message).fontWeight(.semibold), scheme: scheme)
+        let minimum = shortImage.size.height + CGFloat(lines.count - 1) * line.size.height - 5
+        #expect(longImage.size.height >= minimum)
         #expect(hasContrastingInk(longImage, scheme: scheme, columns: (width - 32)..<(width - 12), firstLine: true))
     }
 

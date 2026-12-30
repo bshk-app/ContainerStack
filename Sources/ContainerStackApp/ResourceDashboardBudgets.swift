@@ -117,7 +117,7 @@ struct ResourceDashboardBudgetBand: View {
     private func sizes(_ memory: ResourceDashboardBudgets.Memory) -> some View {
         let percent = memory.configured.flatMap { configured in
             memory.host > 0
-                ? (Double(configured.bytes) / Double(memory.host)).formatted(.percent.precision(.fractionLength(0)))
+                ? ResourceDashboardFormat.percent(Double(configured.bytes) / Double(memory.host))
                 : nil
         }
         let value = [memory.configured?.memory, percent].compactMap { $0 }.joined(separator: ", ")

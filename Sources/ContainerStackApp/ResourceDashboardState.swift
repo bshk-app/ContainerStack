@@ -199,6 +199,11 @@ enum ResourceDashboardFormat {
         disk(bytes).replacingOccurrences(of: ".0 ", with: " ")
     }
 
+    static func percent(_ fraction: Double) -> String {
+        guard fraction.isFinite, fraction >= 0 else { return "—" }
+        return String(format: "%.0f%%", fraction * 100)
+    }
+
     static func rate(_ bytes: Int64) -> String {
         guard bytes >= 0 else { return "—" }
         return bytes == 0 ? "0" : "\(disk(bytes))/s"

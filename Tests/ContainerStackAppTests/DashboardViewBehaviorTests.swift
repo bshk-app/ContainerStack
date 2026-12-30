@@ -82,4 +82,7 @@ struct DashboardViewBehaviorTests {
         #expect(row.heldText == "—")
         #expect(row.transferText(.network) == "—")
     }
+    @Test func percentagesHaveNoSpaceBeforeTheSign() {
+        #expect(ResourceDashboardFormat.percent(0.61) == "61%")
+    }
 }

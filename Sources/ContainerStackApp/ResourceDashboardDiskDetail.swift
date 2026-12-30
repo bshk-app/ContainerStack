@@ -1,0 +1,130 @@
+import SwiftUI
+
+struct ResourceDashboardDiskDetail: View {
+    let disk: ResourceDashboardDisk
+    let activate: (ResourceDashboardTarget) -> Void
+    let reclaimSpace: (() -> Void)?
+
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                DashboardSectionHeading(title: "Disk", detail: disk.measured ?? "Disk sizes unavailable")
+                Spacer()
+                if disk.canReclaim, let reclaimSpace {
+                    Button("Reclaim Space…", action: reclaimSpace)
+                }
+            }
+            if disk.showSummary { summary }
+            if disk.total != nil {
+                HStack(alignment: .top, spacing: 28) {
+                    breakdown(disk.breakdownTitle, items: disk.breakdown, nameWidth: disk.showSummary ? 62 : 112)
+                    breakdown("Largest volumes and containers", items: disk.largest, nameWidth: 162)
+                }
+                .padding(.top, disk.showSummary ? 10 : 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var summary: some View {
+        HStack(alignment: .bottom, spacing: 36) {
+            VStack(alignment: .leading, spacing: 4) {
+                DashboardBudgetLabel(text: "Used by ContainerStack")
+                DashboardDiskNumber(bytes: disk.total)
+                if disk.total != nil { DashboardBudgetLabel(text: disk.coverage) }
+            }
+            if let free = disk.free, let capacity = disk.capacity, capacity > 0, let freeText = disk.freeText {
+                VStack(alignment: .leading, spacing: 7) {
+                    hostBar(total: capacity, free: free)
+                    HStack(spacing: 16) {
+                        if disk.total != nil { DashboardKey(text: "ContainerStack", color: theme.chartFill) }
+                        DashboardKey(text: disk.total == nil ? "Used" : "Other files", color: theme.textTertiary)
+                        DashboardKey(text: freeText, color: freeColor)
+                    }
+                }
+            }
+        }
+    }
+
+    private var freeColor: Color { theme.chartFill.opacity(scheme == .dark ? 0.22 : 0.18) }
+
+    private func hostBar(total: Int64, free: Int64) -> some View {
+        GeometryReader { geometry in
+            let freeFraction = min(1, max(0, Double(free) / Double(total)))
+            let usedFraction = min(1 - freeFraction, max(0, Double(disk.total ?? 0) / Double(total)))
+            let width = geometry.size.width
+            HStack(spacing: 0) {
+                if usedFraction > 0 {
+                    Rectangle().fill(theme.chartFill).frame(width: width * usedFraction)
+                }
+                Rectangle().fill(theme.textTertiary)
+                Rectangle().fill(freeColor).frame(width: width * freeFraction)
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
+    }
+
+    private func breakdown(
+        _ title: String, items: [ResourceDashboardDisk.Item], nameWidth: CGFloat
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DashboardBudgetLabel(text: title)
+            DashboardDiskItems(items: items, nameWidth: nameWidth, activate: activate)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct DashboardDiskItems: View {
+    let items: [ResourceDashboardDisk.Item]
+    let nameWidth: CGFloat
+    let activate: (ResourceDashboardTarget) -> Void
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        let largest = items.map(\.bytes).max() ?? 0
+        let showsNotes = items.contains { $0.note != nil }
+        VStack(spacing: 7) {
+            ForEach(items) { item in
+                let help = [item.name, ResourceDashboardFormat.disk(item.bytes), item.note]
+                    .compactMap { $0 }.joined(separator: ". ")
+                if let target = item.target {
+                    Button {
+                        activate(target)
+                    } label: {
+                        row(item, largest: largest, showsNotes: showsNotes)
+                    }
+                    .buttonStyle(ResourceDashboardButtonStyle())
+                    .help(help)
+                } else {
+                    row(item, largest: largest, showsNotes: showsNotes).help(help)
+                }
+            }
+        }
+    }
+
+    private func row(_ item: ResourceDashboardDisk.Item, largest: Int64, showsNotes: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text(item.name).lineLimit(1).frame(width: nameWidth, alignment: .leading)
+            DashboardMeter(used: largest > 0 ? Double(item.bytes) / Double(largest) : 0, track: false)
+            Text(ResourceDashboardFormat.disk(item.bytes))
+                .monospacedDigit()
+                .frame(minWidth: 48, alignment: .trailing)
+                .fixedSize()
+            if showsNotes {
+                Text(item.note ?? "")
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(width: 92, alignment: .trailing)
+                    .lineLimit(1)
+            }
+        }
+        .font(.system(size: 12))
+        .frame(minHeight: 16)
+        .contentShape(Rectangle())
+    }
+}

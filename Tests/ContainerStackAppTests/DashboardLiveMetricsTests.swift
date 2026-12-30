@@ -180,12 +180,18 @@ struct DashboardLiveMetricsTests {
 
     @Test(.timeLimit(.minutes(1))) func reentryWaitsForFreshEvidenceBeforeClaimingIdleOrSurvivors() async {
         let clock = DashboardIntegrationClock()
+        let liveWorker = Mutex(false)
         let model = DashboardMetricsModel(
             socketPath: "/fixture/dashboard.sock",
             transport: DashboardIntegrationTransport(),
             sources: .init(
                 now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
-                scan: { root, _ in .init(root: root, held: [:], helpers: [], complete: true, missing: []) },
+                scan: { root, _ in
+                    let held: [String: DashboardHeldVM] =
+                        liveWorker.withLock { $0 }
+                        ? ["worker": .init(bytes: 64)] : [:]
+                    return .init(root: root, held: held, helpers: [], complete: true, missing: [])
+                },
                 capacity: { _ in nil }))
         model.setRuntime(.init(state: .running, executable: "/fixture/container"))
         let root = URL(fileURLWithPath: "/fixture/runtime")
@@ -201,11 +207,17 @@ struct DashboardLiveMetricsTests {
         await awaitDashboardValue { model.presentation(runtime: .running).strip?.title == "No VMs are running" }
 
         hide(model)
-        model.setHost(.init(root: root, held: ["worker": .init(bytes: 64)], helpers: [], complete: true, missing: []))
+        let offline = RuntimeState.offline("Fixture")
+        model.setRuntime(.init(state: offline, epoch: 1, executable: "/fixture/container"))
+        model.setHost(
+            .init(root: root, held: ["old-worker": .init(bytes: 32)], helpers: [], complete: true, missing: []))
+        liveWorker.withLock { $0 = true }
+        await clock.advance(1)
         show(model, status: status, clock: clock)
-        let offline = model.presentation(runtime: .offline("Fixture"))
-        #expect(model.host?.held["worker"]?.bytes == 64)
-        #expect(offline.strip?.detail == "Fixture")
+        #expect(model.host?.held["old-worker"]?.bytes == 32)
+        #expect(model.presentation(runtime: offline).strip?.detail == "Fixture")
+        await awaitDashboardValue { model.hasCurrentHost }
+        #expect(model.presentation(runtime: offline).strip?.detail?.contains("1 VM still runs") == true)
     }
 
     @Test(.timeLimit(.minutes(1))) func coldEntryUsesOneIdentityAndKeepsFirstBaseline() async throws {

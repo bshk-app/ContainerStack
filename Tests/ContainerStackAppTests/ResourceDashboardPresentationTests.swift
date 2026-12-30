@@ -57,20 +57,14 @@ struct ResourceDashboardPresentationTests {
                 == "Memory held on this Mac is not available")
     }
 
-    @Test func builderAndSharedVMDetailsFitAtBothWidths() throws {
+    @Test func builderAndSharedVMDetailsKeepFullHelpAtBothWidths() throws {
         for width: CGFloat in [842, 744] {
             let columns = ResourceDashboardColumns.running(held: true, width: width)
-            let nameWidth = width - columns.compactMap(\.width).reduce(0, +)
-            for name in ["buildx builder", "mcp-catalog"] {
-                let row = try #require(ResourceDashboardFixture.first.state.running.first { $0.name == name })
-                let subtitle = try #require(row.subtitle)
-                let nameSize = (row.name as NSString).size(
-                    withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)]).width
-                let subtitleSize = (subtitle as NSString).size(
-                    withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
-                let reserved = 2 * ResourceDashboardColumns.cellInset + 20 + 14 + 2 * 7
-                #expect(nameWidth >= ceil(nameSize + subtitleSize) + reserved)
-            }
+            let rows = ResourceDashboardFixture.first.state.running
+            let builder = try #require(rows.first { $0.target == .container("buildx_buildkit_containerstack") })
+            let shared = try #require(rows.first { $0.target == .container("mcp-catalog") })
+            #expect(builder.help(columns: columns).contains("held until it stops"))
+            #expect(shared.help(columns: columns).contains("1 VM, 3 sessions"))
         }
     }
 

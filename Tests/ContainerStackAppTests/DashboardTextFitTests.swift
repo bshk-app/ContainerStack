@@ -95,8 +95,18 @@ struct DashboardTextFitTests {
         #expect(cpu.uncountedVMs == names)
         let line = DashboardUncountedVMs(names: cpu.uncountedVMs)
         for name in names { #expect(line.fullLabel.contains(name)) }
-        let oneLine = try measure(DashboardBudgetLabel(text: "1 VM"), width: 206)
-        #expect(try measure(line, width: 206) >= oneLine - 1)
+        let image = try renderOffscreen(line.frame(width: 206, height: 28), scheme: .light)
+        if names.count == 1 {
+            let suffix = "is not counted"
+            let expected = (suffix as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
+            let onlySuffix = try renderOffscreen(DashboardUncountedVMs(names: [""]).padding(3), scheme: .light)
+            let measured = try trailingDashboardInkWidth(onlySuffix, columns: onlySuffix.size.width)
+            #expect(abs(expected - measured) <= 3)
+            let visible = try trailingDashboardInkWidth(image, columns: ceil(expected) + 2)
+            #expect(visible >= expected - 3)
+        } else {
+            #expect(try dashboardDrawsText("2 VMs are not counted", in: image))
+        }
         let budgets = ResourceDashboardBudgets(cpu: cpu, memory: .init(host: 8))
         try capture(.init(layout: .busy(budgets), disk: .init()), named: "cpu-uncounted-\(names.count)")
     }
@@ -106,11 +116,16 @@ struct DashboardTextFitTests {
         let expected = running == 3 ? "Stack · 3 containers" : "Stack · 1 of 3 containers running"
         let subtitle = DashboardCopy.runningStack(containers: 3, running: running)
         #expect(subtitle == expected)
-        let row = ResourceDashboardRow(id: "stack", name: "abcdefghijkl", subtitle: subtitle, target: .stack("demo"))
+        let row = ResourceDashboardRow(
+            id: "stack", name: "abcdefghijkl", subtitle: subtitle, icon: .layers, target: .stack("demo"))
         let columns = ResourceDashboardColumns.running(held: true, width: 744)
         let help = row.help(columns: columns)
         #expect(help.contains("abcdefghijkl"))
         #expect(help.contains(expected))
+        let table = ResourceDashboardTable(rows: [row], columns: columns, searchActive: false, activate: { _ in })
+        let width: CGFloat = running == 3 ? 744 : 844
+        let image = try renderOffscreen(table.frame(width: width), scheme: .light)
+        #expect(try dashboardDrawsText(expected, in: image))
         let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
         try capture(.init(layout: .busy(budgets), running: [row], disk: .init()), named: "stack-\(running)-of-3")
     }
@@ -142,6 +157,15 @@ struct DashboardTextFitTests {
         let nearFull = DashboardMeter.fillWidths(fractions: [0.99, 0.01, 0], width: 24, height: 8)
         #expect(nearFull == [16, 8, 0])
         #expect(DashboardMeter.fillWidths(fractions: [0, 0], width: 24, height: 8) == [0, 0])
+        let image = try renderOffscreen(DashboardMeter(used: 0.01).frame(width: 24), scheme: .light)
+        let scale = CGFloat(image.pixelsWide) / image.size.width
+        let columns = (0..<image.pixelsWide).filter { column in
+            guard let color = image.colorAt(x: column, y: image.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else {
+                return false
+            }
+            return color.blueComponent - color.redComponent > 0.25
+        }
+        #expect(CGFloat(columns.count) / scale >= 8)
         let disk = ResourceDashboardDisk(
             total: 100,
             kinds: [

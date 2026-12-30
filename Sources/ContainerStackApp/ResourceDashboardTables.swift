@@ -304,34 +304,38 @@ private struct ResourceDashboardTableRow: View {
             stopCell
         case .contents:
             Text(row.contents ?? "").foregroundStyle(theme.textSecondary)
+                .lineLimit(1).truncationMode(.middle)
         case .disk:
             number(row.disk.map(ResourceDashboardFormat.disk) ?? "Not reported", muted: row.disk == nil)
         }
     }
 
     private var nameCell: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 5) {
             if let icon = row.icon {
                 LucideIcon(icon).frame(width: 14, height: 14)
                     .foregroundStyle(theme.textSecondary)
                     .accessibilityHidden(true)
             }
-            Text(row.name)
-                .fontWeight(depth == 0 ? .semibold : .regular)
-                .lineLimit(1).truncationMode(.middle)
-                .accessibilityLabel(row.name)
-                .layoutPriority(1)
-            if let subtitle = row.subtitle {
-                Text(subtitle)
-                    .font(.system(size: 12)).foregroundStyle(theme.textSecondary)
-                    .lineLimit(1).truncationMode(row.subtitleIsImage ? .middle : .tail)
-                    .accessibilityLabel(subtitle)
+            DashboardRowNameLayout {
+                Text(row.name)
+                    .fontWeight(depth == 0 ? .semibold : .regular)
+                    .lineLimit(1).truncationMode(.middle)
+                    .accessibilityLabel(row.name)
+                if let subtitle = row.subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 12)).foregroundStyle(theme.textSecondary)
+                        .lineLimit(1).truncationMode(row.subtitleIsImage ? .middle : .tail)
+                        .accessibilityLabel(subtitle)
+                }
             }
+            .clipped()
+            .layoutPriority(1)
             if row.nearLimit {
                 DashboardWarning(text: "Near memory limit").fixedSize()
             }
         }
-        .padding(.leading, depth > 0 ? 42 + CGFloat(depth - 1) * 20 : (columns.contains(.cpu) ? 20 : 0))
+        .padding(.leading, depth > 0 ? 42 + CGFloat(depth - 1) * 20 : (columns.contains(.cpu) ? 14 : 0))
     }
 
     @ViewBuilder private var stopCell: some View {
@@ -373,6 +377,43 @@ private struct ResourceDashboardTableRow: View {
         }
         .padding(14)
         .frame(minWidth: 240)
+    }
+}
+
+private struct DashboardRowNameLayout: Layout {
+    private let gap: CGFloat = 5
+    private let minimumSubtitleWidth: CGFloat = 40
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(in: proposal.width, subviews: subviews)
+        let name = subviews[0].sizeThatFits(.init(width: widths.name, height: proposal.height))
+        guard widths.subtitle > 0 else { return name }
+        let subtitle = subviews[1].sizeThatFits(.init(width: widths.subtitle, height: proposal.height))
+        return .init(
+            width: widths.name + gap + max(widths.subtitle, minimumSubtitleWidth),
+            height: max(name.height, subtitle.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = widths(in: bounds.width, subviews: subviews)
+        subviews[0].place(
+            at: .init(x: bounds.minX, y: bounds.midY), anchor: .leading,
+            proposal: .init(width: widths.name, height: bounds.height))
+        if subviews.count == 2 {
+            let origin = widths.subtitle > 0 ? bounds.minX + widths.name + gap : bounds.maxX + gap
+            subviews[1].place(
+                at: .init(x: origin, y: bounds.midY), anchor: .leading,
+                proposal: .init(width: widths.subtitle, height: bounds.height))
+        }
+    }
+
+    private func widths(in available: CGFloat?, subviews: Subviews) -> (name: CGFloat, subtitle: CGFloat) {
+        let idealName = subviews[0].sizeThatFits(.unspecified).width
+        let name = min(idealName, available ?? idealName)
+        guard subviews.count == 2 else { return (name, 0) }
+        let idealSubtitle = subviews[1].sizeThatFits(.unspecified).width
+        let remaining = available.map { $0 - name - gap } ?? max(idealSubtitle, minimumSubtitleWidth)
+        return (name, remaining >= minimumSubtitleWidth ? min(remaining, idealSubtitle) : 0)
     }
 }
 

@@ -1,0 +1,200 @@
+import AppKit
+import ContainerStackCore
+import SwiftUI
+import Testing
+
+@testable import ContainerStackApp
+
+@MainActor
+struct DashboardRenderedTextTests {
+    @Test func stoppedContentsKeepsLongImageOnOneLineWithFullHelp() throws {
+        let image = "registry.example.com/analytics/postgresql-with-extensions:18"
+        let short = ResourceDashboardRow(id: "database", name: "database", contents: "postgres:18")
+        var long = short
+        long.contents = image
+        let single = try renderOffscreen(table(short, columns: ResourceDashboardColumns.stopped), scheme: .light)
+        let measured = try renderOffscreen(table(long, columns: ResourceDashboardColumns.stopped), scheme: .light)
+        #expect(measured.size.height == single.size.height)
+        #expect(long.help(columns: ResourceDashboardColumns.stopped).contains(image))
+        #expect(try dashboardDrawsText("registry", in: measured, fontSize: 13))
+        #expect(try dashboardDrawsText("extensions:18", in: measured, fontSize: 13))
+        let state = ResourceDashboardState(layout: .idle, stopped: [long], disk: .init())
+        try captureDashboardReviewRender(
+            ResourceDashboardView(state: state, search: "", activate: { _ in }),
+            named: "long-stopped-contents", width: 792)
+    }
+
+    @Test func subtitleDisappearsWhenItsAvailableWidthDropsBelow40Points() throws {
+        let title = "buildx_buildkit_rd-l5-builder0"
+        let subtitle = "held until it stops"
+        let row = ResourceDashboardRow(id: "builder", name: title, subtitle: subtitle, icon: .package)
+        let columns = ResourceDashboardColumns.running(held: true, width: 744)
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let nameWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        let width = columns.compactMap(\.width).reduce(0, +) + 2 * ResourceDashboardColumns.cellInset + 38 + nameWidth
+        let narrow = table(row, columns: columns, width: width + 35)
+        let wide = table(row, columns: columns, width: width + 65)
+        let noSubtitle = table(
+            .init(id: row.id, name: row.name, icon: row.icon), columns: columns, width: width + 35)
+        let hidden = try renderOffscreen(narrow, scheme: .light)
+        let absent = try renderOffscreen(noSubtitle, scheme: .light)
+        #expect(hidden.tiffRepresentation == absent.tiffRepresentation)
+        let visible = try renderOffscreen(wide, scheme: .light)
+        #expect(try dashboardDrawsText("held", in: visible))
+        #expect(row.help(columns: columns).contains(subtitle))
+        let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
+        let state = ResourceDashboardState(layout: .busy(budgets), running: [row], disk: .init())
+        try captureDashboardReviewRender(
+            ResourceDashboardView(state: state, search: "", activate: { _ in }),
+            named: "subtitle-below-minimum", width: 792)
+    }
+
+    @Test func emptySearchDrawsItsMessageWithoutTableHeaders() throws {
+        let columns = ResourceDashboardColumns.running(held: true, width: 744)
+        let view = ResourceDashboardTable(
+            rows: [], columns: columns, searchActive: true, searchText: "nomatch", activate: { _ in })
+        #expect(view.emptySearchMessage == "Nothing matches “nomatch”.")
+        let bitmap = try renderOffscreen(view.frame(width: 744, height: 35), scheme: .light)
+        #expect(try dashboardDrawsText("Nothing matches “nomatch”.", in: bitmap))
+        #expect(try !dashboardDrawsText("Held on Mac", in: bitmap, fontSize: 11.5, weight: .medium))
+    }
+
+    @Test func zeroMeasurementsWithAKnownRootDrawNotMeasuredVMSize() throws {
+        let root = URL(filePath: "/fixture/runtime")
+        let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        model.setHost(.init(root: root, held: ["other": .init(bytes: 100)], helpers: [], complete: true, missing: []))
+        let state = model.presentation(runtime: .running)
+        let budgets = try #require(state.budgets)
+        #expect(budgets.memory.configuredLabel == "Not measured")
+        let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
+        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: 792, height: 680))
+        #expect(try dashboardDrawsText("VM sizes", in: bitmap))
+        #expect(try dashboardDrawsText("Not measured", in: bitmap, monospaced: true))
+    }
+
+    @Test func singularLimitAndClusterWithoutVersionUseTheirFullCopy() throws {
+        let memory = ResourceDashboardBudgets.Memory(host: 8, withoutLimitNote: DashboardCopy.withoutLimit(1))
+        let state = ResourceDashboardState(
+            layout: .busy(.init(cpu: .init(hostCores: 8), memory: memory)), disk: .init())
+        let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
+        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: 792, height: 680))
+        #expect(memory.withoutLimitNote == "1 VM without a limit is not counted")
+        #expect(try dashboardDrawsText("1 VM without a limit", in: bitmap))
+        #expect(DashboardCopy.clusterContents(nodes: 2, version: nil) == "2 nodes")
+    }
+
+    @Test func namesAndImageSubtitlesPreserveBothEndsOfTheirText() throws {
+        let columns = ResourceDashboardColumns.running(held: true, width: 744)
+        let long = "begin-" + String(repeating: "wide", count: 20) + "-ZZZZ"
+        let name = ResourceDashboardRow(id: "name", name: long)
+        let titled = ResourceDashboardRow(id: "image", name: "worker", subtitle: long, subtitleIsImage: true)
+        let label = ResourceDashboardRow(id: "label", name: "worker", subtitle: long)
+        let nameImage = try renderOffscreen(table(name, columns: columns), scheme: .light)
+        let titledImage = try renderOffscreen(table(titled, columns: columns), scheme: .light)
+        let labelImage = try renderOffscreen(table(label, columns: columns), scheme: .light)
+        #expect(try dashboardDrawsText("begin", in: nameImage, fontSize: 13, weight: .semibold))
+        #expect(try dashboardDrawsText("ZZZZ", in: nameImage, fontSize: 13, weight: .semibold))
+        #expect(try dashboardDrawsText("begin", in: titledImage))
+        #expect(try dashboardDrawsText("ZZZZ", in: titledImage))
+        #expect(try !dashboardDrawsText("ZZZZ", in: labelImage))
+        #expect(name.help(columns: columns).contains(long))
+        #expect(titled.help(columns: columns).contains(long))
+    }
+
+    private func table(
+        _ row: ResourceDashboardRow, columns: [ResourceDashboardColumns], width: CGFloat = 744
+    ) -> some View {
+        ResourceDashboardTable(rows: [row], columns: columns, searchActive: false, activate: { _ in })
+            .frame(width: width)
+    }
+}
+
+@MainActor
+func dashboardDrawsText(
+    _ text: String, in bitmap: NSBitmapImageRep, fontSize: CGFloat = 12,
+    weight: Font.Weight = .regular, monospaced: Bool = false
+) throws -> Bool {
+    let label = Text(text).font(.system(size: fontSize, weight: weight))
+    let reference = try renderOffscreen(
+        (monospaced ? label.monospacedDigit() : label)
+            .foregroundStyle(AppTheme.resolve(.light).textSecondary)
+            .fixedSize().padding(3), scheme: .light)
+    let target = try DashboardTextBitmap(bitmap)
+    let template = try DashboardTextBitmap(reference)
+    return target.contains(template)
+}
+
+@MainActor
+func trailingDashboardInkWidth(_ bitmap: NSBitmapImageRep, columns: CGFloat) throws -> CGFloat {
+    let image = try DashboardTextBitmap(bitmap)
+    let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
+    return CGFloat(image.trailingInkWidth(columns: Int((columns * scale).rounded()))) / scale
+}
+
+private struct DashboardTextBitmap {
+    private let width: Int
+    private let height: Int
+    private let luminance: [UInt8]
+
+    init(_ bitmap: NSBitmapImageRep) throws {
+        let width = bitmap.pixelsWide
+        let height = bitmap.pixelsHigh
+        let image = try #require(bitmap.cgImage)
+        var bytes = [UInt8](repeating: 255, count: width * height)
+        try bytes.withUnsafeMutableBytes { pixels in
+            let context = try #require(
+                CGContext(
+                    data: pixels.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        self.width = width
+        self.height = height
+        luminance = bytes
+    }
+
+    private func ink(column: Int, row: Int) -> Bool { luminance[row * width + column] < 183 }
+
+    private func nearInk(column: Int, row: Int) -> Bool {
+        ink(column: column, row: row)
+            || (column > 0 && ink(column: column - 1, row: row))
+            || (column + 1 < width && ink(column: column + 1, row: row))
+    }
+
+    func trailingInkWidth(columns: Int) -> Int {
+        let inkColumns = (max(0, width - columns)..<width).filter { column in
+            (0..<height).contains { row in ink(column: column, row: row) }
+        }
+        guard let first = inkColumns.first, let last = inkColumns.last else { return 0 }
+        return last - first + 1
+    }
+
+    func contains(_ template: Self) -> Bool {
+        let points = (0..<template.height).flatMap { row in
+            (0..<template.width).compactMap { column in
+                template.ink(column: column, row: row) ? (column: column, row: row) : nil
+            }
+        }
+        guard !points.isEmpty, template.width <= width, template.height <= height else { return false }
+        let anchors = stride(from: 0, to: points.count, by: max(1, points.count / 12)).map { points[$0] }
+        let midpoint = template.width / 2
+        let left = points.filter { $0.column < midpoint }
+        let right = points.filter { $0.column >= midpoint }
+        typealias Pixel = (column: Int, row: Int)
+        func matched(_ points: [Pixel], column: Int, row: Int, fraction: Double) -> Bool {
+            let hits = points.count { nearInk(column: column + $0.column, row: row + $0.row) }
+            return Double(hits) >= fraction * Double(points.count)
+        }
+        for row in 0...(height - template.height) {
+            for column in 0...(width - template.width) where matched(anchors, column: column, row: row, fraction: 0.7) {
+                guard matched(left, column: column, row: row, fraction: 0.88),
+                    matched(right, column: column, row: row, fraction: 0.88)
+                else { continue }
+                let coverage = points.count { ink(column: column + $0.column, row: row + $0.row) }
+                if Double(coverage) >= Double(points.count) * 0.45 { return true }
+            }
+        }
+        return false
+    }
+}

@@ -47,7 +47,7 @@ struct DashboardAcceptanceTests {
         #expect(state.strip?.title == "No containers are running. 3 DNS helper VMs still hold 96 MB on this Mac.")
         #expect(state.runningSummary == "3 VMs, all DNS helpers")
         #expect(state.helperColumns == [.name, .stop, .held])
-        #expect(state.running.first { $0.target == .network("managed") }?.stop == .compose)
+        #expect(state.running.first { $0.target == .stack("demo") }?.children.first?.stop == .compose)
         #expect(state.running.first { $0.target == .network("external") }?.stop == .removeNetwork)
         #expect(
             state.running.first { $0.target == .network("missing-id") }?.stop == .unavailable(networkID: "missing-id"))

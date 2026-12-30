@@ -348,7 +348,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     }
 
     func help(columns: [ResourceDashboardColumns]) -> String {
-        var details = [name, subtitle].compactMap { $0 }
+        var details = [name, subtitle, contents].compactMap { $0 }
         if columns.contains(.held), heldUnreadable { details.append("The process of this VM could not be read") }
         if nearLimit { details.append("Near memory limit") }
         if let instruction { details.append(instruction) }

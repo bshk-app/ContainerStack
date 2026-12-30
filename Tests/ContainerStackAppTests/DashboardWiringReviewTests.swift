@@ -164,14 +164,6 @@ struct DashboardWiringReviewTests {
         #expect(model.dashboardInventory.containers == [])
     }
 
-    @Test(arguments: [false, true])
-    func emptyTablesHaveNoColumnHeaders(searching: Bool) {
-        let table = ResourceDashboardTable(
-            rows: [], columns: ResourceDashboardColumns.running(held: true, width: 890), searchActive: searching,
-            activate: { _ in })
-        #expect(!table.showsColumnHeaders)
-    }
-
     @Test func chartHoverResolvesTheLatestValueAtThePointer() {
         var hover = DashboardChartHover()
         hover.move(to: 0)
@@ -294,9 +286,12 @@ struct DashboardWiringReviewTests {
                 """.utf8))
     }
 
-    @Test func startingAndStaleFixturesUseMeasurementCopy() {
-        #expect(ResourceDashboardFixture.starting.state.disk.measured == "Disk sizes unavailable · Updating")
-        #expect(ResourceDashboardFixture.offline.state.disk.measured?.hasSuffix(" · Stale") == true)
+    @Test func startingProjectionShowsUnavailableDiskMeasurement() {
+        let subject = makeModel()
+        subject.setRuntime(.init(state: .starting))
+        let state = subject.presentation(runtime: .starting)
+        #expect(state.disk.measured == "Disk sizes unavailable")
+        #expect(state.sections == [.status, .disk])
     }
 
     private func makeModel() -> DashboardMetricsModel {

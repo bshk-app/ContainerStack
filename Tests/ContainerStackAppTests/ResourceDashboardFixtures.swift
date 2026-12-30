@@ -190,7 +190,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
                 name: "mcp-catalog", subtitle: DashboardCopy.sharedVM(sessions: 3), icon: .container,
                 target: .container("mcp-catalog"), samples: [Sample("mcp-catalog", 0.01, 140, 65, 1024, 560, 1, 0)]),
             Group(
-                name: "buildx builder", subtitle: DashboardCopy.runningBuilder, icon: .package,
+                name: "buildx_buildkit_containerstack", subtitle: DashboardCopy.runningBuilder, icon: .package,
                 target: .container("buildx_buildkit_containerstack"),
                 samples: [Sample("buildx", 0, 47, 3880, 4096, 4200, 0, 0)]),
             Group(
@@ -285,7 +285,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
         if unavailable {
             let id = String(repeating: "84be64d5", count: 8)
             proxy.name = "DNS helper"
-            proxy.subtitle = nil
+            proxy.subtitle = id
             proxy.target = .network(id)
             proxy.stop = .unavailable(networkID: id)
             proxy.held = nil
@@ -327,7 +327,8 @@ enum ResourceDashboardFixture: String, CaseIterable {
                 icon: .container,
                 target: .container("cpqueue-pg"), contents: "postgres:18-alpine", disk: gb(0.546)),
             .init(
-                id: "buildx", name: "buildx builder", subtitle: DashboardCopy.stoppedKind(.buildx), icon: .package,
+                id: "buildx", name: "buildx_buildkit_containerstack", subtitle: DashboardCopy.stoppedKind(.buildx),
+                icon: .package,
                 target: .container("buildx_buildkit_containerstack"), contents: DashboardCopy.count(1, of: "container"),
                 disk: gb(0.482)),
             .init(

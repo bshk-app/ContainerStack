@@ -17,17 +17,34 @@ struct DashboardRenderRegressionTests {
         let shortImage = try renderOffscreen(single.frame(width: CGFloat(width)), scheme: .light)
         let longImage = try renderOffscreen(long.frame(width: CGFloat(width)), scheme: .light)
         #expect(longImage.size.height == shortImage.size.height)
-        let scale = CGFloat(longImage.pixelsWide) / longImage.size.width
+        let noteImage = try renderOffscreen(long.frame(width: CGFloat(width), height: 30), scheme: .light)
+        let note = "≥ 123.4 MB unused · Incomplete"
+        let expected = (note as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
+        #expect(try abs(trailingDashboardInkWidth(noteImage, columns: ceil(expected)) - expected) < 3)
+        #expect(dashboardBlueWidth(longImage) >= 24)
+    }
+
+    @Test func diskMeterStaysAtLeastTwentyFourPointsWhenTheRowIsConstrained() throws {
+        let item = ResourceDashboardDisk.Item(
+            name: "Volumes", bytes: 42, note: "≥ 123.4 MB unused · Incomplete", target: nil)
+        let width = DashboardDiskItems.noteWidth(for: [item]) + 62 + 48 + 30 + 12
+        let view = DashboardDiskItems(items: [item], nameWidth: 62, activate: { _ in })
+        let image = try renderOffscreen(view.frame(width: width), scheme: .light)
+        #expect(dashboardBlueWidth(image) >= 24)
+    }
+
+    private func dashboardBlueWidth(_ bitmap: NSBitmapImageRep) -> CGFloat {
+        let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
         let bluePixels =
-            (0..<longImage.pixelsHigh).map { pixelY in
-                (0..<longImage.pixelsWide).count { pixelX in
-                    guard let color = longImage.colorAt(x: pixelX, y: pixelY)?.usingColorSpace(.deviceRGB) else {
+            (0..<bitmap.pixelsHigh).map { pixelY in
+                (0..<bitmap.pixelsWide).count { pixelX in
+                    guard let color = bitmap.colorAt(x: pixelX, y: pixelY)?.usingColorSpace(.deviceRGB) else {
                         return false
                     }
                     return color.blueComponent - color.redComponent > 0.25
                 }
             }.max() ?? 0
-        #expect(CGFloat(bluePixels) / scale >= 24)
+        return CGFloat(bluePixels) / scale
     }
 
     @Test func idleCPUDoesNotFillTheOnlyRowAndLargestBusyRowSetsTheScale() {

@@ -85,17 +85,16 @@ extension DashboardMetricsModel {
         let configured = DashboardMemory.commitment(
             sizes: members.map { sizes[$0] ?? .unknown } + Array(repeating: .unknown, count: unmeasured),
             hostBytes: hostMemory)
-        let missingHeld = Array(
-            Set(
-                rows.flatMap { row in
-                    row.kind == .other
-                        ? otherVMs().filter { $0.held == nil }.map(\.id)
-                        : Self.missingHeld(row)
-                }
-            )
-        ).sorted()
+        let missingHeld = rows.flatMap { row -> [(id: String, name: String)] in
+            if row.kind == .other {
+                return otherVMs().filter { $0.held == nil }.map { ("other:\($0.id)", $0.id) }
+            }
+            return Self.missingHeld(row)
+        }
+        let missingNames = Dictionary(missingHeld.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            .values.sorted()
         let memory = ResourceDashboardBudgets.Memory(
-            host: hostMemory ?? 0, held: heldTotal(consumers), rootKnown: host != nil, missing: missingHeld,
+            host: hostMemory ?? 0, held: heldTotal(consumers), rootKnown: host != nil, missing: missingNames,
             used: Self.value(guest.usedBytes, complete: guest.usageComplete),
             cache: Self.value(guest.fileCacheBytes, complete: guest.usageComplete),
             configured: Self.value(metrics.configured.bytes, complete: configured.unknownCount == 0),
@@ -127,11 +126,14 @@ extension DashboardMetricsModel {
         return row.children.flatMap(missingCPU)
     }
 
-    private static func missingHeld(_ row: DashboardConsumerRow) -> [String] {
-        guard !row.children.isEmpty else {
-            return row.runningVMCount > 0 && !row.metrics.heldComplete ? [row.name] : []
-        }
-        return row.children.flatMap(missingHeld)
+    private static func missingHeld(_ row: DashboardConsumerRow) -> [(id: String, name: String)] {
+        guard row.children.isEmpty else { return row.children.flatMap(missingHeld) }
+        guard row.runningVMCount > 0, !row.metrics.heldComplete else { return [] }
+        let name =
+            row.kind == .dnsHelper
+            ? ["DNS helper", row.networkLabel].compactMap { $0 }.joined(separator: " · ")
+            : row.name
+        return [(row.id, name)]
     }
 
     private func strip(
@@ -162,10 +164,7 @@ extension DashboardMetricsModel {
         _ rows: [DashboardConsumerRow], layout: ResourceDashboardState.Layout
     ) -> [ResourceDashboardRow] {
         if case .helpers = layout {
-            return rows.flatMap { row -> [ResourceDashboardRow] in
-                if row.kind == .dnsHelper { return [projectRow(row)] }
-                return row.children.filter { $0.kind == .dnsHelper }.map { projectRow($0, stack: row.name) }
-            }
+            return rows.filter { $0.runningHelperCount > 0 }.map { projectRow($0) }
         }
         return rows.map { projectRow($0) }
     }
@@ -187,10 +186,16 @@ extension DashboardMetricsModel {
         let configured = sizeForRow(row, vm: vm, guestChildren: guestChildren)
         let size = configured.size
         let isGroup = row.kind == .compose || (row.kind == .cluster && cluster == nil)
+        let externalNetwork =
+            row.kind == .dnsHelper && stack == nil
+            ? inventory.networks?.first { $0.id == row.networkID } : nil
         var result = ResourceDashboardRow(
-            id: row.id, name: row.name,
-            subtitle: stopped ? DashboardCopy.stoppedKind(row.kind) : subtitle(row, cluster: cluster),
+            id: row.id, name: externalNetwork?.name ?? row.name,
+            subtitle: stopped
+                ? DashboardCopy.stoppedKind(row.kind)
+                : externalNetwork.map { _ in "Network · DNS helper" } ?? subtitle(row, cluster: cluster),
             subtitleIsImage: !stopped && (row.kind == .standalone || cluster != nil),
+            icon: cluster == nil && stack == nil ? Self.icon(row.kind) : nil,
             target: rowTarget(row, cluster: cluster, containerID: containerID),
             children: children, stats: statsState(row, sample: sample, guestChildren: guestChildren),
             cpu: metrics.cpuCores,
@@ -253,6 +258,15 @@ extension DashboardMetricsModel {
                 return .failed
             }
             return .measuring
+        }
+    }
+
+    private static func icon(_ kind: DashboardConsumerKind) -> Lucide {
+        switch kind {
+        case .compose: .layers
+        case .cluster, .dnsHelper: .network
+        case .buildx, .appleBuilder: .package
+        case .standalone, .shared, .other, .identifying: .container
         }
     }
 

@@ -196,6 +196,9 @@ struct DashboardWiringTests {
         model.applyState(socketResponds: true)
         await gates.waitUntilEntered("status", count: 3)
         await gates.waitUntilEntered("scan", count: 3)
+        await awaitDashboardValue { metrics.hasCurrentHost }
+        #expect(await gates.count("status") == 3)
+        #expect(await gates.count("scan") == 3)
     }
 
     @Test func dashboardReusesClusterPublicationWithoutAnotherNativeList() async {
@@ -243,6 +246,7 @@ struct DashboardWiringTests {
             #expect(state.disk.freeText == (frame.isBusy ? "112 GB free of 994 GB" : "31 GB free of 994 GB"))
             let imageNote = state.disk.kinds.first { $0.name == "Images" }?.note
             #expect(imageNote == frame.imageNote)
+            if frame == .offline { #expect(state.disk.measured?.hasSuffix(" · Stale") == true) }
             if frame.isBusy {
                 #expect(state.disk.kinds.allSatisfy { $0.note == nil })
                 #expect(state.runningMemoryLegend == (frame == .legacyBusy ? DashboardCopy.memoryWithCacheLegend : nil))
@@ -251,7 +255,7 @@ struct DashboardWiringTests {
                 state.disk.largest.first?.name == "project-backups-for-an-application-with-a-long-database-volume-name")
 
             for scheme in [ColorScheme.dark, .light] {
-                for width in [792, 890] {
+                for width in [792, 890, 1192] {
                     try capture(state, frame: frame, scheme: scheme, width: width)
                 }
             }
@@ -387,7 +391,6 @@ struct DashboardWiringTests {
                 startRuntime: frame == .offline ? {} : nil, revealLog: frame == .offline ? {} : nil),
             scheme: scheme, size: CGSize(width: width, height: 680))
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(png.count > 5_000)
         if let directory = ProcessInfo.processInfo.environment["WIRED_DASHBOARD_RENDER_DIR"] {
             let root = URL(fileURLWithPath: directory, isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

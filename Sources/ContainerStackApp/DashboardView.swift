@@ -461,13 +461,13 @@ struct OverviewActionStrip: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             LucideIcon(.info)
                 .frame(width: 15, height: 15)
                 .accessibilityHidden(true)
             Text(result.message)
                 .fontWeight(.semibold)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
                 .help(result.message)
                 .frame(maxWidth: .infinity, alignment: .leading)
 

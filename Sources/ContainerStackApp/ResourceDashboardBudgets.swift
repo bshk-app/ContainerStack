@@ -200,8 +200,10 @@ struct DashboardValueLine: View {
 
 struct DashboardUncountedVMs: View {
     let names: [String]
+    private static let singularSuffix = "is not counted"
+
     var detail: String {
-        names.count == 1 ? "\(names[0]) is not counted" : "\(names.count) VMs are not counted"
+        names.count == 1 ? "\(names[0]) \(Self.singularSuffix)" : "\(names.count) VMs are not counted"
     }
 
     var fullLabel: String {
@@ -213,7 +215,7 @@ struct DashboardUncountedVMs: View {
             if let name = names.first, names.count == 1 {
                 HStack(spacing: 3) {
                     Text(name).lineLimit(1).truncationMode(.middle)
-                    Text("is not counted").fixedSize()
+                    Text(Self.singularSuffix).fixedSize()
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(theme.textSecondary)

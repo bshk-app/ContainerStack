@@ -104,14 +104,21 @@ extension DashboardDiskAccountingTests {
     @Test
     func capacitySelectsLargerAvailableResourceValue() {
         let inputs: [(important: Int64?, plain: Int?, expected: Int64?)] = [
-            (0, 40, 40), (0, 0, 0), (60, 40, 60), (nil, 40, 40), (nil, nil, nil),
+            (0, 40, 40), (0, 0, 0), (30, 40, 40), (60, 40, 60),
+            (nil, 40, 40), (-1, 40, 40), (-1, nil, nil), (nil, nil, nil),
         ]
         for input in inputs {
-            var values: [URLResourceKey: Any] = [.isDirectoryKey: true, .volumeTotalCapacityKey: 100]
-            values[.volumeAvailableCapacityForImportantUsageKey] = input.important
-            values[.volumeAvailableCapacityKey] = input.plain
-            #expect(DashboardDiskCapacity.space(from: values)?.available == input.expected)
+            let space = DashboardDiskCapacity.space(
+                isDirectory: true, total: 100, important: input.important, plain: input.plain)
+            #expect(space?.available == input.expected)
         }
+    }
+
+    @Test
+    func capacityReadReturnsSpaceForTemporaryDirectory() throws {
+        let space = try #require(DashboardDiskCapacity.read(FileManager.default.temporaryDirectory))
+        #expect(space.total > 0)
+        #expect(space.available <= space.total)
     }
 
     @Test

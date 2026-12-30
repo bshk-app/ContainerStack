@@ -223,6 +223,44 @@ extension DashboardDiskCoordinatorTests {
 
 extension DashboardDiskCoordinatorTests {
     @Test
+    func recoveryAlarmExpiresWhileNewEpochListsArePending() async throws {
+        let gate = DiskRequestGate()
+        let timer = DiskRetryGate()
+        let clock = DiskTestClock()
+        let coordinator = DashboardDiskCoordinator(
+            now: { clock.time }, sleepUntil: { await timer.sleep(until: $0) },
+            request: { try await gate.read() })
+        let disk = try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(#"{"LayersSize":7}"#.utf8))
+        coordinator.setRuntime(epoch: 1, reachable: true, root: nil)
+        for list in DashboardDiskCoordinator.List.allCases {
+            coordinator.publish(list, ids: [], epoch: 1)
+        }
+        coordinator.setVisible(true)
+        await gate.waitForRequest()
+        await gate.release(.failure(URLError(.networkConnectionLost)))
+        await coordinator.waitForRead()
+        let due = await timer.deadline()
+
+        coordinator.setRuntime(epoch: 1, reachable: false, root: nil)
+        await timer.wake()
+        coordinator.setRuntime(epoch: 2, reachable: true, root: nil)
+        #expect(coordinator.phase == .retryAt(due))
+        clock.time = due
+        await timer.wake()
+        await coordinator.waitForRetryAlarm()
+        #expect(coordinator.phase == .updating)
+        #expect(await gate.count == 1)
+
+        for list in DashboardDiskCoordinator.List.allCases {
+            coordinator.publish(list, ids: [], epoch: 2)
+        }
+        await gate.waitForRequest()
+        await gate.release(.success(disk))
+        await coordinator.waitForRead()
+        #expect(await gate.count == 2)
+    }
+
+    @Test
     func timerRetriesWhenVisibleAndDoesNotStartHiddenWork() async throws {
         let gate = DiskRequestGate()
         let timer = DiskRetryGate()
@@ -265,8 +303,13 @@ extension DashboardDiskCoordinatorTests {
 private actor DiskRetryGate {
     private var alarm: (Duration, CheckedContinuation<Void, Never>)?
     private var waiter: CheckedContinuation<Duration, Never>?
+    private var wakePending = false
 
     func sleep(until deadline: Duration) async {
+        if wakePending {
+            wakePending = false
+            return
+        }
         await withCheckedContinuation {
             alarm = (deadline, $0)
             waiter?.resume(returning: deadline)
@@ -280,8 +323,11 @@ private actor DiskRetryGate {
     }
 
     func wake() {
-        let current = alarm
+        guard let current = alarm else {
+            wakePending = true
+            return
+        }
         alarm = nil
-        current?.1.resume()
+        current.1.resume()
     }
 }

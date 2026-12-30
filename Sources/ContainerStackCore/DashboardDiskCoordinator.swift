@@ -126,6 +126,10 @@ public final class DashboardDiskCoordinator {
         await read?.value
     }
 
+    func waitForRetryAlarm() async {
+        await alarm?.value
+    }
+
     private func queueEntryOrRecovery() {
         queued = true
         queuedEntryOrRecovery = true
@@ -142,12 +146,12 @@ public final class DashboardDiskCoordinator {
     private func startIfPossible(explicit: Bool = false) {
         updatePhase()
         guard visible, reachable, queued, read == nil else { return }
-        let waitingForLists = queuedEntryOrRecovery && settled.count != List.allCases.count
-        guard explicit || !waitingForLists else { return }
         if !explicit, let deadline, deadline > now() {
             schedule(deadline)
             return
         }
+        let waitingForLists = queuedEntryOrRecovery && settled.count != List.allCases.count
+        guard explicit || !waitingForLists else { return }
 
         cancelAlarm()
         queued = false

@@ -8,6 +8,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case imageBuilder
     case sharedRuntimes
     case codingAgents
+    case engine
 
     var id: Self { self }
 
@@ -17,6 +18,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .imageBuilder: "Image Builder"
         case .sharedRuntimes: "Shared Runtimes"
         case .codingAgents: "Command Line and Agents"
+        case .engine: "Engine"
         }
     }
 }

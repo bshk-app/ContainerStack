@@ -22,6 +22,7 @@ extension RuntimeViewModel {
             )
             containerOutput = result.output
             containerMessage = "\(image) exited with status \(result.exitCode)."
+            runResultWriteSequence = containerMessageWriteSequence
             await refreshContainers()
         } catch {
             containerMessage = "Container failed: \(error)"

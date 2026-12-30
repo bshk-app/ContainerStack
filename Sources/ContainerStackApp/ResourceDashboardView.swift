@@ -100,7 +100,7 @@ struct ResourceDashboardView: View {
             ResourceDashboardTable(
                 rows: state.filtered(state.running, search: search),
                 columns: ResourceDashboardColumns.running(held: state.budgets?.memory.rootKnown == true, width: width),
-                searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, searchText: search,
                 showsCache: state.showsCache, cpuMax: state.running.compactMap(\.displayedCPU).max() ?? 0,
                 activate: activate)
             if let note = state.helperNote {
@@ -118,7 +118,8 @@ struct ResourceDashboardView: View {
             if let rows {
                 ResourceDashboardTable(
                     rows: rows, columns: columns,
-                    searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, activate: activate)
+                    searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, searchText: search,
+                    activate: activate)
             }
         }
     }

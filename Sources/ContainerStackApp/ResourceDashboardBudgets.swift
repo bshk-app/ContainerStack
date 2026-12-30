@@ -216,10 +216,21 @@ struct DashboardDiskNumber: View {
     }
 }
 
+struct DashboardChartHover {
+    private var time: Double?
+
+    mutating func move(to time: Double?) { self.time = time }
+
+    func point(in points: [ResourceDashboardBudgets.ChartPoint]) -> ResourceDashboardBudgets.ChartPoint? {
+        guard let time else { return nil }
+        return points.min { abs(Double($0.secondsAgo) + time) < abs(Double($1.secondsAgo) + time) }
+    }
+}
+
 private struct ResourceDashboardCPUChart: View {
     let cpu: ResourceDashboardBudgets.CPU
     @Environment(\.appTheme) private var theme
-    @State private var hovered: ResourceDashboardBudgets.ChartPoint?
+    @State private var hover = DashboardChartHover()
 
     var body: some View {
         Chart {
@@ -246,7 +257,7 @@ private struct ResourceDashboardCPUChart: View {
                         .symbolSize(28)
                 }
             }
-            if let hovered {
+            if let hovered = hover.point(in: cpu.points) {
                 RuleMark(x: .value("Time", -hovered.secondsAgo))
                     .foregroundStyle(theme.textTertiary)
                     .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
@@ -281,12 +292,10 @@ private struct ResourceDashboardCPUChart: View {
                         guard case .active(let location) = phase, let plot = proxy.plotFrame,
                             let seconds: Double = proxy.value(atX: location.x - geometry[plot].minX)
                         else {
-                            hovered = nil
+                            hover.move(to: nil)
                             return
                         }
-                        hovered = cpu.points.min {
-                            abs(Double($0.secondsAgo) + seconds) < abs(Double($1.secondsAgo) + seconds)
-                        }
+                        hover.move(to: seconds)
                     }
             }
         }

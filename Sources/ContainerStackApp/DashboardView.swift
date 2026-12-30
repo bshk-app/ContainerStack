@@ -236,6 +236,9 @@ struct DashboardView: View {
         .onChange(of: model.dashboardInventory) { _, inventory in
             if dashboardVisible { model.dashboardMetrics.setInventory(inventory) }
         }
+        .onChange(of: navigation.selection) { _, selection in
+            if selection != .kubernetes { resources.clusterNodeName = nil }
+        }
         .modifier(ThemedToolbarBackground())
         .modifier(AppThemeInjector())
         .onChange(of: WelcomeSidebarNavigation.shared.destination, initial: true) { _, step in

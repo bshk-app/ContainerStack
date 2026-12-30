@@ -117,6 +117,73 @@ struct DashboardWiringReviewTests {
         #expect(DashboardRouting.resolve(.stack("project"), inventory: inventory).selection == .stack(discovered.id))
     }
 
+    @Test func nodeFocusIsConsumedOnlyOnceAndCanBeRequestedAgain() {
+        let route = DashboardRouting.resolve(
+            .node(cluster: "dev", name: "worker"),
+            inventory: .init(clusterNodes: ["dev": ["worker"]]))
+        var navigation = DashboardNavigation()
+        var resources = ResourceSelection()
+        _ = route.apply(navigation: &navigation, resources: &resources)
+
+        #expect(resources.takeClusterNode(among: ["worker"]) == "worker")
+        #expect(resources.takeClusterNode(among: ["worker"]) == nil)
+        #expect(resources.clusterName == "dev")
+
+        _ = route.apply(navigation: &navigation, resources: &resources)
+        #expect(resources.takeClusterNode(among: ["worker"]) == "worker")
+    }
+
+    @Test(arguments: [RuntimeOperation.start, .restartBridge(replacingSibling: false)])
+    func healthyLifecycleCompletionReloadsOpenStacks(operation: RuntimeOperation) async {
+        let transport = GatedDockerTransport(answers: [
+            "/_ping": "OK", "/version": "{}", "/info": "{}", "/containers/json": "[]",
+            "/images/json": "[]", "/volumes": #"{"Volumes":[]}"#, "/networks": "[]",
+        ])
+        let model = RuntimeViewModel(
+            socketPath: "/fixture/dashboard.sock", startsRuntime: false,
+            dockerContextStore: InMemoryDockerContext().store, dockerContextTakeoverPreference: .inMemory(),
+            client: DockerAPIClient(transport: transport))
+        let runtime = FakeRuntime()
+        runtime.socketAnswers = true
+        runtime.agentIsRegistered = true
+        model.steps = runtime.steps()
+        model.applyState(socketResponds: true)
+        let before = model.stackRefreshRevision
+        let result = await model.run(operation, origin: .user)
+        #expect(result == .completed(true))
+        #expect(model.stackRefreshRevision == before + 1)
+    }
+
+    @Test(arguments: [false, true])
+    func emptyTablesHaveNoColumnHeaders(searching: Bool) {
+        let table = ResourceDashboardTable(
+            rows: [], columns: ResourceDashboardColumns.running(held: true, width: 890), searchActive: searching,
+            activate: { _ in })
+        #expect(!table.showsColumnHeaders)
+    }
+
+    @Test func chartHoverResolvesTheLatestValueAtThePointer() {
+        var hover = DashboardChartHover()
+        hover.move(to: 0)
+        #expect(hover.point(in: [.init(secondsAgo: 0, cores: 1)])?.cores == 1)
+        #expect(hover.point(in: [.init(secondsAgo: 0, cores: 2)])?.cores == 2)
+        #expect(hover.point(in: []) == nil)
+    }
+
+    @Test func unreadableBuilderIsNamedOnceInHeldCoverage() throws {
+        let model = makeModel()
+        let builder = try JSONDecoder().decode(
+            DockerContainerSummary.self,
+            from: Data(
+                #"{"Id":"apple","Names":["/buildkit"],"State":"running"}"#.utf8))
+        model.setBuilders([builder])
+        model.setHost(
+            .init(
+                root: root, held: ["buildkit": .init(bytes: nil)],
+                helpers: [], complete: true, missing: ["buildkit"]))
+        #expect(model.presentation(runtime: .running).budgets?.memory.missing == ["Image builder"])
+    }
+
     private func makeModel() -> DashboardMetricsModel {
         .init(socketPath: "/fixture/dashboard.sock", transport: DashboardIntegrationTransport())
     }

@@ -6,6 +6,7 @@ struct ClusterInspector: View {
     let model: ClusterSectionModel
     let name: String?
     var focusedNode: String?
+    var consumeFocus: ([String]) -> String?
     @FocusState private var nodeFocus: String?
     @State private var addsContext = false
     @Environment(\.appTheme) private var theme
@@ -48,11 +49,8 @@ struct ClusterInspector: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                 }
-                .onChange(of: focusedNode, initial: true) { _, node in
-                    guard let node, row.cluster.nodes.contains(where: { $0.name == node }) else {
-                        nodeFocus = nil
-                        return
-                    }
+                .onChange(of: focusedNode, initial: true) {
+                    guard let node = consumeFocus(row.cluster.nodes.map(\.name)) else { return }
                     reader.scrollTo(node, anchor: .center)
                     nodeFocus = node
                 }

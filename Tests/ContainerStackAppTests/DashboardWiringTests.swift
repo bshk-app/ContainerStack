@@ -6,7 +6,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.serialized)
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1)))
 struct DashboardWiringTests {
     @Test func diskRecoveryWaitsForEveryListInTheNewEpoch() async throws {
         let gates = StepGates()
@@ -24,7 +24,7 @@ struct DashboardWiringTests {
         model.dashboardListCompleted(.images, epoch: oldEpoch, ids: [])
         model.dashboardListCompleted(.volumes, epoch: oldEpoch, ids: [])
         await gates.waitUntilEntered("disk")
-        try await waitFor { disk.snapshot != nil }
+        await awaitDashboardValue { disk.snapshot != nil }
 
         model.applyState(socketResponds: false)
         let newEpoch = model.inventoryEpoch
@@ -35,7 +35,8 @@ struct DashboardWiringTests {
         model.dashboardListCompleted(.volumes, epoch: oldEpoch, ids: [])
         #expect(await gates.count("disk") == 1)
         model.dashboardListCompleted(.volumes, epoch: newEpoch, ids: nil)
-        try await waitFor { await gates.count("disk") == 2 && disk.snapshot?.inventory[.volumes] == nil }
+        await gates.waitUntilEntered("disk", count: 2)
+        await awaitDashboardValue { disk.snapshot?.inventory[.volumes] == nil && disk.phase == .idle }
         #expect(disk.snapshot?.inventory[.volumes] == nil)
     }
 
@@ -88,7 +89,9 @@ struct DashboardWiringTests {
         #expect(disk.snapshot == nil)
         #expect(await gates.count("disk") == 1)
         await gates.release("disk")
-        try await waitFor { await gates.count("disk") == 2 }
+        await gates.waitUntilEntered("disk", count: 2)
+        await awaitDashboardValue { disk.phase == .idle }
+        #expect(await gates.count("disk") == 2)
     }
 
     @Test func hiddenExplicitRefreshKeepsTheListsAndStartsNoDiskWalk() async {
@@ -103,6 +106,7 @@ struct DashboardWiringTests {
         #expect(model.dashboardInventoryEpochs[.images] == model.inventoryEpoch)
         #expect(model.dashboardInventoryEpochs[.volumes] == model.inventoryEpoch)
         #expect(model.dashboardInventoryEpochs[.containers] == model.inventoryEpoch)
+        #expect(disk.phase == .idle)
         #expect(await gates.count("disk") == 0)
     }
 
@@ -122,7 +126,7 @@ struct DashboardWiringTests {
         model.dashboardListCompleted(.images, epoch: epoch, ids: ["alpine"])
         model.dashboardListCompleted(.containers, epoch: epoch, ids: [])
         model.dashboardListCompleted(.volumes, epoch: epoch, ids: [])
-        try await waitFor { disk.snapshot != nil }
+        await awaitDashboardValue { disk.snapshot != nil }
 
         model.applyState(socketResponds: false)
         #expect(metrics.inventory.images == nil)
@@ -159,7 +163,7 @@ struct DashboardWiringTests {
             disk.publish(.containers, ids: Set(usage.containers?.map(\.id) ?? []), epoch: 0)
             disk.publish(.images, ids: Set(usage.images?.map(\.id) ?? []), epoch: 0)
             disk.publish(.volumes, ids: Set(usage.volumes?.map(\.name) ?? []), epoch: 0)
-            try await waitFor { disk.snapshot != nil }
+            await awaitDashboardValue { disk.snapshot != nil }
             disk.setVisible(false)
 
             let state: ResourceDashboardState
@@ -236,7 +240,7 @@ struct DashboardWiringTests {
         metrics.setVisible(
             true, probe: { await status.probe(at: .now) }, latestStatus: { await status.latest })
         defer { metrics.setVisible(false, probe: {}, latestStatus: { nil }) }
-        try await waitFor {
+        await awaitDashboardValue {
             metrics.capacity != nil && metrics.host != nil && (!runtime.isHealthy || metrics.builders != nil)
         }
         return metrics.presentation(runtime: runtime)
@@ -267,11 +271,11 @@ struct DashboardWiringTests {
                 nodes: []))
         metrics.setVisible(true, probe: { await status.probe(at: clock.now) }, latestStatus: { await status.latest })
         defer { metrics.setVisible(false, probe: {}, latestStatus: { nil }) }
-        try await waitFor { metrics.round?.measurements.values.contains(where: { $0.stats != nil }) == true }
+        await awaitDashboardValue { metrics.round?.measurements.values.contains(where: { $0.stats != nil }) == true }
         for tick in 2...5 {
-            try await waitFor { await clock.hasSleeper(at: clock.now + .seconds(5)) }
+            await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
             await clock.advance(5)
-            try await waitFor { metrics.round?.history.count == tick }
+            await awaitDashboardValue { metrics.round?.history.count == tick }
         }
         let state = metrics.presentation(runtime: .running)
         #expect(state.budgets?.cpu.used ?? 0 > 0)
@@ -296,14 +300,6 @@ struct DashboardWiringTests {
             client: DockerAPIClient(transport: transport), dashboardMetrics: metrics)
         model.steps = FakeRuntime().steps()
         return model
-    }
-
-    private func waitFor(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(await condition()) {
-            try #require(ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(5))
-        }
     }
 
     private func capture(

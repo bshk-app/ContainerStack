@@ -87,8 +87,11 @@ extension DashboardMetricsModel {
             hostBytes: hostMemory)
         let missingHeld = Array(
             Set(
-                (host?.missing ?? [])
-                    + rows.flatMap(Self.missingHeld)
+                rows.flatMap { row in
+                    row.kind == .other
+                        ? otherVMs().filter { $0.held == nil }.map(\.id)
+                        : Self.missingHeld(row)
+                }
             )
         ).sorted()
         let memory = ResourceDashboardBudgets.Memory(

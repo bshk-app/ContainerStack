@@ -147,6 +147,7 @@ final class RuntimeViewModel {
     func isDiscovered(_ stack: ComposeStack) -> Bool {
         !stacks.contains { $0.id == stack.id }
     }
+    internal(set) var stackRefreshRevision = 0
     internal(set) var stackStatuses: [UUID: [ComposeServiceStatus]] = [:]
     internal(set) var stackModels: [UUID: ComposeProjectModel] = [:]
     internal(set) var busyStackID: UUID?

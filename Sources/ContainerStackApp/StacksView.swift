@@ -84,7 +84,7 @@ struct StacksView: View {
                 newStackDirectory = nil
             }
         }
-        .task {
+        .task(id: model.stackRefreshRevision) {
             await model.refreshStacks()
         }
     }

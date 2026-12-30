@@ -61,6 +61,7 @@ struct ResourceDashboardTable: View {
     let rows: [ResourceDashboardRow]
     let columns: [ResourceDashboardColumns]
     let searchActive: Bool
+    var searchText = ""
     var showsCache = true
     var cpuMax: Double = 0
     let activate: (ResourceDashboardTarget) -> Void
@@ -69,7 +70,17 @@ struct ResourceDashboardTable: View {
     @State private var disclosure = DashboardDisclosure()
     @State private var sort: ResourceDashboardColumns = .cpu
 
+    var showsColumnHeaders: Bool { !rows.isEmpty }
+
     var body: some View {
+        if showsColumnHeaders {
+            table
+        } else if searchActive {
+            DashboardBudgetLabel(text: "Nothing matches “\(searchText)”.")
+        }
+    }
+
+    private var table: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(columns, id: \.self) { column in

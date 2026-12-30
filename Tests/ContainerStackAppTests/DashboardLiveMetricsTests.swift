@@ -6,7 +6,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor
+@MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardLiveMetricsTests {
     @Test func builderCadenceUsesOnlyThePluginListAndStopsOnHide() async throws {
         let clock = DashboardIntegrationClock()
@@ -18,18 +18,22 @@ struct DashboardLiveMetricsTests {
         show(model, status: status, clock: clock)
         defer { hide(model) }
 
-        try await waitFor { await transport.lists.count == 1 }
+        await transport.gates.waitUntilEntered("list")
         for tick in 1...3 {
-            try await waitFor { await clock.hasSleeper(at: clock.now + .seconds(5)) }
+            await clock.waitForSleeper(at: clock.now + .seconds(5))
             await clock.advance(5)
-            try await waitFor { await transport.lists.count == tick + 1 }
+            await transport.gates.waitUntilEntered("list", count: tick + 1)
         }
         let paths = await transport.lists
         #expect(paths.count == 4)
         #expect(paths.allSatisfy { $0.contains("all=1") && $0.contains("plugin") && $0.contains("builder") })
         #expect(await transport.timeouts.allSatisfy { $0 == .seconds(4) })
 
+        let next = clock.now + .seconds(5)
+        await clock.waitForSleeper(at: next, count: 2)
         hide(model)
+        await clock.waitForCancellation(at: next, count: 2)
+        #expect(await clock.activeSleeps == 0)
         await clock.advance(30)
         model.refresh()
         #expect(await transport.lists.count == 4)
@@ -43,7 +47,7 @@ struct DashboardLiveMetricsTests {
         model.setRuntime(.init(state: .running, executable: "/fixture/container"))
         show(model, status: status, clock: clock)
         defer { hide(model) }
-        try await waitFor { model.builders != nil }
+        await awaitDashboardValue { model.builders != nil }
 
         let records = try KubernetesCluster.decodeList(
             Data(
@@ -61,9 +65,9 @@ struct DashboardLiveMetricsTests {
         #expect(!before.running.contains { $0.target == .appleBuilder })
 
         await transport.setBuilderPresent()
-        try await waitFor { await clock.hasSleeper(at: clock.now + .seconds(5)) }
+        await clock.waitForSleeper(at: clock.now + .seconds(5))
         await clock.advance(5)
-        try await waitFor { model.builders?.count == 1 }
+        await awaitDashboardValue { model.builders?.count == 1 }
         let after = model.presentation(runtime: .running)
         #expect(after.running.contains { $0.target == .appleBuilder })
         #expect(after.running.contains { $0.target == .cluster("dev") })
@@ -79,23 +83,23 @@ struct DashboardLiveMetricsTests {
         model.setRuntime(.init(state: offline, executable: "/fixture/container"))
         show(model, status: status, clock: clock)
         defer { hide(model) }
-        try await waitFor { model.host != nil }
+        await awaitDashboardValue { model.host != nil }
         #expect(model.presentation(runtime: offline).strip?.detail?.contains("1 VM still runs") == true)
         #expect(await status.starts == 1)
 
         await status.gates.hold("status")
         for tick in 1...6 {
             await clock.advance(5)
-            if tick < 6 { try await waitFor { await clock.hasSleeper(at: clock.now + .seconds(5)) } }
+            if tick < 6 { await clock.waitForSleeper(at: clock.now + .seconds(5)) }
         }
-        try await waitFor { await status.starts == 2 }
+        await status.gates.waitUntilEntered("status", count: 2)
         #expect(model.host != nil)
         #expect(model.presentation(runtime: offline).strip?.detail?.contains("1 VM still runs") == true)
         #expect(await status.starts == 2)
 
         await status.removeRoot()
         await status.gates.release("status")
-        try await waitFor { model.host == nil }
+        await awaitDashboardValue { model.host == nil }
         #expect(model.presentation(runtime: offline).strip?.detail?.contains("still runs") == false)
         #expect(await transport.lists == [])
     }
@@ -126,12 +130,12 @@ struct DashboardLiveMetricsTests {
             hide(model)
             Task { await gates.release("original scan") }
         }
-        try await waitFor { await gates.count("original scan") == 1 }
+        await gates.waitUntilEntered("original scan")
 
         await clock.advance(1)
         let foreign = RuntimeState.foreignBridge(.init(socketPath: "/fixture/dashboard.sock"))
         model.setRuntime(.init(state: foreign, executable: "/fixture/container"))
-        try await waitFor { model.host?.held["worker"]?.bytes == 2 }
+        await awaitDashboardValue { model.host?.held["worker"]?.bytes == 2 }
         await gates.release("original scan")
         #expect(model.host?.held["worker"]?.bytes == 2)
     }
@@ -245,13 +249,6 @@ struct DashboardLiveMetricsTests {
         model.setVisible(false, probe: {}, latestStatus: { nil })
     }
 
-    private func waitFor(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(await condition()) {
-            try #require(ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
 }
 
 actor DashboardIntegrationClock {
@@ -269,6 +266,7 @@ actor DashboardIntegrationClock {
         time = Mutex(start)
     }
     let sleepArrivals = StepGates()
+    let sleepCancellations = StepGates()
     private var sleepers: [UUID: Sleeper] = [:]
     nonisolated var now: ContinuousClock.Instant { time.withLock { $0 } }
 
@@ -284,8 +282,10 @@ actor DashboardIntegrationClock {
         }
     }
 
-    func hasSleeper(at time: ContinuousClock.Instant) -> Bool {
-        sleepers.values.contains { $0.time == time }
+    var activeSleeps: Int { sleepers.count }
+
+    func waitForCancellation(at deadline: ContinuousClock.Instant, count: Int) async {
+        await sleepCancellations.waitUntilEntered(String(describing: deadline - origin), count: count)
     }
 
     func waitForSleeper(at deadline: ContinuousClock.Instant, count: Int = 1) async {
@@ -307,8 +307,10 @@ actor DashboardIntegrationClock {
         }
     }
 
-    private func cancel(_ id: UUID) {
-        sleepers.removeValue(forKey: id)?.continuation.resume(throwing: CancellationError())
+    private func cancel(_ id: UUID) async {
+        guard let sleeper = sleepers.removeValue(forKey: id) else { return }
+        sleeper.continuation.resume(throwing: CancellationError())
+        await sleepCancellations.pass(String(describing: sleeper.time - origin))
     }
 }
 
@@ -353,6 +355,7 @@ actor DashboardIntegrationTransport: DockerAPITransport {
         {
             lists.append(path)
             timeouts.append(timeout)
+            await gates.pass("list")
             let body =
                 builderPresent
                 ? #"[{"Id":"builder","Names":["/buildkit"],"State":"running","Image":"builder:latest"}]"#

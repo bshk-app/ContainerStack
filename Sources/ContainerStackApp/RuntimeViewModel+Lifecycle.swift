@@ -76,6 +76,9 @@ extension RuntimeViewModel {
             ? await perform(operation, token: token, clusterPreflight: clusterPreflight) : false
 
         let outcome: RuntimeOperationOutcome = lifecycle.isCurrent(token) ? .completed(succeeded) : .superseded
+        if outcome != .superseded, !lifecycle.latest.isStop, runtimeState.isHealthy {
+            stackRefreshRevision &+= 1
+        }
         if let next = lifecycle.finish(token) {
             lifecycleTickets.removeValue(forKey: next)?.settle(runs: true)
         } else {

@@ -89,6 +89,8 @@ extension DashboardMetricsModel {
         let guest = metrics.guest
         let members = canReadStats ? Array(targets) : []
         let hasStatsTargets = !members.isEmpty
+        let awaitingContainerList = canReadStats && !inventory.hasContainerListOutcome
+        let expectsStats = awaitingContainerList || hasStatsTargets
         let unknownInventory = inventory.containers == nil || inventory.nodes == nil || builders == nil
         let unmeasured = max(
             unknownInventory ? 1 : 0, consumers.runningVMCount - consumers.runningHelperCount - members.count)
@@ -109,7 +111,7 @@ extension DashboardMetricsModel {
             used: Self.value(guest.usedBytes, complete: guest.usageComplete),
             cache: Self.value(guest.fileCacheBytes, complete: guest.usageComplete),
             configured: Self.value(metrics.configured.bytes, complete: configured.unknownCount == 0),
-            measuring: hasStatsTargets && (round?.measurements.isEmpty ?? true),
+            measuring: awaitingContainerList || (hasStatsTargets && (round?.measurements.isEmpty ?? true)),
             helperCoverage: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperCoverage,
             warning: DashboardCopy.commitmentWarning(configured.band),
             sizeNote: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperSizeNote,
@@ -118,7 +120,7 @@ extension DashboardMetricsModel {
         return ResourceDashboardBudgets(
             cpu: .init(
                 hostCores: sources.hostCores, used: metrics.cpuCores, missing: missing, points: points,
-                hasSample: hasStatsTargets && allStatsFailed, hasStatsTargets: hasStatsTargets),
+                hasSample: hasStatsTargets && allStatsFailed, expectsStats: expectsStats),
             memory: memory)
     }
 

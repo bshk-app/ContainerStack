@@ -131,10 +131,10 @@ struct ResourceDashboardBudgets: Sendable {
         var missing: [String] = []
         var points: [ChartPoint] = []
         var hasSample = false
-        var hasStatsTargets = true
+        var expectsStats = true
 
         var statusText: String {
-            guard hasStatsTargets else { return "Not measured" }
+            guard expectsStats else { return "Not measured" }
             return hasSample ? "No data" : DashboardCopy.measuring
         }
         var uncountedVMs: [String] { used == nil ? [] : missing }

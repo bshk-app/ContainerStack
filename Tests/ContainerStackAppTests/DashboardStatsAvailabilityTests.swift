@@ -6,6 +6,31 @@ import Testing
 
 @MainActor
 struct DashboardStatsAvailabilityTests {
+    @Test func dashboardMeasuresUntilFirstContainerListOutcome() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(), held: ["other": .init(bytes: 64)])
+        await transport.setContainerReplies(["[]"])
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.hasCurrentHost && metrics.hasCurrentBuilders }
+
+        let pending = try #require(metrics.presentation(runtime: .running).budgets)
+        #expect(!metrics.inventory.hasContainerListOutcome)
+        #expect(pending.cpu.statusText == "Measuring")
+        #expect(pending.memory.measuring)
+
+        await model.refreshContainers()
+        let state = metrics.presentation(runtime: .running)
+        let settled = try #require(state.budgets)
+        #expect(state.running.map(\.name) == ["Other VMs"])
+        #expect(metrics.inventory.hasContainerListOutcome)
+        #expect(settled.cpu.statusText == "Not measured")
+        #expect(!settled.memory.measuring)
+    }
+
     @Test func otherVMsOnlyNeverShowMeasuring() async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()

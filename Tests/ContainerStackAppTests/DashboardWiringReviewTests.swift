@@ -37,6 +37,7 @@ struct DashboardWiringReviewTests {
 
     @Test func cpuAndGroupDistinguishBaselineFailureAndPendingChildren() throws {
         let model = makeModel()
+        model.setInventory(.init(containers: []))
         model.publishRound(round([:]))
         #expect(model.presentation(runtime: .running).budgets?.cpu.statusText == "Not measured")
         model.setInventory(.init(containers: [try container()]))

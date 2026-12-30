@@ -512,9 +512,10 @@ supply the measured values.
 - Table states follow the measurements. Before a reply use “Measuring” in the CPU cell.
   After one reply show memory, keep “Measuring” in CPU and show “—” in Network and Disk I/O
   until rates are available. A row with no running VM shows “—” in CPU with no bar.
-  With no stats target, the CPU header shows “Not measured” and guest memory does not show
-  “Measuring”. When the busy layout is shown and the app reads no stats, as with a foreign
-  bridge, VM rows show “—” for CPU and guest use, with no CPU bar. The runtime strip stays.
+  While stats are allowed and the first container list outcome is pending, the CPU header and
+  guest memory show “Measuring”. After that outcome, if there is no stats target, the CPU header
+  shows “Not measured” and guest memory does not show “Measuring”. With a foreign bridge,
+  VM rows show “—” for CPU and guest use, with no CPU bar. The runtime strip stays.
   Failed rows say “No data” for stats and retain held and size.
   A start identity that becomes known or temporarily unavailable does not restart measurement
   for the same Docker target. A change between two known start identities starts a new measurement.

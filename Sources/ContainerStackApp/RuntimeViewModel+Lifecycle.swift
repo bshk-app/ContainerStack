@@ -385,6 +385,10 @@ extension RuntimeViewModel {
             // `container system stop` itself is not interrupted: this is where a superseded
             // restart ends.
             guard lifecycle.isCurrent(token) else { return false }
+            if !bridgeOnly, case .run(_, let arguments) = step, arguments == ["system", "stop"] {
+                clearInventoryForStop()
+                applyState(socketResponds: false)
+            }
         }
 
         // Only the LaunchAgent's restart launches nothing itself, so only it waits here.

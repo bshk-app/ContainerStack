@@ -30,9 +30,9 @@ struct DashboardLiveMetricsTests {
         #expect(await transport.timeouts.allSatisfy { $0 == .seconds(4) })
 
         let next = clock.now + .seconds(5)
-        await clock.waitForSleeper(at: next, count: 2)
+        await clock.waitForSleeper(at: next)
         hide(model)
-        await clock.waitForCancellation(at: next, count: 2)
+        await clock.waitForCancellation(at: next, count: 1)
         #expect(await clock.activeSleeps == 0)
         await clock.advance(30)
         model.refresh()
@@ -132,7 +132,7 @@ struct DashboardLiveMetricsTests {
         await awaitDashboardValue { model.presentation(runtime: .running).sections.contains(.helpers) }
         await status.gates.hold("status")
         for _ in 1...6 {
-            await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+            await clock.waitForSleeper(at: clock.now + .seconds(5))
             await clock.advance(5)
         }
         await status.gates.waitUntilEntered("status", count: 2)
@@ -525,10 +525,13 @@ actor DashboardIntegrationTransport: DockerAPITransport {
     private var containerReplies: [String] = []
     private var containerRequests = 0
     private var imageReplies: [String] = []
+    private var volumeReplies: [String] = []
     private var samplesByID: [String: Int] = [:]
     func setContainerReplies(_ replies: [String]) { containerReplies = replies }
 
     func setImageReplies(_ replies: [String]) { imageReplies = replies }
+
+    func setVolumeReplies(_ replies: [String]) { volumeReplies = replies }
 
     private var inspectReplies: [String: [InspectReply]] = [:]
     private var builderPresent = false
@@ -561,7 +564,7 @@ actor DashboardIntegrationTransport: DockerAPITransport {
         case "/_ping": return reply(body: "OK")
         case "/version", "/info": return reply(body: "{}")
         case "/images/json": return reply(body: imageReplies.isEmpty ? "[]" : imageReplies.removeFirst())
-        case "/volumes": return reply(body: #"{"Volumes":[]}"#)
+        case "/volumes": return reply(body: volumeReplies.isEmpty ? #"{"Volumes":[]}"# : volumeReplies.removeFirst())
         case "/networks":
             await gates.pass("networks")
             return reply(body: "[]")

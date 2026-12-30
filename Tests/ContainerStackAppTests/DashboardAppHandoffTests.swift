@@ -230,7 +230,6 @@ struct DashboardAppHandoffTests {
         let failed = metrics.presentation(runtime: .running)
         #expect(failed.strip == nil)
         #expect(failed.sections.contains(.running))
-        #expect(failed.runningSummary.isEmpty)
         await model.refreshContainers()
         #expect(metrics.presentation(runtime: .running).strip?.title == DashboardCopy.idle.title)
     }
@@ -286,11 +285,319 @@ struct DashboardAppHandoffTests {
     @Test func offlineDashboardDropsPreviousListWarning() async {
         let transport = DashboardIntegrationTransport()
         let model = makeModel(clock: DashboardIntegrationClock(), transport: transport, gate: StepGates())
+        model.applyState(socketResponds: false)
+        let epoch = model.inventoryEpoch
         await transport.setContainerReplies(["invalid"])
         await model.refreshContainers()
-        #expect(model.dashboardInventoryWarning != nil)
-        model.applyState(socketResponds: false)
+        #expect(model.inventoryEpoch == epoch)
+        #expect(model.dashboardInventory.failedLists == [.containers])
+        #expect(model.containersErrorMessage != nil)
         #expect(model.dashboardInventoryWarning == nil)
+    }
+
+    @Test func launchAgentRestartDropsOldVMsAndReloadsDiscoveredStackAfterListRecovery() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = makeModel(clock: clock, transport: transport, gate: StepGates(), held: [:])
+        let root = FileManager.default.temporaryDirectory
+        model.steps.systemStatus = { _ in "status running\npaths.appRoot \(root.path)" }
+        let restart = StepGates()
+        model.steps.control = { step in
+            if case .kickstartAgent = step { await restart.pass("kickstart") }
+        }
+        let containers = composeRows([("worker", "demo", "compose.yaml")])
+        await transport.setContainerReplies([containers, "invalid response", containers])
+        await model.refreshContainers()
+        let stack = try #require(model.allStacks.first)
+        let oldStatus = serviceStatus("old worker")
+        let newStatus = serviceStatus("new worker")
+        await model.refreshStacks(readConfig: { _ in nil }, readStatus: { _ in [oldStatus] })
+        #expect(model.stackStatuses[stack.id] == [oldStatus])
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.sizes.count == 1 && metrics.round?.measurements.count == 1 }
+        let oldRoundID = try #require(metrics.round?.id)
+        let epoch = model.inventoryEpoch
+        let revision = model.stackRefreshRevision
+
+        await clock.advance(1)
+        await restart.hold("kickstart")
+        let operation = Task { await model.run(.restart(replacingSibling: false), origin: .user) }
+        await restart.waitUntilEntered("kickstart")
+        #expect(model.inventoryEpoch != epoch)
+        #expect(model.allStacks.isEmpty)
+        #expect(model.stackStatuses.isEmpty)
+        #expect(metrics.sizes.isEmpty)
+        #expect(metrics.round == nil)
+        await restart.release("kickstart")
+        #expect(await operation.value == .completed(true))
+        #expect(model.stackRefreshRevision == revision)
+        #expect(model.stackStatuses.isEmpty)
+
+        let openStacks = Task {
+            await awaitDashboardValue { model.stackRefreshRevision != revision }
+            guard !Task.isCancelled else { return }
+            await model.refreshStacks(readConfig: { _ in nil }, readStatus: { _ in [newStatus] })
+        }
+        await model.refreshContainers()
+        #expect(model.stackRefreshRevision != revision)
+        if model.stackRefreshRevision == revision { openStacks.cancel() }
+        await openStacks.value
+        #expect(model.stackStatuses[stack.id] == [newStatus])
+        guard model.inventoryEpoch != epoch else { return }
+        await awaitDashboardValue { metrics.sizes.count == 1 }
+        if metrics.round?.measurements.isEmpty == true { await clock.advance(5) }
+        await awaitDashboardValue { metrics.round?.measurements.count == 1 && metrics.sizes.count == 1 }
+        #expect(metrics.round?.id != oldRoundID)
+        #expect(metrics.round?.cpuCores == nil)
+        #expect(await transport.inspectCount == 2)
+        #expect(await transport.statsCount == 2)
+    }
+
+    @Test func cancelledLatestStackReloadAllowsEarlierReloadToPublish() async {
+        let model = RuntimeViewModel(startsRuntime: false)
+        let gates = StepGates()
+        let stack = ComposeStack(name: "demo", fileURL: URL(fileURLWithPath: "/fixture/compose.yaml"))
+        let oldStatus = serviceStatus("launch")
+        let newStatus = serviceStatus("window")
+        model.stacks = [stack]
+        await gates.hold("launch")
+        await gates.hold("window")
+        let launch = Task {
+            await model.refreshStacks(
+                readConfig: { _ in nil },
+                readStatus: { _ in
+                    await gates.pass("launch")
+                    return [oldStatus]
+                })
+        }
+        await gates.waitUntilEntered("launch")
+        let window = Task {
+            await model.refreshStacks(
+                readConfig: { _ in nil },
+                readStatus: { _ in
+                    await gates.pass("window")
+                    return [newStatus]
+                })
+        }
+        await gates.waitUntilEntered("window")
+        window.cancel()
+        await gates.release("window")
+        await window.value
+        await gates.release("launch")
+        await launch.value
+        #expect(model.stackStatuses[stack.id] == [oldStatus])
+        #expect(model.stackMessage == nil)
+    }
+
+    @Test func sameEpochBridgeRestartReloadsStacksAfterItsContainerList() async {
+        let transport = DashboardIntegrationTransport()
+        let model = makeModel(clock: DashboardIntegrationClock(), transport: transport, gate: StepGates())
+        model.steps.systemStatus = { _ in "" }
+        let published = composeRows([("worker", "demo", "compose.yaml")])
+        await transport.setContainerReplies([published, published])
+        await model.refreshContainers()
+        let revision = model.stackRefreshRevision
+        let epoch = model.inventoryEpoch
+        #expect(await model.run(.restartBridge(replacingSibling: false), origin: .user) == .completed(true))
+        #expect(model.inventoryEpoch == epoch)
+        #expect(model.stackRefreshRevision > revision)
+    }
+
+    @Test func newDiscoveredProjectInSameEpochReloadsStacks() async {
+        let transport = DashboardIntegrationTransport()
+        let model = makeModel(clock: DashboardIntegrationClock(), transport: transport, gate: StepGates())
+        await transport.setContainerReplies([
+            "[]", composeRows([("worker", "demo", "compose.yaml")]),
+            composeRows([("worker", "demo", "overridden.yaml")]),
+        ])
+        await model.refreshContainers()
+        let revision = model.stackRefreshRevision
+        let epoch = model.inventoryEpoch
+        await model.refreshContainers()
+        #expect(model.inventoryEpoch == epoch)
+        #expect(model.allStacks.map(\.name) == ["demo"])
+        #expect(model.stackRefreshRevision > revision)
+
+        let beforeFileChange = model.stackRefreshRevision
+        await model.refreshContainers()
+        #expect(model.allStacks.first?.fileURL.lastPathComponent == "overridden.yaml")
+        #expect(model.stackRefreshRevision > beforeFileChange)
+    }
+
+    @Test func reorderedContainersWithConflictingConfigFilesKeepStackIdentity() async {
+        let transport = DashboardIntegrationTransport()
+        let model = makeModel(clock: DashboardIntegrationClock(), transport: transport, gate: StepGates())
+        let front = ("front", "demo", "front.yaml")
+        let back = ("back", "demo", "back.yaml")
+        await transport.setContainerReplies([composeRows([front, back]), composeRows([back, front])])
+        await model.refreshContainers()
+        let ids = model.allStacks.map(\.id)
+        let revision = model.stackRefreshRevision
+        await model.refreshContainers()
+        #expect(ids.count == 1)
+        #expect(model.allStacks.map(\.id) == ids)
+        #expect(model.stackRefreshRevision == revision)
+    }
+
+    @Test func failedContainerAndVolumeListsMakeDiskBreakdownUnknown() async {
+        let transport = DashboardIntegrationTransport()
+        let disk = DashboardDiskCoordinator {
+            let payload = #"""
+                {"LayersSize":0,"Containers":[{"Id":"worker","Names":["/worker"],"SizeRw":2048}],
+                 "Volumes":[{"Name":"storage","UsageData":{"Size":4096}}]}
+                """#
+            return try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(payload.utf8))
+        }
+        let model = makeModel(
+            clock: DashboardIntegrationClock(), transport: transport, gate: StepGates(),
+            held: ["survivor": .init(bytes: 32)], disk: disk)
+        await transport.setContainerReplies([
+            #"[{"Id":"worker","Names":["/worker"],"State":"exited","Mounts":[]}]"#, "bad",
+        ])
+        await transport.setVolumeReplies([#"{"Volumes":[{"Name":"storage","Driver":"local"}]}"#, "bad"])
+        await model.refreshContainers()
+        await model.refreshImages()
+        await model.refreshVolumes()
+        await model.refreshNetworks()
+        await model.clusters.refresh()
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { disk.snapshot != nil && metrics.hasCurrentHost && metrics.hasCurrentBuilders }
+        let stopped = ResourceDashboardTarget.unused(.containers)
+        let unused = ResourceDashboardTarget.unused(.volumes)
+        let before = metrics.presentation(runtime: .running).disk.breakdown
+        #expect(before.first { $0.target == stopped }?.bytes == 2048)
+        #expect(before.first { $0.target == unused }?.bytes == 4096)
+
+        let offline = RuntimeState.offline("Fixture")
+        #expect(metrics.presentation(runtime: offline).strip?.detail?.contains("1 VM still runs") == true)
+        await model.refreshContainers()
+        #expect(metrics.presentation(runtime: offline).strip?.detail == "Fixture")
+        await model.refreshVolumes()
+        let failed = metrics.presentation(runtime: .running).disk.breakdown
+        #expect(failed.first { $0.target == stopped }?.note?.contains("Stopped unknown") == true)
+        #expect(failed.first { $0.target == unused }?.note?.contains("Unused unknown") == true)
+    }
+
+    @Test(arguments: [false, true])
+    func rootChangesResetStatsAndInspectExactlyOnce(firstRootMissing: Bool) async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = makeModel(clock: clock, transport: transport, gate: StepGates(), held: [:])
+        let root = firstRootMissing ? "status stopped" : "status running\npaths.appRoot /fixture/first"
+        model.steps.systemStatus = { _ in root }
+        await transport.setContainerReplies([composeRows([("worker", "demo", "compose.yaml")])])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.round?.measurements.count == 1 && metrics.sizes.count == 1 }
+        let priorRound = try #require(metrics.round?.id)
+        #expect(await transport.statsCount == 1)
+        #expect(await transport.inspectCount == 1)
+        await clock.advance(1)
+        model.steps.systemStatus = { _ in "status running\npaths.appRoot /fixture/second" }
+        _ = await model.systemStatusOutput()
+        #expect(metrics.round?.id != priorRound)
+        guard metrics.round?.id != priorRound else { return }
+        await awaitDashboardValue { metrics.round?.measurements.count == 1 && metrics.sizes.count == 1 }
+        #expect(metrics.round?.cpuCores == nil)
+        #expect(await transport.statsCount == 2)
+        #expect(await transport.inspectCount == 2)
+    }
+
+    @Test func coldLaunchSamplesFirstContainerListWithoutLosingAnInterval() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let names = (1...6).map { "worker-\($0)" }
+        let held = Dictionary(
+            uniqueKeysWithValues: names.map {
+                ($0, DashboardHeldVM(bytes: 64, startIdentity: "pid-\($0)"))
+            })
+        let model = makeModel(clock: clock, transport: transport, gate: StepGates(), held: held)
+        let root = FileManager.default.temporaryDirectory
+        model.steps.systemStatus = { _ in "status running\npaths.appRoot \(root.path)" }
+        model.applyState(socketResponds: false)
+        let rows = names.map {
+            #"{"Id":"\#($0)","Names":["/\#($0)"],"State":"running"}"#
+        }.joined(separator: ",")
+        await transport.setContainerReplies(["[\(rows)]"])
+        for gate in ["containers-1", "list", "networks"] { await transport.gates.hold(gate) }
+
+        let admitted = model.admit(.start, origin: .launch)
+        let launch = Task { await model.execute(.start, admitted) }
+        let start = clock.now
+        model.setResourceDashboardVisible(true)
+        defer {
+            model.setResourceDashboardVisible(false)
+            Task {
+                for gate in ["containers-1", "list", "networks"] { await transport.gates.release(gate) }
+            }
+        }
+        let metrics = model.dashboardMetrics
+        await transport.gates.waitUntilEntered("containers-1")
+        await awaitDashboardValue { metrics.hasCurrentHost && metrics.runtime.canReadSocket }
+        let beforeList = metrics.presentation(runtime: .running)
+        #expect(beforeList.running.map(\.name) == ["Other VMs"])
+        #expect(metrics.targets.isEmpty)
+        #expect(!metrics.hasCurrentBuilders)
+        #expect(await transport.statsCount == 0)
+        await clock.waitForSleeper(at: start + .seconds(5))
+
+        await clock.advance(1)
+        let firstListTime = clock.now
+        await transport.gates.release("containers-1")
+        await transport.gates.waitUntilEntered("networks")
+        await awaitDashboardValue { metrics.targets.count == 6 && metrics.sizes.count == 6 }
+        await awaitDashboardValue { metrics.round != nil }
+        let beforeTick = try #require(metrics.round)
+        let keptSamples = beforeTick.measurements.values.count { $0.stats != nil }
+        #expect(keptSamples == 6)
+        #expect(await transport.statsCount == 6)
+
+        await transport.gates.release("list")
+        await awaitDashboardValue { metrics.hasCurrentBuilders }
+        await transport.gates.release("networks")
+        #expect(await launch.value == .completed(true))
+        if keptSamples == 0 {
+            await clock.waitForSleeper(at: start + .seconds(5), count: 2)
+            await clock.advance(4)
+            await awaitDashboardValue { metrics.round?.measurements.values.count { $0.stats != nil } == 6 }
+        }
+        let firstKeptAt = clock.now
+        #expect(firstKeptAt == firstListTime)
+        #expect(metrics.round?.cpuCores == nil)
+        let sampled = metrics.presentation(runtime: .running)
+        #expect(sampled.budgets?.cpu.statusText == "Measuring")
+        #expect(
+            sampled.running.allSatisfy {
+                $0.cpuText == "Measuring" && $0.transferText(.network) == "—" && $0.transferText(.io) == "—"
+            })
+        await clock.waitForSleeper(at: firstKeptAt + .seconds(5))
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        #expect(clock.now - firstListTime == .seconds(5))
+        #expect(metrics.round?.measurements.values.allSatisfy { $0.rates.cpuCores == 0.39 } == true)
+        #expect(await transport.inspectCount == 6)
+        #expect(await transport.statsCount == 12)
+    }
+
+    private func serviceStatus(_ name: String) -> ComposeServiceStatus {
+        .init(name: name, state: "running", health: nil, publishedPorts: [], isRunning: true)
+    }
+
+    private func composeRows(_ containers: [(id: String, project: String, file: String)]) -> String {
+        let rows = containers.map { id, project, file in
+            #"""
+            {"Id":"\#(id)","Names":["/\#(id)"],"State":"running","Labels":{
+              "com.docker.compose.project":"\#(project)",
+              "com.docker.compose.project.config_files":"/fixture/\#(file)"}}
+            """#
+        }
+        return "[" + rows.joined(separator: ",") + "]"
     }
 
     private static let heldWorkers: [String: DashboardHeldVM] = [

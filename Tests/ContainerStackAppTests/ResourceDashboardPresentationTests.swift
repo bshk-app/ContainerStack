@@ -29,9 +29,9 @@ struct ResourceDashboardPresentationTests {
         #expect(first.cpuText == "Measuring")
         let second = try api(.second)
         #expect(second.memoryText == "604 MB / 1 GB")
-        #expect(second.cpuText.isEmpty)
-        #expect(second.transferText(.network).isEmpty)
-        #expect(second.transferText(.io).isEmpty)
+        #expect(second.cpuText == "Measuring")
+        #expect(second.transferText(.network) == "—")
+        #expect(second.transferText(.io) == "—")
         let cluster = try #require(ResourceDashboardFixture.busy.state.running.first { $0.name == "dev" })
         #expect(cluster.transferText(.network) == "Not measured")
         let networkLabel = cluster.transferText(.network) as NSString

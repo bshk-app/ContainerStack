@@ -127,11 +127,12 @@ public actor DashboardSampler {
             ageHistory(at: time)
             if !history.isEmpty { appendPoint(at: time, cores: nil) }
         }
-        if lifecycleChanged {
+        if lifecycleChanged || targets.isEmpty {
             ticker?.cancel()
             ticker = nil
-            startTicker()
         }
+        if targets.isEmpty { nextTick = nil }
+        startTicker()
     }
 
     public func rounds() -> AsyncStream<DashboardRound> {
@@ -155,7 +156,7 @@ public actor DashboardSampler {
 
     func sample() async -> DashboardRound? {
         let started = now()
-        guard visible, socketAvailable, let runtime, settling == nil, !Task.isCancelled,
+        guard visible, socketAvailable, let runtime, !targets.isEmpty, settling == nil, !Task.isCancelled,
             nextTick.map({ started >= $0 }) ?? true
         else { return nil }
 
@@ -187,7 +188,9 @@ public actor DashboardSampler {
     }
 
     private func startTicker() {
-        guard visible, socketAvailable, runtime != nil, observerID != nil else { return }
+        guard ticker == nil, visible, socketAvailable, runtime != nil, observerID != nil, !targets.isEmpty else {
+            return
+        }
         ticker = Task { [weak self, sleepUntil] in
             while !Task.isCancelled, let wake = await self?.tickAndPublish() {
                 do { try await sleepUntil(wake) } catch { return }

@@ -132,7 +132,7 @@ struct ResourceDashboardBudgets: Sendable {
         var points: [ChartPoint] = []
         var hasSample = false
 
-        var statusText: String { hasSample ? "No data" : "Measuring" }
+        var statusText: String { hasSample ? "No data" : DashboardCopy.measuring }
         var uncountedVMs: [String] { used == nil ? [] : missing }
     }
 
@@ -314,11 +314,11 @@ struct ResourceDashboardRow: Identifiable, Sendable {
 
     var cpuText: String {
         switch stats {
-        case .measuring: "Measuring"
+        case .measuring: DashboardCopy.measuring
         case .failed: "No data"
         case .helper: "—"
         case .unmatched: "Not measured"
-        case .measured: cpu.map { (partialCPU ? "≥ " : "") + String(format: "%.2f", $0) } ?? ""
+        case .measured: cpu.map { (partialCPU ? "≥ " : "") + String(format: "%.2f", $0) } ?? DashboardCopy.measuring
         }
     }
 
@@ -345,11 +345,10 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     }
 
     func transferText(_ column: ResourceDashboardColumns) -> String {
-        guard stats != .measuring else { return "" }
         let value = column == .io ? io : network
         if stats == .measured, let value { return value.shortPrefix + ResourceDashboardFormat.rate(value.bytes) }
-        if column == .network, networkUnmeasured { return "Not measured" }
-        return stats == .measured ? "" : "—"
+        if column == .network, networkUnmeasured, cpu != nil { return "Not measured" }
+        return "—"
     }
 
     func help(columns: [ResourceDashboardColumns]) -> String {

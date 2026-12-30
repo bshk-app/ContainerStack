@@ -45,9 +45,13 @@ struct DashboardWiringReviewTests {
             DashboardStats.self, from: Data(#"{"id":"worker","read":"2026-12-30T00:00:00.000000000Z"}"#.utf8))
         model.publishRound(round([vm: .init(stats: stats, rates: .unavailable, retryAt: nil)]))
         #expect(model.presentation(runtime: .running).budgets?.cpu.statusText == "Measuring")
-        #expect(model.presentation(runtime: .running).running.first?.cpuText == "")
+        let baseline = model.presentation(runtime: .running).running.first
+        #expect(baseline?.cpuText == "Measuring")
+        #expect(baseline?.stats == .measured)
         model.publishRound(round([vm: .init(stats: nil, rates: .unavailable, retryAt: nil)]))
-        #expect(model.presentation(runtime: .running).running.first?.cpuText == "Measuring")
+        let pending = model.presentation(runtime: .running).running.first
+        #expect(pending?.cpuText == "Measuring")
+        #expect(pending?.stats == .measuring)
         model.publishRound(round([vm: .init(stats: nil, rates: .unavailable, retryAt: .now)]))
         let failed = model.presentation(runtime: .running)
         #expect(failed.budgets?.cpu.statusText == "No data")

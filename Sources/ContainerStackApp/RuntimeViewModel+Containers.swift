@@ -89,6 +89,7 @@ extension RuntimeViewModel {
         do {
             let fetched = try await client.listContainers(all: true)
             guard acceptListSuccess(.containers, epoch: epoch, started: started) else { return }
+            let previousCompose = Self.composeContainerStates(containers)
             containers = fetched
             // The Stacks list is built from these: Compose labels every container it creates with its
             // project, working directory and config files, so a project started outside the app is
@@ -101,6 +102,7 @@ extension RuntimeViewModel {
             dashboardListCompleted(.containers, epoch: epoch, ids: Set(containers.map(\.id)), started: started)
             if runtimeState.isHealthy,
                 firstListInEpoch || discoveredStackIDs(previousProjects) != discoveredStackIDs(discoveredProjects)
+                    || previousCompose != Self.composeContainerStates(fetched)
             {
                 stackRefreshRevision &+= 1
             }
@@ -115,6 +117,20 @@ extension RuntimeViewModel {
             dashboardListCompleted(
                 .containers, epoch: epoch, ids: nil, started: started, failureMessage: containersErrorMessage)
         }
+    }
+
+    private struct ComposeContainerState: Hashable {
+        let project: String
+        let id: String
+        let state: String?
+    }
+
+    private static func composeContainerStates(_ containers: [DockerContainerSummary]) -> Set<ComposeContainerState> {
+        Set(
+            containers.compactMap { container in
+                guard let project = container.composeProject, !project.isEmpty else { return nil }
+                return ComposeContainerState(project: project, id: container.id, state: container.state)
+            })
     }
 
     private func discoveredStackIDs(_ projects: [DiscoveredComposeProject]) -> Set<UUID> {

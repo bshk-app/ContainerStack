@@ -124,12 +124,12 @@ struct DashboardViewBehaviorTests {
         failed.hasSample = true
         #expect(failed.statusText == "No data")
     }
-    @Test func firstReplyLeavesAllRatesBlank() {
+    @Test func firstReplyUsesPlaceholdersUntilRatesAreMeasured() {
         let row = ResourceDashboardRow(id: "vm", name: "vm", used: .init(bytes: 24))
         #expect(row.memoryText.contains("24 B"))
-        #expect(row.cpuText.isEmpty)
-        #expect(row.transferText(.network).isEmpty)
-        #expect(row.transferText(.io).isEmpty)
+        #expect(row.cpuText == "Measuring")
+        #expect(row.transferText(.network) == "—")
+        #expect(row.transferText(.io) == "—")
     }
     @Test func unknownAndNegativeSizesHaveNoQualifiers() {
         let item = ResourceDashboardDisk.Item(name: "size", bytes: nil, note: nil, target: nil)

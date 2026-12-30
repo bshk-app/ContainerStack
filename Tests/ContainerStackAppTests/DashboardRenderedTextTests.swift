@@ -116,6 +116,27 @@ struct DashboardRenderedTextTests {
         #expect(titled.help(columns: columns).contains(long))
     }
 
+    @Test func firstSampleDrawsMeasuringAndDashesInTheThreeRateCells() throws {
+        let row = ResourceDashboardRow(id: "worker", name: "worker", stats: .measured, used: .init(bytes: 100))
+        let measuring = ResourceDashboardRow(id: "waiting", name: "waiting", stats: .measuring)
+        #expect(row.cpuText == "Measuring")
+        for value in [row, measuring] {
+            #expect(value.transferText(.network) == "—")
+            #expect(value.transferText(.io) == "—")
+        }
+        let cpu = try renderOffscreen(table(row, columns: [.cpu], width: 104), scheme: .light)
+        #expect(try dashboardDrawsText("Measuring", in: cpu, fontSize: 13))
+        for column in [ResourceDashboardColumns.network, .io] {
+            let bitmap = try renderOffscreen(table(row, columns: [column], width: 108), scheme: .light)
+            #expect(try dashboardDrawsText("—", in: bitmap, fontSize: 13))
+        }
+        let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8), memory: .init(host: 8))
+        let state = ResourceDashboardState(layout: .busy(budgets), running: [row], disk: .init())
+        try captureDashboardReviewRender(
+            ResourceDashboardView(state: state, search: "", activate: { _ in }),
+            named: "first-sample-rate-cells", width: 890)
+    }
+
     private func table(
         _ row: ResourceDashboardRow, columns: [ResourceDashboardColumns], width: CGFloat = 744
     ) -> some View {

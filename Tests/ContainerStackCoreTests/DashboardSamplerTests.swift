@@ -63,6 +63,38 @@ struct DashboardSamplerTests {
         )
     }
 
+    @Test func firstTargetsDoNotInheritAnEmptyRoundDeadlineAndLaterJoinKeepsCadence() async throws {
+        let clock = DashboardTestClock()
+        let start = clock.now
+        let requests = DashboardTestRequests()
+        let vms = Set((1...6).map { Self.vm("worker-\($0)") })
+        let newcomer = Self.vm("new-worker")
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { target in
+                await requests.record(target)
+                let elapsed = Int((clock.now - start).components.seconds)
+                return Self.stats(target, at: Double(elapsed), cpu: UInt64(elapsed) * 100_000_000)
+            })
+        await sampler.configure(runtime: "runtime", visible: true, targets: [])
+        #expect(await sampler.sample() == nil)
+        clock.advance(1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: vms)
+        let first = try #require(await sampler.sample())
+        #expect(first.measurements.count == 6)
+        #expect(first.measurements.values.allSatisfy { $0.stats != nil && $0.rates.cpuCores == nil })
+
+        clock.advance(2)
+        await sampler.configure(runtime: "runtime", visible: true, targets: vms.union([newcomer]))
+        #expect(await sampler.sample() == nil)
+        #expect(await requests.counts[newcomer.target] == nil)
+        clock.advance(3)
+        let next = try #require(await sampler.sample())
+        for vm in vms { #expect(next.measurements[vm]?.rates.cpuCores == 0.1) }
+        #expect(next.measurements[newcomer]?.stats != nil)
+        #expect(next.measurements[newcomer]?.rates.cpuCores == nil)
+    }
+
     @Test
     func allTargetsTimeOutAndRecoverIndependentlyWithoutRetryStorm() async throws {
         let clock = DashboardTestClock()
@@ -294,10 +326,8 @@ struct DashboardSamplerTests {
         clock.advance(301)
         #expect(await sampler.sample() == nil)
         await sampler.configure(runtime: "second", visible: true, targets: [])
-        let empty = try #require(await sampler.sample())
-        #expect(empty.measurements.isEmpty)
-        #expect(empty.history.count == 1)
-        #expect(empty.history.last?.cores == nil)
+        #expect(await sampler.sample() == nil)
+        #expect(await sampler.history.isEmpty)
         #expect(await requests.counts[vm.target] == 65)
     }
 }

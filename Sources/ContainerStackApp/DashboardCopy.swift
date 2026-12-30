@@ -43,6 +43,7 @@ enum DashboardCopy {
         }
     }
 
+    static let measuring = "Measuring"
     static let sizeNotMeasured = "Not measured"
     static let helperCoverage = "DNS helpers: held memory only"
     static let helperSizeNote = "VM sizes and cstack doctor exclude each DNS helper’s 256 MB."

@@ -6,6 +6,7 @@ struct ClusterInventory {
     var clusters: [KubernetesCluster] = []
     var nodes: Set<String> = []
     var contexts: Set<String> = []
+    var nodeSummaries: [DockerContainerSummary] = []
 }
 
 @MainActor
@@ -95,6 +96,11 @@ final class ClusterSectionModel {
     }
 
     var names: Set<String> { Set(inventory.clusters.map(\.name)) }
+
+    var dashboardClusterInventory: (clusters: [KubernetesCluster], nodes: [DockerContainerSummary])? {
+        guard availability == .capable, inventoryError == nil else { return nil }
+        return (inventory.clusters, inventory.nodeSummaries)
+    }
 
     var rows: [ClusterRow] {
         let now = services.wallNow()

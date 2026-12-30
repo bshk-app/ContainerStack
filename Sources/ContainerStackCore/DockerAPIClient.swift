@@ -64,24 +64,6 @@ public struct DockerInfo: Codable, Equatable, Sendable {
     }
 }
 
-public struct DockerImageSummary: Codable, Equatable, Sendable {
-    public let id: String
-    public let repositoryTags: [String]?
-    public let size: Int64?
-    public let created: Int64?
-    public let architecture: String?
-    public let operatingSystem: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id = "Id"
-        case repositoryTags = "RepoTags"
-        case size = "Size"
-        case created = "Created"
-        case architecture = "Architecture"
-        case operatingSystem = "Os"
-    }
-}
-
 public struct DockerRunResult: Equatable, Sendable {
     public let containerID: String
     public let exitCode: Int
@@ -206,6 +188,8 @@ public struct DockerContainerSummary: Codable, Equatable, Sendable, Identifiable
     public let labels: [String: String]?
     public let ports: [DockerPort]?
     public let networkSettings: DockerNetworkSettings?
+    public private(set) var sizeRw: Int64?
+    public private(set) var mounts: [DockerNamedMount]?
 
     public var name: String {
         names?.first?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? id
@@ -250,6 +234,8 @@ public struct DockerContainerSummary: Codable, Equatable, Sendable, Identifiable
         case labels = "Labels"
         case ports = "Ports"
         case networkSettings = "NetworkSettings"
+        case sizeRw = "SizeRw"
+        case mounts = "Mounts"
     }
 }
 

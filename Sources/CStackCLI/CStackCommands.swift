@@ -126,10 +126,16 @@ extension CStackCLI {
 
     static func diskUsage(_ client: DockerAPIClient) async throws {
         let usage = try await client.diskUsage()
-        printRow("TYPE", "TOTAL", "SIZE")
-        printRow("Images", "\(usage.images.count)", ByteSize.formatted(usage.layersSize))
-        printRow("Containers", "\(usage.containers.count)", "—")
-        printRow("Volumes", "\(usage.volumes.count)", "—")
+        for row in diskUsageRows(usage) { print(row) }
+    }
+
+    static func diskUsageRows(_ usage: DockerDiskUsage) -> [String] {
+        [
+            row("TYPE", "TOTAL", "SIZE"),
+            row("Images", "\(usage.images.count)", ByteSize.formatted(usage.layersSize)),
+            row("Containers", "\(usage.containers.count)", "—"),
+            row("Volumes", "\(usage.volumes.count)", "—"),
+        ]
     }
 
     /// Mirrors `docker system prune`: volumes hold user data and are only removed with `--volumes`.
@@ -211,7 +217,15 @@ extension CStackCLI {
     }
 
     static func printRow(_ columns: String...) {
-        print(columns.joined(separator: "\t"))
+        print(row(columns))
+    }
+
+    private static func row(_ columns: String...) -> String {
+        row(columns)
+    }
+
+    private static func row(_ columns: [String]) -> String {
+        columns.joined(separator: "\t")
     }
 
     static func printUsage() {

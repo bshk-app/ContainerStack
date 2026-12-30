@@ -23,7 +23,8 @@ extension RuntimeViewModel {
                     let clusters = try KubernetesCluster.decodeList(Data(json.utf8))
                     let nodes = clusters.isEmpty ? [] : try await client.listClusterNodes()
                     return ClusterInventory(
-                        clusters: clusters, nodes: Set(nodes.map(\.name)), contexts: config.managedContexts())
+                        clusters: clusters, nodes: Set(nodes.map(\.name)), contexts: config.managedContexts(),
+                        nodeSummaries: nodes)
                 },
                 checkAPI: { cluster in
                     await ClusterAPIReady.check(

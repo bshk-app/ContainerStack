@@ -243,6 +243,18 @@ extension DockerAPIClient {
         try await decode(DockerDiskUsage.self, response: request(path: "/system/df"))
     }
 
+    public func dashboardDiskUsage() async throws -> DashboardDiskUsage {
+        try await decode(DashboardDiskUsage.self, response: dashboardRead(path: "/system/df", timeout: .seconds(60)))
+    }
+
+    public func dashboardBuilders() async throws -> [DockerContainerSummary] {
+        let filter = Self.queryEncoded(#"{"label":["com.apple.container.plugin=builder"]}"#)
+        return try await decode(
+            [DockerContainerSummary].self,
+            response: dashboardRead(path: "/containers/json?all=1&filters=\(filter)")
+        )
+    }
+
     public func pruneContainers() async throws -> DockerPruneResult {
         try await prune(path: "/containers/prune")
     }

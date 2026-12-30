@@ -1,0 +1,160 @@
+{
+  "BuildCache": [],
+  "Containers": [
+    {
+      "Command": "/usr/bin/buildkitd-entrypoint",
+      "Created": 1798478881,
+      "HostConfig": {
+        "NetworkMode": "default"
+      },
+      "Id": "0000000000000000000000000000000000000000000000000000000000000004",
+      "Image": "docker.io/moby/buildkit:buildx-stable-1",
+      "ImageID": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+      "Labels": {
+        "com.socktainer.anonymous-volumes": "[]",
+        "io.github.socktainer.creation-timestamp": "1798478881.289157"
+      },
+      "Mounts": [
+        {
+          "Destination": "/var/lib/buildkit",
+          "Driver": "local",
+          "Mode": "rw",
+          "Name": "buildx_buildkit_fixture_state",
+          "Propagation": "",
+          "RW": true,
+          "Source": "/Users/fixture/Library/Application Support/com.apple.container/volumes/buildx_buildkit_fixture_state/volume.img",
+          "Type": "volume"
+        }
+      ],
+      "Names": [
+        "/buildx_buildkit_fixture"
+      ],
+      "NetworkSettings": {},
+      "Platform": "linux",
+      "Ports": [],
+      "SizeRootFs": 460451840,
+      "SizeRw": 460451840,
+      "State": "exited",
+      "Status": "Exited (1) 1 day ago"
+    },
+    {
+      "Command": "docker-entrypoint.sh postgres",
+      "Created": 1798120756,
+      "HostConfig": {
+        "NetworkMode": "default"
+      },
+      "Id": "0000000000000000000000000000000000000000000000000000000000000005",
+      "Image": "docker.io/library/postgres:18-alpine",
+      "ImageID": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+      "Labels": {
+        "com.socktainer.anonymous-volumes": "[\"fixture-data\"]",
+        "io.github.socktainer.creation-timestamp": "1798120756.7709289",
+        "socktainer.port-bindings": "{\"5432\\/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"5498\"}]}"
+      },
+      "Mounts": [
+        {
+          "Destination": "/var/lib/postgresql",
+          "Driver": "local",
+          "Mode": "rw",
+          "Name": "fixture-data",
+          "Propagation": "",
+          "RW": true,
+          "Source": "/Users/fixture/Library/Application Support/com.apple.container/volumes/fixture-data/volume.img",
+          "Type": "volume"
+        }
+      ],
+      "Names": [
+        "/fixture-db"
+      ],
+      "NetworkSettings": {},
+      "Platform": "linux",
+      "Ports": [
+        {
+          "IP": "127.0.0.1",
+          "PrivatePort": 5432,
+          "PublicPort": 5498,
+          "Type": "tcp"
+        }
+      ],
+      "SizeRootFs": 545914880,
+      "SizeRw": 545914880,
+      "State": "exited",
+      "Status": "Exited (-1)"
+    }
+  ],
+  "Images": [
+    {
+      "Containers": 1,
+      "Created": 1796918205,
+      "Id": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+      "Labels": {},
+      "ParentId": "",
+      "RepoDigests": [],
+      "RepoTags": [
+        "docker.io/moby/buildkit:buildx-stable-1"
+      ],
+      "SharedSize": 0,
+      "Size": 107746075
+    },
+    {
+      "Containers": 2,
+      "Created": 1797387887,
+      "Id": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+      "Labels": {},
+      "ParentId": "",
+      "RepoDigests": [],
+      "RepoTags": [
+        "docker.io/library/postgres:18-alpine"
+      ],
+      "SharedSize": 0,
+      "Size": 120786700
+    },
+    {
+      "Containers": 0,
+      "Created": 0,
+      "Id": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+      "Labels": {
+        "org.opencontainers.image.source": "https://github.com/apple/containerization"
+      },
+      "ParentId": "",
+      "RepoDigests": [],
+      "RepoTags": [
+        "ghcr.io/apple/containerization/vminit:0.52.1"
+      ],
+      "SharedSize": 0,
+      "Size": 69407841
+    }
+  ],
+  "LayersSize": 14340816896,
+  "Volumes": [
+    {
+      "CreatedAt": "2026-12-24T13:59:16Z",
+      "Driver": "local",
+      "Labels": {
+        "com.apple.container.resource.anonymous": "",
+        "com.docker.volume.anonymous": ""
+      },
+      "Mountpoint": "/Users/fixture/Library/Application Support/com.apple.container/volumes/fixture-data/volume.img",
+      "Name": "fixture-data",
+      "Options": {},
+      "Scope": "local",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 133402624
+      }
+    },
+    {
+      "CreatedAt": "2026-12-28T17:28:01Z",
+      "Driver": "local",
+      "Labels": {},
+      "Mountpoint": "/Users/fixture/Library/Application Support/com.apple.container/volumes/buildx_buildkit_fixture_state/volume.img",
+      "Name": "buildx_buildkit_fixture_state",
+      "Options": {},
+      "Scope": "local",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 3077509120
+      }
+    }
+  ]
+}

@@ -211,9 +211,10 @@ struct DashboardLiveMetricsTests {
         defer { hide(model) }
         await awaitDashboardValue { !model.sizes.isEmpty }
         #expect(await transport.inspectCount == 1)
+        await transport.setInspectReplies([.limit(1_073_741_824)], for: "worker")
         model.refresh()
         #expect(model.sizes.isEmpty)
-        await transport.gates.waitUntilEntered("inspect", count: 2, within: .seconds(8))
+        await awaitDashboardValue { model.sizes.values.contains(.known(1_073_741_824)) }
         #expect(await transport.inspectCount == 2)
     }
 
@@ -438,12 +439,15 @@ actor DashboardIntegrationTransport: DockerAPITransport {
     }
     private var inspectReplies: [String: [InspectReply]] = [:]
     private var builderPresent = false
+    private var includesFileCache = true
     private var samples = 0
     private(set) var inspectCount = 0
     var statsCount: Int { samples }
     let gates = StepGates()
 
     func setInspectReplies(_ replies: [InspectReply], for id: String) { inspectReplies[id] = replies }
+
+    func useLegacyMemoryStats() { includesFileCache = false }
 
     func setBuilderPresent() { builderPresent = true }
 
@@ -476,12 +480,13 @@ actor DashboardIntegrationTransport: DockerAPITransport {
             let seconds = String(format: "%02d", samples * 5)
             let cpu = samples * samples * 650_000_000
             let bytes = samples * 2_500_000
+            let cache = includesFileCache ? #","stats":{"file":268435456}"# : ""
             return reply(
                 body:
                     """
                     {"id":"worker","read":"2026-12-30T00:00:\(seconds).000000000Z",
                       "cpu_stats":{"cpu_usage":{"total_usage":\(cpu)}},
-                      "memory_stats":{"usage":1073741824,"stats":{"file":268435456}},
+                      "memory_stats":{"usage":1073741824\(cache)},
                       "networks":{"eth0":{"rx_bytes":\(bytes),"tx_bytes":0}},
                       "blkio_stats":{"io_service_bytes_recursive":[{"op":"Read","value":\(bytes)},{"op":"Write","value":0}]}}
                     """)

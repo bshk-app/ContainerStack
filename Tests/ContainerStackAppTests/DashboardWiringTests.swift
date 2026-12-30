@@ -228,14 +228,14 @@ struct DashboardWiringTests {
             disk.setVisible(false)
 
             let state: ResourceDashboardState
-            if frame == .busy {
-                state = try await sampleBusyFrame(usage, disk: disk)
+            if frame.isBusy {
+                state = try await sampleBusyFrame(usage, disk: disk, legacyMemory: frame == .legacyBusy)
             } else {
                 state = try await sampleQuietFrame(frame, usage: usage, disk: disk)
             }
             #expect(state.sections == frame.sections)
-            #expect(state.disk.total == (frame == .busy || frame == .offline ? 9_600_000_000 : 7_700_000_000))
-            #expect(state.disk.freeText == (frame == .busy ? "112 GB free of 994 GB" : "31 GB free of 994 GB"))
+            #expect(state.disk.total == (frame.isBusy || frame == .offline ? 9_600_000_000 : 7_700_000_000))
+            #expect(state.disk.freeText == (frame.isBusy ? "112 GB free of 994 GB" : "31 GB free of 994 GB"))
             let imageNote = state.disk.kinds.first { $0.name == "Images" }?.note
             #expect(imageNote == frame.imageNote)
             for scheme in [ColorScheme.dark, .light] {
@@ -248,7 +248,7 @@ struct DashboardWiringTests {
 
     private func renderDiskUsage(_ frame: Frame) throws -> DashboardDiskUsage {
         let containers =
-            frame == .busy || frame == .offline
+            frame.isBusy || frame == .offline
             ? """
             [{"Id":"worker","Names":["/worker"],"Image":"alpine:latest","ImageID":"sha256:alpine",
               "State":"running","Mounts":[],"SizeRw":1900000000}]
@@ -263,7 +263,8 @@ struct DashboardWiringTests {
             from: Data(
                 """
                 {"LayersSize":4900000000,"Images":\(images),"Containers":\(containers),
-                 "Volumes":[{"Name":"database","Driver":"local","UsageData":{"Size":2800000000,"RefCount":0}}]}
+                 "Volumes":[{"Name":"project-backups-for-an-application-with-a-long-database-volume-name",
+                    "Driver":"local","UsageData":{"Size":2800000000,"RefCount":0}}]}
                 """.utf8))
     }
 
@@ -308,11 +309,12 @@ struct DashboardWiringTests {
     }
 
     private func sampleBusyFrame(
-        _ usage: DashboardDiskUsage, disk: DashboardDiskCoordinator
+        _ usage: DashboardDiskUsage, disk: DashboardDiskCoordinator, legacyMemory: Bool
     ) async throws -> ResourceDashboardState {
         let clock = DashboardIntegrationClock()
         let status = DashboardIntegrationStatus()
         let transport = DashboardIntegrationTransport()
+        if legacyMemory { await transport.useLegacyMemoryStats() }
         let metrics = DashboardMetricsModel(
             socketPath: "/fixture/dashboard.sock", transport: transport,
             sources: .init(
@@ -340,6 +342,7 @@ struct DashboardWiringTests {
         }
         let state = metrics.presentation(runtime: .running)
         #expect(state.budgets?.cpu.used ?? 0 > 0)
+        #expect(state.showsCache != legacyMemory)
         #expect(state.running.first?.size == .known(2 * 1024 * 1024 * 1024))
         return state
     }
@@ -382,11 +385,15 @@ struct DashboardWiringTests {
     }
 
     private enum Frame: String, CaseIterable {
-        case busy, idle, helpers, offline
+        case busy
+        case legacyBusy = "busy-legacy"
+        case idle, helpers, offline
+
+        var isBusy: Bool { self == .busy || self == .legacyBusy }
 
         var imageNote: String? {
             switch self {
-            case .busy: nil
+            case .busy, .legacyBusy: nil
             case .idle: "1 of 1 unused"
             case .helpers: "1 of 2 unused"
             case .offline: "Unused unknown"
@@ -395,7 +402,7 @@ struct DashboardWiringTests {
 
         var sections: [ResourceDashboardState.Section] {
             switch self {
-            case .busy: [.budgets, .running, .disk]
+            case .busy, .legacyBusy: [.budgets, .running, .disk]
             case .idle: [.status, .disk, .stopped]
             case .helpers: [.status, .helpers, .disk, .stopped]
             case .offline: [.status, .disk]

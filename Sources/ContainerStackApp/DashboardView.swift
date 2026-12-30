@@ -284,7 +284,7 @@ struct DashboardView: View {
         let clusters = model.clusters.dashboardClusterInventory?.clusters ?? []
         let inventory = DashboardRouting.Inventory(
             containerIDs: Set(model.containers.map(\.id)),
-            stackIDs: Dictionary(model.allStacks.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first }),
+            stackIDs: DashboardRouting.stackIDs(model.allStacks),
             clusterNodes: Dictionary(
                 clusters.map { ($0.name, Set($0.nodes.map(\.name))) }, uniquingKeysWith: { first, _ in first }),
             networkIDs: Set(model.networks.map(\.id)), volumeNames: Set(model.volumes.map(\.name)))

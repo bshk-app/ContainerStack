@@ -28,8 +28,15 @@ extension DashboardMetricsModel {
             canReclaim: canReclaim, coverage: coverage(accounting))
         guard let accounting else { return result }
         result.hasCompleteTotal = accounting.total != nil
-        result.kinds = kindItems(accounting, unusedImages: unusedImages)
-        result.breakdown = busy ? unusedItems(accounting) : result.kinds
+        let kinds = kindItems(accounting, unusedImages: unusedImages)
+        result.kinds =
+            busy
+            ? kinds.map { item in
+                var budget = item
+                budget.note = nil
+                return budget
+            } : kinds
+        result.breakdown = busy ? unusedItems(accounting) : kinds
         result.largest = accounting.largest.map { item in
             let target: ResourceDashboardTarget =
                 switch item.kind {
@@ -45,8 +52,8 @@ extension DashboardMetricsModel {
         _ accounting: DashboardDiskAccounting, unusedImages: DashboardReferenceInventory.ImageCount?
     ) -> [ResourceDashboardDisk.Item] {
         let images = unusedImages.map { "\($0.unused) of \($0.total) unused" } ?? "Unused unknown"
-        let stopped = accounting.stoppedContainers.bytes.map { "\(ResourceDashboardFormat.compactDisk($0)) stopped" }
-        let volumes = accounting.unusedVolumes.bytes.map { "\(ResourceDashboardFormat.compactDisk($0)) unused" }
+        let stopped = subtotalNote(accounting.stoppedContainers, label: "stopped")
+        let volumes = subtotalNote(accounting.unusedVolumes, label: "unused")
         return [
             item(
                 "Builder", accounting.builders, note: accounting.buildersStopped == true ? "Stopped" : nil,
@@ -56,6 +63,10 @@ extension DashboardMetricsModel {
                 "Containers", accounting.containers, note: stopped ?? "Stopped unknown", target: .diskKind(.containers)),
             item("Volumes", accounting.volumes, note: volumes ?? "Unused unknown", target: .diskKind(.volumes)),
         ]
+    }
+
+    private func subtotalNote(_ subtotal: DashboardDiskSubtotal, label: String) -> String? {
+        subtotal.bytes.map { "\(subtotal.complete ? "" : "≥ ")\(ResourceDashboardFormat.compactDisk($0)) \(label)" }
     }
 
     private func unusedItems(_ accounting: DashboardDiskAccounting) -> [ResourceDashboardDisk.Item] {

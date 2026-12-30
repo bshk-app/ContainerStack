@@ -40,6 +40,10 @@ final class DashboardMetricsModel {
         }
     }
 
+    private enum InitialSampling {
+        case status, scan, ready
+    }
+
     let disk: DashboardDiskCoordinator
     let sources: Sources
     let diskClockOrigin: ContinuousClock.Instant
@@ -50,6 +54,8 @@ final class DashboardMetricsModel {
     private(set) var isResourceDashboardVisible = false
     private(set) var inventory = DashboardMetricsInventory()
     private(set) var host: DashboardHostMetrics?
+    private(set) var hasCurrentHost = false
+    private(set) var hasCurrentBuilders = false
     private(set) var builders: [DockerContainerSummary]?
     private(set) var capacity: DashboardDiskCapacity.Space?
     private(set) var round: DashboardRound?
@@ -60,6 +66,9 @@ final class DashboardMetricsModel {
     private var builderDue: ContinuousClock.Instant?
     private var builderRequested = false
     private var generation = 0
+    private var initialSampling = InitialSampling.ready
+    private var inspectRevision = 0
+    @ObservationIgnored private var readyInspectionRevision = 0
     private var diskCapacity = DashboardDiskCapacity()
     private var recordedDiskTime: Date?
     @ObservationIgnored private var probe: (() async -> Void)?
@@ -109,12 +118,14 @@ final class DashboardMetricsModel {
     func setHost(_ host: DashboardHostMetrics?) {
         let previous = targets
         self.host = host
+        hasCurrentHost = host != nil
         if targets != previous { configureSampling() }
     }
 
     func setBuilders(_ builders: [DockerContainerSummary]?) {
         let previous = targets
         self.builders = builders
+        hasCurrentBuilders = builders != nil
         if targets != previous { configureSampling() }
     }
 
@@ -125,7 +136,10 @@ final class DashboardMetricsModel {
         guard visible != isResourceDashboardVisible else { return }
         isResourceDashboardVisible = visible
         disk.setVisible(visible)
+        hasCurrentHost = false
+        hasCurrentBuilders = false
         if visible {
+            initialSampling = .status
             self.probe = probe
             self.latestStatus = latestStatus
             forceStatus()
@@ -152,8 +166,11 @@ final class DashboardMetricsModel {
             hostTask = nil
             builderDue = nil
             builders = nil
+            hasCurrentBuilders = false
             round = nil
             if changedIdentity || changedSocket {
+                initialSampling = isResourceDashboardVisible ? .status : .ready
+                hasCurrentHost = false
                 host = nil
                 liveRoot = nil
                 acceptedStatusStart = nil
@@ -182,6 +199,11 @@ final class DashboardMetricsModel {
     func refresh() {
         guard isResourceDashboardVisible else { return }
         disk.refresh()
+        sizes.removeAll()
+        inspectBackoff.removeAll()
+        inspectRevision += 1
+        cancelInspects()
+        configureSampling()
         forceStatus()
         requestBuilders()
     }
@@ -200,6 +222,10 @@ final class DashboardMetricsModel {
             setHost(nil)
             hostTask?.cancel()
             hostTask = nil
+        }
+        if initialSampling == .status {
+            initialSampling = root == nil ? .ready : .scan
+            if root == nil { configureSampling() }
         }
         updateDiskRuntime()
         scanHost()
@@ -245,6 +271,11 @@ final class DashboardMetricsModel {
                 receiveStatus(observed)
             }
             needsFollowUp = generation != current || (requiredStatusStart != nil && requiredStatusStart != trigger)
+            if generation == current, !Task.isCancelled, !needsFollowUp, initialSampling == .status {
+                initialSampling = .ready
+                configureSampling()
+                scanHost()
+            }
         }
     }
 
@@ -264,7 +295,7 @@ final class DashboardMetricsModel {
     }
 
     private func scanHost() {
-        guard isResourceDashboardVisible, hostTask == nil else { return }
+        guard isResourceDashboardVisible, initialSampling != .status, hostTask == nil else { return }
         let now = generation
         let root = liveRoot
         let regularNames = inventory.nativeNames.union((builders ?? []).map(\.name))
@@ -287,7 +318,13 @@ final class DashboardMetricsModel {
             hostTask = nil
             diskCapacity = space.0
             capacity = space.1
-            setHost(scanned)
+            if initialSampling == .scan {
+                initialSampling = .ready
+                setHost(scanned)
+                configureSampling()
+            } else {
+                setHost(scanned)
+            }
         }
     }
 
@@ -318,6 +355,10 @@ final class DashboardMetricsModel {
         }
     }
 
+    func publishRound(_ round: DashboardRound) {
+        self.round = round
+    }
+
     private func observeRounds() {
         let sampler = sampler
         sampleTask = Task { [weak self] in
@@ -327,14 +368,15 @@ final class DashboardMetricsModel {
                 guard await sampler.isCurrent(round), isResourceDashboardVisible,
                     round.runtime == runtime.identity, runtime.canReadSocket, !Task.isCancelled
                 else { continue }
-                self.round = round
+                self.publishRound(round)
             }
         }
     }
 
     private func configureSampling() {
-        let selected = isResourceDashboardVisible && runtime.canReadSocket
+        let selected = isResourceDashboardVisible && runtime.canReadSocket && initialSampling == .ready
         let identity = runtime.identity
+        let inspectIdentity = "\(identity):\(inspectRevision)"
         let targets = targets
         sizes = sizes.filter { targets.contains($0.key) }
         inspectBackoff = inspectBackoff.filter { targets.contains($0.key) }
@@ -347,14 +389,17 @@ final class DashboardMetricsModel {
             guard self?.samplingRevision == revision else { return }
             await sampler.configure(runtime: identity, visible: selected, targets: targets)
             guard self?.samplingRevision == revision else { return }
-            await inspect.configure(runtime: identity, visible: selected, targets: targets)
-            guard self?.samplingRevision == revision else { return }
-            self?.inspectTargets()
+            await inspect.configure(runtime: inspectIdentity, visible: selected, targets: targets)
+            guard let self, samplingRevision == revision else { return }
+            readyInspectionRevision = revision
+            inspectTargets()
         }
     }
 
     private func inspectTargets() {
-        guard isResourceDashboardVisible, runtime.canReadSocket else { return }
+        guard isResourceDashboardVisible, runtime.canReadSocket, initialSampling == .ready,
+            readyInspectionRevision == samplingRevision
+        else { return }
         let started = sources.now()
         for target in targets where shouldInspect(target, at: started) {
             let current = generation

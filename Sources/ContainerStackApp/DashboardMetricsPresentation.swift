@@ -15,7 +15,9 @@ extension DashboardMetricsModel {
         let count = consumers.runningVMCount
         let helperCount = consumers.runningHelperCount
         let rootKnown = host != nil
-        let idleConfirmed = runtime == .running && host?.complete == true && consumers.inventoryComplete
+        let idleConfirmed =
+            runtime == .running && hasCurrentHost && hasCurrentBuilders
+            && host?.complete == true && consumers.inventoryComplete
         let layout: ResourceDashboardState.Layout
         if !runtime.isHealthy {
             layout = .offline
@@ -102,8 +104,16 @@ extension DashboardMetricsModel {
         return ResourceDashboardBudgets(
             cpu: .init(
                 hostCores: sources.hostCores, used: metrics.cpuCores, missing: missing, points: points,
-                hasSample: round != nil),
+                hasSample: allStatsFailed),
             memory: memory)
+    }
+
+    private var allStatsFailed: Bool {
+        guard !targets.isEmpty, let round else { return false }
+        return targets.allSatisfy {
+            guard let sample = round.measurements[$0] else { return false }
+            return sample.stats == nil && sample.retryAt != nil
+        }
     }
 
     private static func commitmentWarning(_ commitment: DashboardMemory.Commitment) -> String? {
@@ -136,7 +146,7 @@ extension DashboardMetricsModel {
             return DashboardCopy.helpers(consumers.runningHelperCount, held: heldTotal(consumers))
         }
         guard runtime != .running else { return nil }
-        if case .offline = runtime, consumers.runningVMCount > 0, let held = heldTotal(consumers) {
+        if case .offline = runtime, hasCurrentHost, consumers.runningVMCount > 0, let held = heldTotal(consumers) {
             return .init(runtime: runtime, survivingVMs: DashboardCopy.survivors(consumers.runningVMCount, held: held))
         }
         return .init(runtime: runtime)
@@ -169,21 +179,28 @@ extension DashboardMetricsModel {
         let containerID = row.id.hasPrefix("container:") ? String(row.id.dropFirst("container:".count)) : nil
         let vm = targets.first { $0.target.expectedDockerID == containerID }
         let sample = vm.flatMap { round?.measurements[$0] }
-        let size = vm.flatMap { sizes[$0] } ?? metrics.configured.bytes.map(DashboardMemory.Size.known) ?? .unknown
+        let children = row.children.map {
+            projectRow(
+                $0, cluster: row.kind == .cluster ? row.name : nil,
+                stack: row.kind == .compose ? row.name : nil, stopped: stopped)
+        }
+        let guestChildren = zip(row.children, children)
+            .filter { $0.0.runningVMCount > $0.0.runningHelperCount }.map { $0.1 }
+        let configured = sizeForRow(row, vm: vm, guestChildren: guestChildren)
+        let size = configured.size
+        let isGroup = row.kind == .compose || (row.kind == .cluster && cluster == nil)
         var result = ResourceDashboardRow(
             id: row.id, name: row.name, subtitle: subtitle(row, cluster: cluster),
             target: rowTarget(row, cluster: cluster, containerID: containerID),
-            children: row.children.map {
-                projectRow(
-                    $0, cluster: row.kind == .cluster ? row.name : nil,
-                    stack: row.kind == .compose ? row.name : nil, stopped: stopped)
-            },
-            stats: statsState(row, sample: sample),
+            children: children, stats: statsState(row, sample: sample, guestChildren: guestChildren),
             cpu: metrics.cpuCores,
-            held: Self.value(metrics.heldBytes.flatMap(Int64.init(exactly:)), complete: metrics.heldComplete),
+            held: Self.value(
+                metrics.heldBytes.flatMap(Int64.init(exactly:)),
+                complete: metrics.heldComplete && (!isGroup || host?.complete == true)),
             heldUnreadable: row.runningVMCount > 0 && !metrics.heldComplete,
             used: Self.value(metrics.guest.usedBytes, complete: metrics.guest.usageComplete),
-            guestBar: metrics.guest.bar, size: size, network: Self.transfer(metrics.network),
+            guestBar: metrics.guest.bar, size: size, partialSize: configured.partial,
+            network: Self.transfer(metrics.network),
             networkUnmeasured: row.kind == .cluster, io: Self.transfer(metrics.block),
             partialCPU: !metrics.cpuComplete,
             nearLimit: row.children.isEmpty
@@ -207,16 +224,34 @@ extension DashboardMetricsModel {
         }
     }
 
+    private func sizeForRow(
+        _ row: DashboardConsumerRow, vm: DashboardVM?, guestChildren: [ResourceDashboardRow]
+    ) -> (size: DashboardMemory.Size, partial: Bool) {
+        if let vm { return (sizes[vm] ?? .unknown, false) }
+        guard !guestChildren.isEmpty else { return (.unknown, false) }
+        if guestChildren.allSatisfy({ $0.size == .withoutLimit }) { return (.withoutLimit, false) }
+        let subtotal = row.metrics.configured
+        guard let bytes = subtotal.bytes, bytes > 0 else { return (.unknown, false) }
+        return (.known(bytes), !subtotal.complete)
+    }
+
     private func statsState(
-        _ row: DashboardConsumerRow, sample: DashboardMeasurement?
+        _ row: DashboardConsumerRow, sample: DashboardMeasurement?, guestChildren: [ResourceDashboardRow]
     ) -> ResourceDashboardRow.Stats {
         switch row.kind {
         case .dnsHelper, .identifying: return .helper
         case .other: return .unmatched
         default:
-            if row.metrics.guest.usedBytes != nil || sample?.stats != nil { return .measured }
+            if row.runningVMCount > 0 && row.runningVMCount == row.runningHelperCount { return .helper }
+            if row.metrics.guest.usedBytes != nil || sample?.stats != nil
+                || guestChildren.contains(where: { $0.stats == .measured })
+            {
+                return .measured
+            }
             if row.runningVMCount == 0 { return .measured }
-            if sample?.retryAt != nil || (!row.children.isEmpty && round != nil) { return .failed }
+            if sample?.retryAt != nil || (!guestChildren.isEmpty && guestChildren.allSatisfy({ $0.stats == .failed })) {
+                return .failed
+            }
             return .measuring
         }
     }

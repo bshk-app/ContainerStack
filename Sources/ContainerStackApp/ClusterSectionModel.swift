@@ -98,7 +98,9 @@ final class ClusterSectionModel {
     var names: Set<String> { Set(inventory.clusters.map(\.name)) }
 
     var dashboardClusterInventory: (clusters: [KubernetesCluster], nodes: [DockerContainerSummary])? {
-        guard availability == .capable, inventoryError == nil else { return nil }
+        guard inventoryError == nil else { return nil }
+        if availability == .noClusterStart { return ([], []) }
+        guard availability == .capable else { return nil }
         return (inventory.clusters, inventory.nodeSummaries)
     }
 

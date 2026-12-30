@@ -327,9 +327,9 @@ struct DashboardWiringTests {
     private enum Frame: String, CaseIterable {
         case busy, idle, helpers, offline
 
-        var imageNote: String {
+        var imageNote: String? {
             switch self {
-            case .busy: "0 of 1 unused"
+            case .busy: nil
             case .idle: "1 of 1 unused"
             case .helpers: "1 of 2 unused"
             case .offline: "Unused unknown"

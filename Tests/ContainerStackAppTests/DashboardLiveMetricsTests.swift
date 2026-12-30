@@ -1,5 +1,6 @@
 import ContainerStackCore
 import Foundation
+import Observation
 import Synchronization
 import Testing
 
@@ -135,6 +136,90 @@ struct DashboardLiveMetricsTests {
         #expect(model.host?.held["worker"]?.bytes == 2)
     }
 
+    @Test(.timeLimit(.minutes(1))) func reentryWaitsForFreshEvidenceBeforeClaimingIdleOrSurvivors() {
+        let clock = DashboardIntegrationClock()
+        let model = makeModel(clock: clock, transport: DashboardIntegrationTransport())
+        let root = URL(fileURLWithPath: "/fixture/runtime")
+        model.setInventory(.init(containers: [], networks: [], clusters: [], nodes: []))
+        model.setBuilders([])
+        model.setHost(.init(root: root, held: [:], helpers: [], complete: true, missing: []))
+        let status = DashboardIntegrationStatus()
+        show(model, status: status, clock: clock)
+        hide(model)
+        show(model, status: status, clock: clock)
+        defer { hide(model) }
+        #expect(model.presentation(runtime: .running).budgets != nil)
+
+        hide(model)
+        model.setHost(.init(root: root, held: ["worker": .init(bytes: 64)], helpers: [], complete: true, missing: []))
+        show(model, status: status, clock: clock)
+        let offline = model.presentation(runtime: .offline("Fixture"))
+        #expect(model.host?.held["worker"]?.bytes == 64)
+        #expect(offline.strip?.detail == "Fixture")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func coldEntryUsesOneIdentityAndKeepsFirstBaseline() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let scan = StepGates()
+        await scan.hold("host")
+        let model = DashboardMetricsModel(
+            socketPath: "/fixture/dashboard.sock", transport: transport,
+            sources: .init(
+                now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
+                scan: { root, _ in
+                    await scan.pass("host")
+                    return .init(
+                        root: root, held: ["worker": .init(bytes: 64, startIdentity: "worker-pid")],
+                        helpers: [], complete: true, missing: [])
+                }, capacity: { _ in nil }))
+        let status = DashboardIntegrationStatus()
+        try configureWorker(model)
+        show(model, status: status, clock: clock)
+        defer {
+            hide(model)
+            Task { await scan.release("host") }
+        }
+        await scan.waitUntilEntered("host")
+        await awaitDashboardValue { model.builders != nil }
+        #expect(await transport.inspectCount == 0)
+        #expect(await transport.statsCount == 0)
+        await scan.release("host")
+        await awaitDashboardValue { model.sizes.values.contains(.known(2 * 1024 * 1024 * 1024)) }
+        await awaitDashboardValue { model.round?.measurements.values.first?.stats != nil }
+        #expect(await transport.inspectCount == 1)
+        #expect(await transport.statsCount == 1)
+        #expect(model.presentation(runtime: .running).budgets?.cpu.statusText == "Measuring")
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { model.round?.cpuCores != nil }
+        #expect(await transport.inspectCount == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func refreshInvalidatesInspectedSizesAndStartsAnotherInspect() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = makeModel(clock: clock, transport: transport)
+        try configureWorker(model)
+        let status = DashboardIntegrationStatus()
+        await status.removeRoot()
+        show(model, status: status, clock: clock)
+        defer { hide(model) }
+        await awaitDashboardValue { !model.sizes.isEmpty }
+        #expect(await transport.inspectCount == 1)
+        model.refresh()
+        #expect(model.sizes.isEmpty)
+        await transport.gates.waitUntilEntered("inspect", count: 2, within: .seconds(8))
+        #expect(await transport.inspectCount == 2)
+    }
+
+    private func configureWorker(_ model: DashboardMetricsModel) throws {
+        let worker = try JSONDecoder().decode(
+            DockerContainerSummary.self, from: Data(#"{"Id":"worker","Names":["/worker"],"State":"running"}"#.utf8))
+        model.setRuntime(.init(state: .running, executable: "/fixture/container"))
+        model.setInventory(.init(containers: [worker]))
+    }
+
     private func makeModel(
         clock: DashboardIntegrationClock, transport: DashboardIntegrationTransport
     ) -> DashboardMetricsModel {
@@ -175,7 +260,15 @@ actor DashboardIntegrationClock {
         let continuation: CheckedContinuation<Void, any Error>
     }
 
-    private let time = Mutex(ContinuousClock.now)
+    private let origin: ContinuousClock.Instant
+    private let time: Mutex<ContinuousClock.Instant>
+
+    init() {
+        let start = ContinuousClock.now
+        origin = start
+        time = Mutex(start)
+    }
+    let sleepArrivals = StepGates()
     private var sleepers: [UUID: Sleeper] = [:]
     nonisolated var now: ContinuousClock.Instant { time.withLock { $0 } }
 
@@ -195,6 +288,10 @@ actor DashboardIntegrationClock {
         sleepers.values.contains { $0.time == time }
     }
 
+    func waitForSleeper(at deadline: ContinuousClock.Instant, count: Int = 1) async {
+        await sleepArrivals.waitUntilEntered(String(describing: deadline - origin), count: count)
+    }
+
     func sleep(until deadline: ContinuousClock.Instant) async throws {
         let id = UUID()
         try await withTaskCancellationHandler {
@@ -202,6 +299,8 @@ actor DashboardIntegrationClock {
             guard deadline > now else { return }
             try await withCheckedThrowingContinuation { continuation in
                 sleepers[id] = .init(time: deadline, continuation: continuation)
+                let key = String(describing: deadline - origin)
+                Task { await sleepArrivals.pass(key) }
             }
         } onCancel: {
             Task { await self.cancel(id) }
@@ -237,6 +336,9 @@ actor DashboardIntegrationTransport: DockerAPITransport {
     private(set) var timeouts: [Duration?] = []
     private var builderPresent = false
     private var samples = 0
+    private(set) var inspectCount = 0
+    var statsCount: Int { samples }
+    let gates = StepGates()
 
     func setBuilderPresent() { builderPresent = true }
 
@@ -273,6 +375,8 @@ actor DashboardIntegrationTransport: DockerAPITransport {
                     """)
         }
         if path.hasSuffix("/containers/worker/json") {
+            inspectCount += 1
+            await gates.pass("inspect")
             return reply(body: #"{"Id":"worker","HostConfig":{"Memory":2147483648}}"#)
         }
         return reply(body: "{}", status: 404)
@@ -280,5 +384,24 @@ actor DashboardIntegrationTransport: DockerAPITransport {
 
     private func reply(body: String, status: Int = 200) -> Data {
         Data("HTTP/1.1 \(status) Fixture\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+    }
+}
+
+@MainActor
+func awaitDashboardValue(_ condition: () -> Bool) async {
+    while !Task.isCancelled {
+        let (events, continuation) = AsyncStream<Void>.makeStream()
+        if withObservationTracking(
+            condition,
+            onChange: {
+                continuation.yield()
+                continuation.finish()
+            })
+        {
+            continuation.finish()
+            return
+        }
+        var changes = events.makeAsyncIterator()
+        guard await changes.next() != nil else { return }
     }
 }

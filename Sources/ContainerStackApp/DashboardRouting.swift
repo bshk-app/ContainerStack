@@ -10,6 +10,10 @@ struct DashboardRouting {
         var volumeNames: Set<String> = []
     }
 
+    static func stackIDs(_ stacks: [ComposeStack]) -> [String: UUID] {
+        Dictionary(stacks.reversed().map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
+    }
+
     enum Selection: Equatable {
         case none
         case container(String)

@@ -42,8 +42,13 @@ struct DashboardHostMetrics: Sendable {
         let canonical = URL(fileURLWithPath: path, isDirectory: true)
         let mapped = Self.heldMetrics(scan)
         let helpers = try? await bundleReader.inventory(root: canonical, regularNames: regularNames, live: mapped.held)
-        return Self(
-            root: canonical, held: mapped.held, helpers: helpers,
+        return Self.project(scan, root: canonical, helpers: helpers)
+    }
+
+    static func project(_ scan: VMFootprintReader.Scan, root: URL, helpers: [DashboardHelperBundle]?) -> Self {
+        let mapped = heldMetrics(scan)
+        return .init(
+            root: root, held: mapped.held, helpers: helpers,
             complete: scan.issues.isEmpty && !mapped.hasUnverified, missing: mapped.missing)
     }
 

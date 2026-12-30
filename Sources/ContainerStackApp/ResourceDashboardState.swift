@@ -142,7 +142,7 @@ struct ResourceDashboardBudgets: Sendable {
 
         var coveredHeld: ResourceDashboardValue? {
             guard rootKnown, let held else { return nil }
-            return .init(bytes: held.bytes, partial: !missing.isEmpty)
+            return .init(bytes: held.bytes, partial: held.partial || !missing.isEmpty)
         }
 
         var heldUnavailable: String? {
@@ -257,6 +257,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
     var used: ResourceDashboardValue?
     var guestBar: DashboardMemory.GuestBar?
     var size: DashboardMemory.Size = .unknown
+    var partialSize = false
     var network: ResourceDashboardValue?
     var networkUnmeasured = false
     var io: ResourceDashboardValue?
@@ -304,7 +305,7 @@ struct ResourceDashboardRow: Identifiable, Sendable {
 
     private var sizeText: String {
         switch size {
-        case .known(let bytes): ResourceDashboardFormat.memory(bytes)
+        case .known(let bytes): (partialSize ? "≥ " : "") + ResourceDashboardFormat.memory(bytes)
         case .withoutLimit: "No limit"
         case .unknown: "—"
         }

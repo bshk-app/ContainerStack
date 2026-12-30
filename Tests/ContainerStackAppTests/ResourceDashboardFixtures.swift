@@ -54,6 +54,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
     private var idleState: ResourceDashboardState {
         var state = ResourceDashboardState(layout: .idle, disk: Self.disk(busy: false))
         state.stopped = Self.stopped(helpers: self == .helpers || self == .unavailableHelper)
+        state.stoppedSummary = DashboardCopy.stoppedSummary(containers: 10, builders: 1, clusters: 1)
         switch self {
         case .helpers, .unavailableHelper:
             state.layout = .helpers
@@ -161,7 +162,8 @@ enum ResourceDashboardFixture: String, CaseIterable {
     private func members() -> [Group] {
         [
             Group(
-                name: "shop", subtitle: "Stack · 5 containers", icon: .layers, target: .stack("shop"),
+                name: "shop", subtitle: DashboardCopy.runningStack(containers: 5, running: 5), icon: .layers,
+                target: .stack("shop"),
                 samples: [
                     Sample("api", 1.10, 604, 210, 1024, 1080, 1240, 85),
                     Sample("web", 0.42, 212, 95, 1024, 640, 980, 0),
@@ -170,7 +172,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
                     Sample("redis", 0.03, 48, 9, 512, 350, 45, 12),
                 ], helper: Self.helper("shop_default", held: 262), expanded: true),
             Group(
-                name: "analytics", subtitle: "Stack · 3 containers", icon: .layers,
+                name: "analytics", subtitle: DashboardCopy.runningStack(containers: 3, running: 3), icon: .layers,
                 target: .stack("analytics"),
                 samples: [
                     Sample("clickhouse", 0.64, 1331, 560, 2048, 2120, 320, 5400),
@@ -178,21 +180,21 @@ enum ResourceDashboardFixture: String, CaseIterable {
                     Sample("grafana", 0.04, 118, 60, 512, 470, 8, 0),
                 ], helper: Self.helper("analytics_default", held: 258), expanded: true),
             Group(
-                name: "dev", subtitle: "Cluster · 3 nodes", icon: .network, target: .cluster("dev"),
+                name: "dev", subtitle: DashboardCopy.runningCluster(nodes: 3), icon: .network, target: .cluster("dev"),
                 samples: [
                     Sample("dev-control-plane", 0.19, 1180, 610, 2048, 2090, 40, 210),
                     Sample("dev-worker", 0.09, 620, 480, 2048, 1480, 22, 30),
                     Sample("dev-worker2", 0.08, 590, 450, 2048, 1410, 20, 28),
                 ]),
             Group(
-                name: "mcp-catalog", subtitle: "1 VM, 3 sessions", icon: .container,
+                name: "mcp-catalog", subtitle: DashboardCopy.sharedVM(sessions: 3), icon: .container,
                 target: .container("mcp-catalog"), samples: [Sample("mcp-catalog", 0.01, 140, 65, 1024, 560, 1, 0)]),
             Group(
-                name: "buildx builder", subtitle: "held until it stops", icon: .package,
+                name: "buildx builder", subtitle: DashboardCopy.runningBuilder, icon: .package,
                 target: .container("buildx_buildkit_containerstack"),
                 samples: [Sample("buildx", 0, 47, 3880, 4096, 4200, 0, 0)]),
             Group(
-                name: "Image builder", subtitle: "Apple Container", icon: .package,
+                name: "Image builder", subtitle: DashboardCopy.runningBuilder, icon: .package,
                 target: .appleBuilder, samples: [Sample("buildkit", 0.05, 54, 15, 1024, 321, 0, 0)]),
         ]
     }
@@ -291,11 +293,11 @@ enum ResourceDashboardFixture: String, CaseIterable {
         }
         return [
             ResourceDashboardRow(
-                id: "cp-stub-e2e", name: "cp-stub-e2e", subtitle: "Stack · 0 of 7 containers running",
+                id: "cp-stub-e2e", name: "cp-stub-e2e", subtitle: DashboardCopy.runningStack(containers: 7, running: 0),
                 icon: .layers, target: .stack("cp-stub-e2e"),
                 children: [shop], held: shop.held),
             ResourceDashboardRow(
-                id: "app", name: "app", subtitle: "Stack · 0 of 1 container running",
+                id: "app", name: "app", subtitle: DashboardCopy.runningStack(containers: 1, running: 0),
                 icon: .layers, target: .stack("app"),
                 children: [app], held: app.held),
             proxy,
@@ -303,31 +305,34 @@ enum ResourceDashboardFixture: String, CaseIterable {
     }
 
     private static let otherVM = ResourceDashboardRow(
-        id: "other", name: "Other VMs", subtitle: "1 VM not in any list", icon: .container,
+        id: "other", name: "Other VMs", subtitle: DashboardCopy.otherVMs(1), icon: .container,
         stats: .unmatched, held: .init(bytes: mb(690)), otherVMs: [.init(id: "old-test", held: mb(690))])
 
     private static func stopped(helpers: Bool) -> [ResourceDashboardRow] {
         return [
             .init(
-                id: "cp-stub-e2e", name: "cp-stub-e2e", subtitle: "Stack", icon: .layers,
+                id: "cp-stub-e2e", name: "cp-stub-e2e", subtitle: DashboardCopy.stoppedKind(.compose), icon: .layers,
                 target: .stack("cp-stub-e2e"), contents: DashboardCopy.stoppedStack(count: 7, helperRuns: helpers),
                 disk: gb(3.6)),
             .init(
-                id: "app", name: "app", subtitle: "Stack", icon: .layers,
+                id: "app", name: "app", subtitle: DashboardCopy.stoppedKind(.compose), icon: .layers,
                 target: .stack("app"), contents: DashboardCopy.stoppedStack(count: 1, helperRuns: helpers),
                 disk: gb(0.753)),
             .init(
-                id: "letai-dev-postgres", name: "letai-dev-postgres", subtitle: "Container", icon: .container,
+                id: "letai-dev-postgres", name: "letai-dev-postgres", subtitle: DashboardCopy.stoppedKind(.standalone),
+                icon: .container,
                 target: .container("letai-dev-postgres"), contents: "pgvector:0.8.1-pg18-trixie", disk: gb(0.743)),
             .init(
-                id: "cpqueue-pg", name: "cpqueue-pg", subtitle: "Container", icon: .container,
+                id: "cpqueue-pg", name: "cpqueue-pg", subtitle: DashboardCopy.stoppedKind(.standalone),
+                icon: .container,
                 target: .container("cpqueue-pg"), contents: "postgres:18-alpine", disk: gb(0.546)),
             .init(
-                id: "buildx", name: "buildx builder", subtitle: "Builder", icon: .package,
-                target: .container("buildx_buildkit_containerstack"), contents: "1 container", disk: gb(0.482)),
+                id: "buildx", name: "buildx builder", subtitle: DashboardCopy.stoppedKind(.buildx), icon: .package,
+                target: .container("buildx_buildkit_containerstack"), contents: DashboardCopy.count(1, of: "container"),
+                disk: gb(0.482)),
             .init(
-                id: "demo", name: "demo", subtitle: "Cluster", icon: .network,
-                target: .cluster("demo"), contents: "1 node · v1.35.5"),
+                id: "demo", name: "demo", subtitle: DashboardCopy.stoppedKind(.cluster), icon: .network,
+                target: .cluster("demo"), contents: DashboardCopy.clusterContents(nodes: 1, version: "v1.35.5")),
         ]
     }
 
@@ -344,7 +349,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
                 note: busy ? nil : (stale ? "Stopped unknown" : "5.7 GB stopped"), target: .diskKind(.containers)),
             .init(
                 name: "Volumes", bytes: gb(busy ? 4.3 : 3.51),
-                note: busy ? nil : (stale ? "Unused unknown" : "1.0 GB unused"),
+                note: busy ? nil : (stale ? "Unused unknown" : "\(ResourceDashboardFormat.compactDisk(gb(1))) unused"),
                 target: .diskKind(.volumes)),
         ]
         let unused: [ResourceDashboardDisk.Item] = [

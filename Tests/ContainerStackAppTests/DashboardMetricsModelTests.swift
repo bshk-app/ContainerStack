@@ -16,7 +16,7 @@ struct DashboardMetricsModelTests {
         #expect(model.presentation(runtime: .running).sections == [.budgets, .running, .disk])
 
         model.setHost(.init(root: root, held: [:], helpers: [], complete: true, missing: []))
-        #expect(model.presentation(runtime: .running).sections == [.status, .disk, .stopped])
+        #expect(model.presentation(runtime: .running).sections == [.status, .disk])
     }
 
     @Test func unknownInventoryPreventsIdleEvenWithAnEmptyHostScan() {

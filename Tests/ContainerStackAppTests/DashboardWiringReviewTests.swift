@@ -187,17 +187,107 @@ struct DashboardWiringReviewTests {
     @Test func commitmentCopyUsesApprovedWarningsAndUnknownBand() {
         #expect(
             DashboardCopy.commitmentWarning(.approaching)
-                == "VM sizes are above 50% of host memory. VMs that fill up can slow other apps.")
+                == "VM sizes reach 50% of host memory. VMs that fill up can slow other apps.")
         #expect(
             DashboardCopy.commitmentWarning(.high)
-                == "VM sizes are above 80% of host memory. VMs that fill up can put this Mac under memory pressure.")
+                == "VM sizes reach 80% of host memory. VMs that fill up can put this Mac under memory pressure.")
         #expect(DashboardCopy.sizeNotMeasured == "Not measured")
+    }
+
+    @Test func warningTextsAreAccurateAtTheExactThresholds() {
+        let half = DashboardMemory.commitment(sizes: [.known(50)], hostBytes: 100)
+        let fourFifths = DashboardMemory.commitment(sizes: [.known(80)], hostBytes: 100)
+        #expect(half.band == .approaching)
+        #expect(fourFifths.band == .high)
+        #expect(
+            DashboardCopy.commitmentWarning(half.band)
+                == "VM sizes reach 50% of host memory. VMs that fill up can slow other apps.")
+        #expect(
+            DashboardCopy.commitmentWarning(fourFifths.band)
+                == "VM sizes reach 80% of host memory. VMs that fill up can put this Mac under memory pressure.")
+    }
+
+    @Test func stoppedSummaryAndRowCopyDescribePublishedKinds() throws {
+        let model = makeModel()
+        let rows = try JSONDecoder().decode(
+            [DockerContainerSummary].self,
+            from: Data(
+                """
+                [{"Id":"worker","Names":["/worker"],"Image":"alpine","State":"exited"},
+                 {"Id":"stack-member","Names":["/stack-member"],"State":"exited","Labels":{"com.docker.compose.project":"demo"}},
+                 {"Id":"builder","Names":["/buildx_buildkit_demo"],"State":"exited"}]
+                """.utf8))
+        let cluster = try clusterRecord(state: "stopped")
+        let nodes = try JSONDecoder().decode(
+            [DockerContainerSummary].self,
+            from: Data(
+                #"[{"Id":"node","Names":["/dev"],"State":"exited","Labels":{"com.apple.container.plugin":"cluster"}}]"#
+                    .utf8))
+        model.setInventory(.init(containers: rows, networks: [], clusters: cluster, nodes: nodes))
+        model.setBuilders([])
+        model.setHost(.init(root: root, held: [:], helpers: [], complete: true, missing: []))
+        let state = model.presentation(runtime: .running)
+        let stopped = Dictionary(uniqueKeysWithValues: state.stopped.map { ($0.name, $0) })
+        #expect(state.stoppedSummary == "2 containers, 1 builder, 1 cluster")
+        #expect(stopped["worker"]?.subtitle == "Container")
+        #expect(stopped["worker"]?.contents == "alpine")
+        #expect(stopped["demo"]?.subtitle == "Stack")
+        #expect(stopped["demo"]?.contents == "1 container")
+        #expect(stopped["buildx_buildkit_demo"]?.subtitle == "Builder")
+        #expect(stopped["buildx_buildkit_demo"]?.contents == "1 container")
+        #expect(stopped["dev"]?.subtitle == "Cluster")
+        #expect(stopped["dev"]?.contents == "1 node · v1.35.5")
+
+        model.setInventory(.init(containers: [], networks: [], clusters: [], nodes: []))
+        #expect(!model.presentation(runtime: .running).sections.contains(.stopped))
+    }
+
+    @Test func runningRowsDescribeClusterSharedBuildersAndOtherVMs() throws {
+        let model = makeModel()
+        let containers = try JSONDecoder().decode(
+            [DockerContainerSummary].self,
+            from: Data(
+                """
+                [{"Id":"shared","Names":["/shared"],"State":"running","Labels":{"containerstack.shared.group":"shared"}},
+                 {"Id":"session","Names":["/session"],"State":"running",
+                  "Labels":{"containerstack.session.group":"shared","containerstack.session.container":"shared"}},
+                 {"Id":"builder","Names":["/buildx_buildkit_demo"],"Image":"buildx:latest","State":"running"}]
+                """.utf8))
+        let nodes = try JSONDecoder().decode(
+            [DockerContainerSummary].self,
+            from: Data(
+                #"[{"Id":"node","Names":["/dev"],"State":"running","Labels":{"com.apple.container.plugin":"cluster"}}]"#
+                    .utf8))
+        let builders = try JSONDecoder().decode(
+            [DockerContainerSummary].self,
+            from: Data(
+                #"[{"Id":"apple","Names":["/buildkit"],"State":"running","Image":"builder:latest"}]"#.utf8))
+        model.setInventory(
+            .init(containers: containers, networks: [], clusters: try clusterRecord(state: "running"), nodes: nodes))
+        model.setBuilders(builders)
+        model.setHost(.init(root: root, held: ["unlisted": .init(bytes: 64)], helpers: [], complete: true, missing: []))
+        let rows = Dictionary(uniqueKeysWithValues: model.presentation(runtime: .running).running.map { ($0.name, $0) })
+        #expect(rows["dev"]?.subtitle == "Cluster · 1 node")
+        #expect(rows["shared"]?.subtitle == "1 VM, 1 session")
+        #expect(rows["buildx_buildkit_demo"]?.subtitle == "held until it stops")
+        #expect(rows["Image builder"]?.subtitle == "held until it stops")
+        #expect(rows["Other VMs"]?.subtitle == "1 VM not in any list")
+    }
+
+    private func clusterRecord(state: String) throws -> [KubernetesCluster] {
+        try KubernetesCluster.decodeList(
+            Data(
+                """
+                [{"configuration":{"name":"dev","kubernetesVersion":"v1.35.5","remove":false,"sharedImageStore":false,
+                  "creationDate":"2026-12-28T00:00:00Z","nodes":[{"name":"dev","roles":["worker"]}]},
+                  "status":{"state":"\(state)","nodes":[{"name":"dev","status":"\(state)"}]}}]
+                """.utf8))
     }
 
     @Test func startingAndStaleFixturesUseMeasurementCopy() {
         #expect(ResourceDashboardFixture.starting.state.disk.measured == "Disk sizes unavailable · Updating")
         #expect(ResourceDashboardFixture.offline.state.disk.measured?.hasSuffix(" · Stale") == true)
-        #expect(ResourceDashboardFixture.idle.state.stoppedSummary.isEmpty)
+        #expect(ResourceDashboardFixture.idle.state.stoppedSummary == "10 containers, 1 builder, 1 cluster")
     }
 
     private func makeModel() -> DashboardMetricsModel {

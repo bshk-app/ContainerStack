@@ -52,8 +52,8 @@ struct ResourceDashboardState: Sendable {
         let content: [Section]
         switch layout {
         case .busy: content = [.budgets, .running, .disk]
-        case .idle: content = [.disk, .stopped]
-        case .helpers: content = [.helpers, .disk, .stopped]
+        case .idle: content = stopped.isEmpty ? [.disk] : [.disk, .stopped]
+        case .helpers: content = stopped.isEmpty ? [.helpers, .disk] : [.helpers, .disk, .stopped]
         case .offline: content = [.disk]
         }
         return (strip == nil && inventoryError == nil ? [] : [.status]) + content
@@ -140,6 +140,7 @@ struct ResourceDashboardBudgets: Sendable {
         var helperCoverage: String?
         var warning: String?
         var sizeNote: String?
+        var withoutLimitNote: String?
         var commitmentBand: DashboardMemory.Band?
 
         var configuredLabel: String {

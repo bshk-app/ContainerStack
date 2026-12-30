@@ -36,7 +36,7 @@ extension DashboardMetricsModel {
             layout: layout, strip: strip(runtime, layout: layout, consumers: consumers), running: displayedRows,
             runningSummary: DashboardCopy.vmCount(count, helpers: helperCount),
             stopped: stopped.map { projectRow($0, stopped: true) },
-            stoppedSummary: DashboardCopy.stoppedSummary(hasRows: !stopped.isEmpty),
+            stoppedSummary: stoppedSummary(stopped),
             disk: diskPresentation(
                 accounting, unusedImages: references.unusedImages(diskInventory.images), runtime: runtime,
                 layout: layout), showsHeld: rootKnown,
@@ -103,6 +103,7 @@ extension DashboardMetricsModel {
             helperCoverage: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperCoverage,
             warning: DashboardCopy.commitmentWarning(configured.band),
             sizeNote: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperSizeNote,
+            withoutLimitNote: DashboardCopy.withoutLimit(configured.measured.containersWithoutLimit),
             commitmentBand: configured.band)
         return ResourceDashboardBudgets(
             cpu: .init(
@@ -187,8 +188,9 @@ extension DashboardMetricsModel {
         let size = configured.size
         let isGroup = row.kind == .compose || (row.kind == .cluster && cluster == nil)
         var result = ResourceDashboardRow(
-            id: row.id, name: row.name, subtitle: subtitle(row, cluster: cluster),
-            subtitleIsImage: [.standalone, .buildx, .appleBuilder].contains(row.kind) || cluster != nil,
+            id: row.id, name: row.name,
+            subtitle: stopped ? DashboardCopy.stoppedKind(row.kind) : subtitle(row, cluster: cluster),
+            subtitleIsImage: !stopped && (row.kind == .standalone || cluster != nil),
             target: rowTarget(row, cluster: cluster, containerID: containerID),
             children: children, stats: statsState(row, sample: sample, guestChildren: guestChildren),
             cpu: metrics.cpuCores,
@@ -256,20 +258,34 @@ extension DashboardMetricsModel {
 
     private func subtitle(_ row: DashboardConsumerRow, cluster: String?) -> String? {
         switch row.kind {
-        case .standalone, .buildx, .appleBuilder: row.image
+        case .standalone: row.image
+        case .buildx, .appleBuilder: DashboardCopy.runningBuilder
         case .compose: DashboardCopy.runningStack(containers: row.containerCount, running: row.runningContainerCount)
-        case .cluster: cluster == nil ? "Cluster · \(row.containerCount) nodes" : row.image
-        case .shared: "\(row.sessionCount ?? 0) running sessions"
+        case .cluster: cluster == nil ? DashboardCopy.runningCluster(nodes: row.containerCount) : row.image
+        case .shared: DashboardCopy.sharedVM(sessions: row.sessionCount ?? 0)
         case .dnsHelper: row.networkLabel
-        case .identifying, .other: nil
+        case .identifying: nil
+        case .other: DashboardCopy.otherVMs(row.runningVMCount)
         }
+    }
+
+    private func stoppedSummary(_ rows: [DashboardConsumerRow]) -> String {
+        DashboardCopy.stoppedSummary(
+            containers: rows.filter { [.standalone, .shared, .compose].contains($0.kind) }
+                .reduce(0) { $0 + $1.containerCount },
+            builders: rows.count { $0.kind == .buildx || $0.kind == .appleBuilder },
+            clusters: rows.count { $0.kind == .cluster })
     }
 
     private func stoppedContents(_ row: DashboardConsumerRow) -> String? {
         switch row.kind {
         case .compose:
             DashboardCopy.stoppedStack(count: row.containerCount, helperRuns: row.hasRunningHelper)
-        case .cluster: "\(row.containerCount) nodes"
+        case .cluster:
+            DashboardCopy.clusterContents(
+                nodes: row.containerCount,
+                version: inventory.clusters?.first { $0.name == row.name }?.kubernetesVersion)
+        case .buildx, .appleBuilder: DashboardCopy.count(1, of: "container")
         default: row.image
         }
     }

@@ -306,6 +306,11 @@ struct DashboardLiveMetricsTests {
         #expect(group.size == (unlimited ? .withoutLimit : .known(1_073_741_824)))
         #expect(group.partialSize == !unlimited)
         #expect(group.memoryText.hasSuffix(unlimited ? " / No limit" : " / ≥ 1 GB"))
+        if unlimited {
+            #expect(
+                model.presentation(runtime: .running).budgets?.memory.withoutLimitNote
+                    == "2 VMs without a limit are not counted")
+        }
     }
 
     @Test(arguments: [false, true])

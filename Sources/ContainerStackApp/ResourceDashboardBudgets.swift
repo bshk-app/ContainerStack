@@ -141,6 +141,7 @@ struct ResourceDashboardBudgetBand: View {
             valueLabel("VM sizes", memory.configuredLabel)
                 .help(sizeHelp)
                 .accessibilityHint(sizeHelp)
+            if let note = memory.withoutLimitNote { DashboardBudgetLabel(text: note) }
             meter(memory.configured, host: memory.host, thresholds: true)
             GeometryReader { geometry in
                 ForEach([0.5, 0.8], id: \.self) { mark in

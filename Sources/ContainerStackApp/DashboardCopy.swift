@@ -31,9 +31,15 @@ enum DashboardCopy {
     }
     static func commitmentWarning(_ band: DashboardMemory.Band) -> String? {
         switch band {
-        case .approaching: "VM sizes are above 50% of host memory. VMs that fill up can slow other apps."
-        case .high: "VM sizes are above 80% of host memory. VMs that fill up can put this Mac under memory pressure."
-        case .within, .notMeasured: nil
+        case .approaching:
+            let threshold = ResourceDashboardFormat.percent(MemoryCommitment.approachingFraction)
+            return "VM sizes reach \(threshold) of host memory. VMs that fill up can slow other apps."
+        case .high:
+            let threshold = ResourceDashboardFormat.percent(MemoryCommitment.exceedingFraction)
+            return
+                "VM sizes reach \(threshold) of host memory. VMs that fill up can put this Mac under memory pressure."
+        case .within, .notMeasured:
+            return nil
         }
     }
 
@@ -51,17 +57,57 @@ enum DashboardCopy {
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    static func stoppedSummary(hasRows: Bool) -> String {
-        hasRows ? "" : "No stopped containers or clusters"
+    static func count(_ count: Int, of noun: String) -> String {
+        "\(count) \(noun)\(count == 1 ? "" : "s")"
+    }
+
+    static func stoppedSummary(containers: Int, builders: Int, clusters: Int) -> String {
+        [(containers, "container"), (builders, "builder"), (clusters, "cluster")]
+            .filter { $0.0 > 0 }.map { count($0.0, of: $0.1) }.joined(separator: ", ")
+    }
+
+    static func stoppedKind(_ kind: DashboardConsumerKind) -> String? {
+        switch kind {
+        case .compose: "Stack"
+        case .standalone, .shared: "Container"
+        case .buildx, .appleBuilder: "Builder"
+        case .cluster: "Cluster"
+        case .dnsHelper, .identifying, .other: nil
+        }
     }
 
     static func runningStack(containers total: Int, running: Int) -> String {
-        if running == total { return "Stack · \(total) \(total == 1 ? "container" : "containers")" }
-        return "Stack · \(running) of \(total) \(total == 1 ? "container" : "containers") running"
+        let containers = count(total, of: "container")
+        if running == total { return "Stack · \(containers)" }
+        return "Stack · \(running) of \(containers) running"
     }
 
-    static func stoppedStack(count: Int, helperRuns: Bool) -> String {
-        let containers = "\(count) \(count == 1 ? "container" : "containers")"
-        return containers + (helperRuns ? ", DNS helper runs" : "")
+    static func stoppedStack(count total: Int, helperRuns: Bool) -> String {
+        count(total, of: "container") + (helperRuns ? ", DNS helper runs" : "")
+    }
+
+    static func clusterContents(nodes: Int, version: String?) -> String {
+        let nodes = count(nodes, of: "node")
+        guard let version, !version.isEmpty else { return nodes }
+        return "\(nodes) · \(version)"
+    }
+
+    static func runningCluster(nodes: Int) -> String {
+        "Cluster · \(count(nodes, of: "node"))"
+    }
+
+    static func sharedVM(sessions: Int) -> String {
+        "1 VM, \(count(sessions, of: "session"))"
+    }
+
+    static let runningBuilder = "held until it stops"
+
+    static func otherVMs(_ total: Int) -> String {
+        "\(count(total, of: "VM")) not in any list"
+    }
+
+    static func withoutLimit(_ total: Int) -> String? {
+        guard total > 0 else { return nil }
+        return "\(count(total, of: "VM")) without a limit \(total == 1 ? "is" : "are") not counted"
     }
 }

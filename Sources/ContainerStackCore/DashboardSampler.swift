@@ -104,7 +104,6 @@ public actor DashboardSampler {
         let socketChanged = self.socketAvailable != socketAvailable
         let lifecycleChanged = runtimeChanged || visibilityChanged || socketChanged
         let inventoryChanged = Set(targets.keys) != inventory
-        let becameEmpty = !targets.isEmpty && inventory.isEmpty
         self.runtime = runtime
         self.visible = visible
         self.socketAvailable = socketAvailable
@@ -133,11 +132,7 @@ public actor DashboardSampler {
             ticker = nil
         }
         if targets.isEmpty { nextTick = nil }
-        if becameEmpty, visible, socketAvailable, let runtime, let observer {
-            let id = UUID()
-            lastRoundID = id
-            observer.yield(.init(id: id, runtime: runtime, measurements: [:], history: history))
-        }
+        if lifecycleChanged || inventoryChanged { publishHistoryWithoutTargets() }
         startTicker()
     }
 
@@ -152,8 +147,18 @@ public actor DashboardSampler {
         continuation.onTermination = { [weak self] _ in
             Task { await self?.removeObserver(id) }
         }
+        publishHistoryWithoutTargets()
         startTicker()
         return stream
+    }
+
+    private func publishHistoryWithoutTargets() {
+        guard targets.isEmpty, visible, socketAvailable, let runtime, let observer else { return }
+        ageHistory(at: now())
+        guard !history.isEmpty else { return }
+        let id = UUID()
+        lastRoundID = id
+        observer.yield(.init(id: id, runtime: runtime, measurements: [:], history: history))
     }
 
     public func isCurrent(_ round: DashboardRound) -> Bool {

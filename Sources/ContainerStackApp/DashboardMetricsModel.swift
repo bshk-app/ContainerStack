@@ -310,7 +310,7 @@ final class DashboardMetricsModel {
             while !Task.isCancelled {
                 let time = now()
                 let deadline = time + .seconds(5)
-                if let self, targets.isEmpty, round?.history.isEmpty == false { chartTime = time }
+                self?.advanceEmptyChart(at: time)
                 self?.checkStatus()
                 self?.scanHost()
                 self?.startBuilderList()
@@ -318,6 +318,12 @@ final class DashboardMetricsModel {
                 do { try await sleep(deadline) } catch { return }
             }
         }
+    }
+
+    private func advanceEmptyChart(at time: ContinuousClock.Instant) {
+        guard targets.isEmpty, let lastPoint = round?.history.last else { return }
+        if let chartTime, chartTime - lastPoint.time > .seconds(300) { return }
+        chartTime = time
     }
 
     private func scanHost() {
@@ -383,6 +389,7 @@ final class DashboardMetricsModel {
 
     func publishRound(_ round: DashboardRound) {
         self.round = round
+        chartTime = nil
     }
 
     private func observeRounds() {
@@ -402,10 +409,11 @@ final class DashboardMetricsModel {
 
     private func configureSampling() {
         let selected = isResourceDashboardVisible && runtime.canReadSocket && initialSampling == .ready
-        let shouldSample = selected && inventory.hasContainerListOutcome
         let identity = samplingIdentity
         let inspectIdentity = "\(identity):\(inspectRevision)"
         let targets = targets
+        let observesHistory = isResourceDashboardVisible && runtime.canReadSocket && targets.isEmpty
+        let samplerVisible = observesHistory || (selected && inventory.hasContainerListOutcome)
         if targets.isEmpty {
             if round?.measurements.isEmpty == false { round = nil }
         } else {
@@ -424,7 +432,7 @@ final class DashboardMetricsModel {
             guard let self else { return }
             let clearsVisibleTargets = targets.isEmpty && isResourceDashboardVisible && identity == samplingIdentity
             guard samplingRevision == revision || clearsVisibleTargets else { return }
-            await sampler.configure(runtime: identity, visible: shouldSample, targets: targets)
+            await sampler.configure(runtime: identity, visible: samplerVisible, targets: targets)
             guard samplingRevision == revision else { return }
             await inspect.configure(runtime: inspectIdentity, visible: selected, targets: targets)
             guard samplingRevision == revision else { return }

@@ -114,8 +114,13 @@ struct DashboardSamplingInventoryTests {
         #expect(empty.budgets?.cpu.points.last?.secondsAgo == 0)
 
         await clock.advance(301)
-        if metrics.chartTime != nil { await awaitDashboardValue { metrics.chartTime == clock.now } }
+        await clock.waitForSleeper(at: clock.now + .seconds(5))
+        let expired = clock.now
+        #expect(metrics.chartTime == expired)
         #expect(metrics.presentation(runtime: .running).budgets?.cpu.points.isEmpty == true)
+        await clock.advance(5)
+        await clock.waitForSleeper(at: clock.now + .seconds(5))
+        #expect(metrics.chartTime == expired)
         await transport.gates.hold("stats")
         await model.refreshContainers()
         await transport.gates.waitUntilEntered("stats", count: 3)
@@ -124,6 +129,86 @@ struct DashboardSamplingInventoryTests {
         #expect(returning.budgets?.memory.measuring == true)
         #expect(returning.running.first { $0.target == .container("worker") }?.cpuText == "Measuring")
         #expect(returning.running.first { $0.target == .container("worker") }?.used == nil)
+    }
+
+    enum HistoryReturn: CaseIterable {
+        case stoppedBeforeHiding, stoppedWhileHidden, restartedWithoutVMs
+    }
+
+    @Test(arguments: HistoryReturn.allCases)
+    func emptyDashboardRestoresHistoryAfterVisibilityOrRuntimeChange(scenario: HistoryReturn) async {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let scans = StepGates()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: scans, held: ["other": .init(bytes: 64)])
+        await transport.setContainerReplies([Self.worker, "[]"])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+
+        await clock.advance(1)
+        switch scenario {
+        case .stoppedBeforeHiding:
+            await model.refreshContainers()
+            await awaitDashboardValue { metrics.round?.measurements.isEmpty == true }
+            model.setResourceDashboardVisible(false)
+            await clock.advance(1)
+            model.setResourceDashboardVisible(true)
+        case .stoppedWhileHidden:
+            model.setResourceDashboardVisible(false)
+            await model.refreshContainers()
+            await clock.advance(1)
+            model.setResourceDashboardVisible(true)
+        case .restartedWithoutVMs:
+            model.clearInventoryForStop()
+            model.applyState(socketResponds: false)
+            await clock.advance(1)
+            model.applyState(socketResponds: true)
+            await model.refreshContainers()
+        }
+        let scanCount = await scans.count("scan")
+        await clock.advance(5)
+        await scans.waitUntilEntered("scan", count: scanCount + 1)
+        let points = metrics.presentation(runtime: .running).budgets?.cpu.points ?? []
+        #expect(metrics.targets.isEmpty)
+        #expect(metrics.round?.measurements.isEmpty == true)
+        #expect(points.contains { $0.cores != nil })
+        #expect(points.last?.cores == nil)
+    }
+
+    @Test func supersededEmptyConfigurationStillResetsTheReturningTarget() async {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(clock: clock, transport: transport, gate: StepGates())
+        await transport.setContainerReplies([Self.worker])
+        await model.refreshContainers()
+        let metrics = model.dashboardMetrics
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(1)
+
+        let original = metrics.inventory
+        var empty = original
+        empty.containers = []
+        metrics.setInventory(empty)
+        metrics.setInventory(original)
+        await awaitDashboardValue { metrics.sizes.count == 1 }
+        await clock.advance(4)
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        #expect(metrics.targets.count == 1)
+        #expect(metrics.round?.cpuCores == nil)
+        #expect(metrics.round?.history.contains { $0.cores == nil } == true)
     }
 
     private static let worker = #"[{"Id":"worker","Names":["/worker"],"State":"running"}]"#

@@ -34,7 +34,8 @@ struct ResourceDashboardView: View {
                                 columns: state.helperColumns)
                         case .disk:
                             ResourceDashboardDiskDetail(
-                                disk: state.disk, activate: activate, reclaimSpace: reclaimSpace)
+                                disk: state.disk, activate: activate, reclaimSpace: reclaimSpace,
+                                contentWidth: max(0, geometry.size.width - 48))
                         case .stopped:
                             table(
                                 "Stopped", summary: state.stoppedSummary,
@@ -63,7 +64,10 @@ struct ResourceDashboardView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(strip.title).fontWeight(.semibold)
-                        if let detail = strip.detail { Text(detail).foregroundStyle(theme.textSecondary) }
+                        if let detail = strip.detail {
+                            Text(detail).foregroundStyle(theme.textSecondary)
+                                .lineLimit(1).minimumScaleFactor(0.58)
+                        }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -94,6 +98,8 @@ struct ResourceDashboardView: View {
                 if state.showsCache {
                     DashboardKey(text: "Memory used", color: theme.chartFill)
                     DashboardKey(text: "File cache", color: theme.chartFill.opacity(dashboardCacheOpacity(scheme)))
+                } else {
+                    DashboardBudgetLabel(text: DashboardCopy.memoryWithCacheLegend)
                 }
                 Text("Updates every 5 s").font(.system(size: 12)).foregroundStyle(theme.textSecondary)
             }

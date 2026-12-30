@@ -115,19 +115,12 @@ struct ResourceDashboardBudgetBand: View {
     private var cacheColor: Color { theme.chartFill.opacity(dashboardCacheOpacity(scheme)) }
 
     private func sizes(_ memory: ResourceDashboardBudgets.Memory) -> some View {
-        let percent = memory.configured.flatMap { configured in
-            memory.host > 0
-                ? ResourceDashboardFormat.percent(Double(configured.bytes) / Double(memory.host))
-                : nil
-        }
-        let value = [memory.configured?.memory, percent].compactMap { $0 }.joined(separator: ", ")
-        let label = memory.rootKnown ? value : percent.map { "\($0) of host" } ?? ""
         let sizeHelp =
             memory.helperCoverage == nil
             ? "VM sizes"
             : "VM sizes exclude the 256 MB configured for each DNS helper. cstack doctor also excludes those sizes."
         return VStack(alignment: .leading, spacing: 4) {
-            valueLabel("VM sizes", label.isEmpty ? "—" : label)
+            valueLabel("VM sizes", memory.configuredLabel)
                 .help(sizeHelp)
                 .accessibilityHint(sizeHelp)
             meter(memory.configured, host: memory.host, thresholds: true)
@@ -183,7 +176,8 @@ struct DashboardBudgetLabel: View {
 
     var body: some View {
         Text(text).font(.system(size: 12)).foregroundStyle(theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
     }
 }
 

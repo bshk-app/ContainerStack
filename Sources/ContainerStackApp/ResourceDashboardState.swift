@@ -139,6 +139,23 @@ struct ResourceDashboardBudgets: Sendable {
         var helperCoverage: String?
         var warning: String?
         var sizeNote: String?
+        var commitmentBand: DashboardMemory.Band?
+
+        var configuredLabel: String {
+            let percent: String? =
+                if commitmentBand == .notMeasured {
+                    DashboardCopy.sizeNotMeasured
+                } else if let configured, configured.bytes >= 0, host > 0 {
+                    ResourceDashboardFormat.percent(Double(configured.bytes) / Double(host))
+                } else { nil }
+            let value = configured.flatMap { $0.bytes >= 0 ? $0.memory : nil }
+            if rootKnown {
+                let parts = [value, percent].compactMap { $0 }
+                return parts.isEmpty ? "—" : parts.joined(separator: ", ")
+            }
+            if commitmentBand == .notMeasured { return DashboardCopy.sizeNotMeasured }
+            return percent.map { "\($0) of host" } ?? "—"
+        }
 
         var coveredHeld: ResourceDashboardValue? {
             guard rootKnown, let held else { return nil }
@@ -146,7 +163,7 @@ struct ResourceDashboardBudgets: Sendable {
         }
 
         var heldUnavailable: String? {
-            rootKnown ? nil : "Memory held on this Mac is not available"
+            rootKnown ? nil : DashboardCopy.heldUnavailable
         }
     }
 

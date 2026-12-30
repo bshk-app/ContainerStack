@@ -29,4 +29,34 @@ enum DashboardCopy {
         if helpers == count { return count == 1 ? "1 VM, a DNS helper" : "\(count) VMs, all DNS helpers" }
         return "\(count) VMs, \(helpers) of them DNS helpers"
     }
+    static func commitmentWarning(_ band: DashboardMemory.Band) -> String? {
+        switch band {
+        case .approaching: "VM sizes are above 50% of host memory. VMs that fill up can slow other apps."
+        case .high: "VM sizes are above 80% of host memory. VMs that fill up can put this Mac under memory pressure."
+        case .within, .notMeasured: nil
+        }
+    }
+
+    static let sizeNotMeasured = "Not measured"
+    static let helperCoverage = "DNS helpers: held memory only"
+    static let helperSizeNote = "VM sizes and cstack doctor exclude each DNS helper’s 256 MB."
+    static let heldUnavailable = "Memory held on this Mac is not available"
+    static let diskUnavailable = "Disk sizes unavailable"
+    static let stale = "Stale"
+    static let updating = "Updating"
+    static let memoryWithCacheLegend = "Memory used includes file cache"
+
+    static func diskMeasurement(time: String?, status: String?) -> String {
+        [time.map { "Measured at \($0)" } ?? diskUnavailable, status]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func stoppedSummary(hasRows: Bool) -> String {
+        hasRows ? "" : "No stopped containers or clusters"
+    }
+
+    static func stoppedStack(count: Int, helperRuns: Bool) -> String {
+        let containers = "\(count) \(count == 1 ? "container" : "containers")"
+        return containers + (helperRuns ? ", DNS helper runs" : "")
+    }
 }

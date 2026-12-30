@@ -31,19 +31,20 @@ enum ResourceDashboardFixture: String, CaseIterable {
     private var offlineState: ResourceDashboardState {
         let disk =
             self == .starting || self == .unknown
-            ? ResourceDashboardDisk(measured: "Sizes appear when the runtime is ready", capacity: gb(994), free: gb(31))
+            ? ResourceDashboardDisk(
+                measured: DashboardCopy.diskMeasurement(time: nil, status: DashboardCopy.updating), capacity: gb(994),
+                free: gb(31))
             : Self.disk(busy: false, stale: true)
         let survivors =
             self == .offline
             ? DashboardCopy.survivors(2, held: .init(bytes: mb(1741)))
-            : (self == .offlineWithoutRoot ? "Containers can still be running." : nil)
+            : nil
         return ResourceDashboardState(
             layout: .offline, strip: runtime.map { .init(runtime: $0, survivingVMs: survivors) }, disk: disk)
     }
 
     private var idleState: ResourceDashboardState {
         var state = ResourceDashboardState(layout: .idle, disk: Self.disk(busy: false))
-        state.stoppedSummary = "10 containers, 1 builder, 1 cluster"
         state.stopped = Self.stopped(helpers: self == .helpers || self == .unavailableHelper)
         switch self {
         case .idleUnknownRoot:
@@ -72,7 +73,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
         let budgets = budgets(rows)
         return ResourceDashboardState(
             layout: .busy(budgets), strip: runtime.map { .init(runtime: $0) }, running: rows,
-            runningSummary: "\(count) VMs" + (helpers.isEmpty ? "" : ", 3 of them DNS helpers"),
+            runningSummary: DashboardCopy.vmCount(count, helpers: helpers.isEmpty ? 0 : 3),
             disk: Self.disk(busy: true), showsHeld: self != .unknownRoot,
             helperNote: helpers.isEmpty
                 ? nil
@@ -94,10 +95,10 @@ enum ResourceDashboardFixture: String, CaseIterable {
             cache: self == .first ? nil : .init(bytes: mb(cache), partial: !missing.isEmpty),
             configured: .init(bytes: mb(19 * 1024 + 512), partial: self == .other),
             measuring: self == .first,
-            helperCoverage: self == .unknownRoot ? nil : "DNS helpers: held memory only",
-            warning: self == .other
-                ? nil : "VM sizes are above 50% of host memory. VMs that fill up can slow other apps.",
-            sizeNote: self == .other ? "Not measured · 1 VM size unknown" : nil)
+            helperCoverage: self == .unknownRoot ? nil : DashboardCopy.helperCoverage,
+            warning: DashboardCopy.commitmentWarning(self == .other ? .notMeasured : .approaching),
+            sizeNote: self == .unknownRoot ? nil : DashboardCopy.helperSizeNote,
+            commitmentBand: self == .other ? .notMeasured : .approaching)
         return ResourceDashboardBudgets(
             cpu: .init(
                 hostCores: 10, used: self == .first ? nil : cpu, missing: missing,
@@ -303,14 +304,15 @@ enum ResourceDashboardFixture: String, CaseIterable {
         stats: .unmatched, held: .init(bytes: mb(690)), otherVMs: [.init(id: "old-test", held: mb(690))])
 
     private static func stopped(helpers: Bool) -> [ResourceDashboardRow] {
-        let note = helpers ? ", DNS helper runs" : ""
         return [
             .init(
                 id: "cp-stub-e2e", name: "cp-stub-e2e", subtitle: "Stack", icon: .layers,
-                target: .stack("cp-stub-e2e"), contents: "7 containers" + note, disk: gb(3.6)),
+                target: .stack("cp-stub-e2e"), contents: DashboardCopy.stoppedStack(count: 7, helperRuns: helpers),
+                disk: gb(3.6)),
             .init(
                 id: "app", name: "app", subtitle: "Stack", icon: .layers,
-                target: .stack("app"), contents: "1 container" + note, disk: gb(0.753)),
+                target: .stack("app"), contents: DashboardCopy.stoppedStack(count: 1, helperRuns: helpers),
+                disk: gb(0.753)),
             .init(
                 id: "letai-dev-postgres", name: "letai-dev-postgres", subtitle: "Container", icon: .container,
                 target: .container("letai-dev-postgres"), contents: "pgvector:0.8.1-pg18-trixie", disk: gb(0.743)),
@@ -331,12 +333,15 @@ enum ResourceDashboardFixture: String, CaseIterable {
             .init(
                 name: "Builder", bytes: gb(busy ? 16 : 15.99), note: busy ? nil : "Stopped",
                 target: .diskKind(.builders)),
-            .init(name: "Images", bytes: gb(14.5), note: busy ? nil : "8 of 17 unused", target: .diskKind(.images)),
+            .init(
+                name: "Images", bytes: gb(14.5), note: busy ? nil : (stale ? "Unused unknown" : "8 of 17 unused"),
+                target: .diskKind(.images)),
             .init(
                 name: "Containers", bytes: gb(busy ? 6.4 : 5.65),
-                note: busy ? nil : (stale ? "4.2 GB stopped" : "5.7 GB stopped"), target: .diskKind(.containers)),
+                note: busy ? nil : (stale ? "Stopped unknown" : "5.7 GB stopped"), target: .diskKind(.containers)),
             .init(
-                name: "Volumes", bytes: gb(busy ? 4.3 : 3.51), note: busy ? nil : "1.0 GB unused",
+                name: "Volumes", bytes: gb(busy ? 4.3 : 3.51),
+                note: busy ? nil : (stale ? "Unused unknown" : "1.0 GB unused"),
                 target: .diskKind(.volumes)),
         ]
         let unused: [ResourceDashboardDisk.Item] = [
@@ -355,7 +360,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
                 item("cp-stub-e2e-api-postgres-1", 0.737), item("cp-stub-e2e-autumn-redis-1", 0.708),
             ]
         return ResourceDashboardDisk(
-            measured: "Measured at 14:32" + (stale ? ", before the runtime stopped" : ""),
+            measured: DashboardCopy.diskMeasurement(time: "14:32", status: stale ? DashboardCopy.stale : nil),
             total: kinds.compactMap(\.bytes).reduce(0, +), capacity: gb(994), free: gb(busy ? 112 : 31),
             kinds: kinds, breakdown: busy ? unused : kinds,
             largest: [volume("Builder cache", 15.51)] + volumes + containers,

@@ -42,20 +42,26 @@ struct DashboardViewBehaviorTests {
         let rows = [helper, vm, other, unknown]
         #expect(ResourceDashboardTable.ordered(rows, by: .cpu).map(\.id) == ["vm", "unknown", "helper", "other"])
         #expect(ResourceDashboardTable.ordered(rows, by: .held).map(\.id) == ["helper", "vm", "unknown", "other"])
-        #expect(ResourceDashboardTable.ordered(rows, by: .held, keepHelpersLast: true).last?.id == "other")
+        #expect(
+            ResourceDashboardTable.ordered(rows, by: .held, keepHelpersLast: true).map(\.id)
+                == ["vm", "unknown", "helper", "other"])
     }
     @Test func chartGapsSeparateSegmentsAndDiskBarsUseTheLargestItem() {
         let points: [ResourceDashboardBudgets.ChartPoint] = [
             .init(secondsAgo: 0, cores: 4), .init(secondsAgo: 5, cores: nil), .init(secondsAgo: 10, cores: 2),
         ]
         #expect(ResourceDashboardBudgets.CPU.segments(points).map { $0.map(\.secondsAgo) } == [[10], [0]])
-        #expect(DashboardDiskItems.fraction(40, largest: 80) == 0.5)
+        let entries = [
+            ResourceDashboardDisk.Item(name: "smaller", bytes: 40, target: nil),
+            ResourceDashboardDisk.Item(name: "largest", bytes: 80, target: nil),
+        ]
+        #expect(DashboardDiskItems.fraction(40, largest: DashboardDiskItems.largestSize(in: entries)) == 0.5)
         #expect(DashboardDiskItems.fraction(nil, largest: 80) == 0)
         #expect(DashboardDiskItems.fraction(0, largest: 0) == 0)
     }
     @Test func diskIDsDistinguishVolumeAndContainerWithTheSameName() {
         let volume = ResourceDashboardDisk.Item(name: "state", bytes: 42, note: nil, target: .volume("state"))
-        let container = ResourceDashboardDisk.Item(name: "state", bytes: 52, note: nil, target: .container("vm-id"))
+        let container = ResourceDashboardDisk.Item(name: "state", bytes: 52, note: nil, target: .container("state"))
         #expect(volume.id != container.id)
     }
     @Test func onlyInitialCPUIsMeasuring() {

@@ -70,6 +70,14 @@ struct ResourceDashboardTable: View {
     @State private var disclosure = DashboardDisclosure()
     @State private var sort: ResourceDashboardColumns = .cpu
 
+    static func cpuFraction(_ cores: Double, largest: Double) -> Double {
+        min(1, max(0, cores) / max(0.1, largest))
+    }
+
+    static func memoryColumnTitle(showsCache: Bool) -> String {
+        ResourceDashboardColumns.memory.rawValue
+    }
+
     var showsColumnHeaders: Bool { !rows.isEmpty }
 
     var body: some View {
@@ -105,9 +113,9 @@ struct ResourceDashboardTable: View {
     }
 
     @ViewBuilder private func header(_ column: ResourceDashboardColumns) -> some View {
-        let title = column == .memory && !showsCache ? "Memory used, with file cache / VM size" : column.rawValue
+        let title = column == .memory ? Self.memoryColumnTitle(showsCache: showsCache) : column.rawValue
         let label = Text(title + (sort == column ? " ↓" : ""))
-            .lineLimit(column == .memory ? 2 : 1)
+            .lineLimit(1)
             .help(title)
         if columns.contains(.cpu), [.cpu, .held, .memory].contains(column) {
             Button {
@@ -118,8 +126,9 @@ struct ResourceDashboardTable: View {
             .buttonStyle(ResourceDashboardButtonStyle())
             .foregroundStyle(sort == column ? theme.textPrimary : theme.textSecondary)
             .accessibilityLabel(
-                column == .memory && showsCache
-                    ? "Memory used, excluding file cache / VM size" : title
+                column == .memory
+                    ? (showsCache ? DashboardMemory.CacheBasis.excludingFileCache : .withFileCache).accessibleColumn
+                    : title
             )
             .accessibilityValue(sort == column ? "Sorted descending" : "")
         } else {
@@ -265,7 +274,8 @@ private struct ResourceDashboardTableRow: View {
                     .fixedSize()
                     .frame(minWidth: 42, alignment: .trailing)
                 if let cpu = row.displayedCPU, cpuMax > 0 {
-                    DashboardMeter(used: cpu / cpuMax, height: 6, track: false)
+                    DashboardMeter(
+                        used: ResourceDashboardTable.cpuFraction(cpu, largest: cpuMax), height: 6, track: false)
                 }
             }
             .monospacedDigit()
@@ -310,6 +320,7 @@ private struct ResourceDashboardTableRow: View {
             }
         }
         .lineLimit(1)
+        .truncationMode(.middle)
         .padding(.leading, depth > 0 ? 42 + CGFloat(depth - 1) * 20 : (columns.contains(.cpu) ? 20 : 0))
     }
 

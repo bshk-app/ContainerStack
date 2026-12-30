@@ -1,9 +1,11 @@
+import AppKit
 import SwiftUI
 
 struct ResourceDashboardDiskDetail: View {
     let disk: ResourceDashboardDisk
     let activate: (ResourceDashboardTarget) -> Void
     let reclaimSpace: (() -> Void)?
+    let contentWidth: CGFloat
 
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
@@ -11,7 +13,7 @@ struct ResourceDashboardDiskDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                DashboardSectionHeading(title: "Disk", detail: disk.measured ?? "Disk sizes unavailable")
+                DashboardSectionHeading(title: "Disk", detail: disk.measured ?? DashboardCopy.diskUnavailable)
                 Spacer()
                 if disk.canReclaim, let reclaimSpace {
                     Button("Reclaim Space…", action: reclaimSpace)
@@ -21,7 +23,10 @@ struct ResourceDashboardDiskDetail: View {
             if disk.total != nil {
                 HStack(alignment: .top, spacing: 28) {
                     breakdown(disk.breakdownTitle, items: disk.breakdown, nameWidth: disk.showSummary ? 62 : 112)
-                    breakdown("Largest volumes and containers", items: disk.largest, nameWidth: 178)
+                    breakdown(
+                        "Largest volumes and containers", items: disk.largest,
+                        nameWidth: DashboardDiskItems.resourceNameWidth(
+                            for: disk.largest, paneWidth: max(0, (contentWidth - 28) / 2)))
                 }
                 .padding(.top, disk.showSummary ? 10 : 0)
             }
@@ -92,7 +97,7 @@ struct DashboardDiskItems: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        let largest = items.compactMap(\.bytes).max() ?? 0
+        let largest = Self.largestSize(in: items)
         let showsNotes = items.contains { $0.note != nil }
         VStack(spacing: 7) {
             ForEach(items) { item in
@@ -113,6 +118,23 @@ struct DashboardDiskItems: View {
         }
     }
 
+    static func resourceNameWidth(for items: [ResourceDashboardDisk.Item], paneWidth: CGFloat) -> CGFloat {
+        min(textWidth(items.map(\.name)), paneWidth / 2)
+    }
+
+    static func noteWidth(for items: [ResourceDashboardDisk.Item]) -> CGFloat {
+        textWidth(items.compactMap(\.note))
+    }
+
+    private static func textWidth(_ values: [String]) -> CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12)]
+        return ceil(values.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0)
+    }
+
+    static func largestSize(in items: [ResourceDashboardDisk.Item]) -> Int64 {
+        items.compactMap(\.bytes).max() ?? 0
+    }
+
     static func fraction(_ bytes: Int64?, largest: Int64) -> Double {
         guard let bytes, bytes >= 0, largest > 0 else { return 0 }
         return min(1, Double(bytes) / Double(largest))
@@ -121,7 +143,8 @@ struct DashboardDiskItems: View {
     private func row(_ item: ResourceDashboardDisk.Item, largest: Int64, showsNotes: Bool) -> some View {
         HStack(spacing: 10) {
             Text(item.name)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .truncationMode(.middle)
                 .frame(width: nameWidth, alignment: .leading)
             DashboardMeter(used: Self.fraction(item.bytes, largest: largest), track: false)
             Text(item.sizeText)
@@ -131,8 +154,9 @@ struct DashboardDiskItems: View {
             if showsNotes {
                 Text(item.note ?? "")
                     .foregroundStyle(theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 92, alignment: .trailing)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(width: Self.noteWidth(for: items), alignment: .trailing)
             }
         }
         .font(.system(size: 12))

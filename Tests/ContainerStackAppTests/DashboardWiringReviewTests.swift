@@ -184,6 +184,22 @@ struct DashboardWiringReviewTests {
         #expect(model.presentation(runtime: .running).budgets?.memory.missing == ["Image builder"])
     }
 
+    @Test func commitmentCopyUsesApprovedWarningsAndUnknownBand() {
+        #expect(
+            DashboardCopy.commitmentWarning(.approaching)
+                == "VM sizes are above 50% of host memory. VMs that fill up can slow other apps.")
+        #expect(
+            DashboardCopy.commitmentWarning(.high)
+                == "VM sizes are above 80% of host memory. VMs that fill up can put this Mac under memory pressure.")
+        #expect(DashboardCopy.sizeNotMeasured == "Not measured")
+    }
+
+    @Test func startingAndStaleFixturesUseMeasurementCopy() {
+        #expect(ResourceDashboardFixture.starting.state.disk.measured == "Disk sizes unavailable · Updating")
+        #expect(ResourceDashboardFixture.offline.state.disk.measured?.hasSuffix(" · Stale") == true)
+        #expect(ResourceDashboardFixture.idle.state.stoppedSummary.isEmpty)
+    }
+
     private func makeModel() -> DashboardMetricsModel {
         .init(socketPath: "/fixture/dashboard.sock", transport: DashboardIntegrationTransport())
     }

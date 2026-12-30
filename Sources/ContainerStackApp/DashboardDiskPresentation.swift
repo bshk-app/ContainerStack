@@ -14,14 +14,13 @@ extension DashboardMetricsModel {
         }
         let status: String? =
             switch disk.phase {
-            case .idle: disk.stale ? "Stale" : nil
-            case .updating: "Updating"
+            case .idle: disk.stale ? DashboardCopy.stale : nil
+            case .updating: DashboardCopy.updating
             case .retryAt(let deadline):
                 "Retry in \(max(1, (deadline - diskClockOrigin.duration(to: sources.now())).components.seconds + 1)) s"
             }
         let time = disk.snapshot?.measuredAt.formatted(date: .omitted, time: .shortened)
-        let measured = [time.map { "Measured at \($0)" } ?? "Disk sizes unavailable", status]
-            .compactMap { $0 }.joined(separator: " · ")
+        let measured = DashboardCopy.diskMeasurement(time: time, status: status)
         var result = ResourceDashboardDisk(
             measured: measured, total: accounting?.reportedBytes,
             capacity: capacity?.total, free: capacity?.available, showSummary: !busy,

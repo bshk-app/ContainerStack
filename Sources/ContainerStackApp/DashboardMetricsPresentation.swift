@@ -36,7 +36,7 @@ extension DashboardMetricsModel {
             layout: layout, strip: strip(runtime, layout: layout, consumers: consumers), running: displayedRows,
             runningSummary: DashboardCopy.vmCount(count, helpers: helperCount),
             stopped: stopped.map { projectRow($0, stopped: true) },
-            stoppedSummary: stopped.isEmpty ? "No stopped containers or clusters" : "",
+            stoppedSummary: DashboardCopy.stoppedSummary(hasRows: !stopped.isEmpty),
             disk: diskPresentation(
                 accounting, unusedImages: references.unusedImages(diskInventory.images), runtime: runtime,
                 layout: layout), showsHeld: rootKnown,
@@ -100,10 +100,10 @@ extension DashboardMetricsModel {
             cache: Self.value(guest.fileCacheBytes, complete: guest.usageComplete),
             configured: Self.value(metrics.configured.bytes, complete: configured.unknownCount == 0),
             measuring: round == nil && !targets.isEmpty,
-            helperCoverage: consumers.runningHelperCount == 0 ? nil : "DNS helpers: held memory only",
-            warning: Self.commitmentWarning(configured),
-            sizeNote: consumers.runningHelperCount == 0
-                ? nil : "VM sizes and cstack doctor exclude each DNS helper’s 256 MB.")
+            helperCoverage: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperCoverage,
+            warning: DashboardCopy.commitmentWarning(configured.band),
+            sizeNote: consumers.runningHelperCount == 0 ? nil : DashboardCopy.helperSizeNote,
+            commitmentBand: configured.band)
         return ResourceDashboardBudgets(
             cpu: .init(
                 hostCores: sources.hostCores, used: metrics.cpuCores, missing: missing, points: points,
@@ -116,14 +116,6 @@ extension DashboardMetricsModel {
         return targets.allSatisfy {
             guard let sample = round.measurements[$0] else { return false }
             return sample.stats == nil && sample.retryAt != nil
-        }
-    }
-
-    private static func commitmentWarning(_ commitment: DashboardMemory.Commitment) -> String? {
-        switch commitment.band {
-        case .approaching: "VM sizes approach host memory capacity."
-        case .high: "VM sizes could put this Mac under memory pressure."
-        case .within, .notMeasured: nil
         }
     }
 
@@ -273,7 +265,7 @@ extension DashboardMetricsModel {
     private func stoppedContents(_ row: DashboardConsumerRow) -> String? {
         switch row.kind {
         case .compose:
-            "\(row.containerCount) containers" + (row.hasRunningHelper ? ", DNS helper runs" : "")
+            DashboardCopy.stoppedStack(count: row.containerCount, helperRuns: row.hasRunningHelper)
         case .cluster: "\(row.containerCount) nodes"
         default: row.image
         }

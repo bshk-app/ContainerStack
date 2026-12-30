@@ -1,0 +1,292 @@
+import ContainerStackCore
+import Foundation
+
+enum ResourceDashboardTarget: Equatable, Hashable, Sendable {
+    enum DiskKind: Hashable, Sendable {
+        case builders, images, containers, volumes
+    }
+
+    case container(String)
+    case stack(String)
+    case cluster(String)
+    case node(cluster: String, name: String)
+    case appleBuilder
+    case volume(String)
+    case network(String)
+    case diskKind(DiskKind)
+    case unused(DiskKind)
+}
+
+struct ResourceDashboardState: Sendable {
+    enum Section: Hashable, Sendable {
+        case status, budgets, running, helpers, disk, stopped
+    }
+
+    enum Layout: Sendable {
+        case busy(ResourceDashboardBudgets)
+        case idle, helpers, offline
+    }
+
+    var layout: Layout
+    var strip: ResourceDashboardStrip?
+    var running: [ResourceDashboardRow] = []
+    var runningSummary = ""
+    var stopped: [ResourceDashboardRow] = []
+    var stoppedSummary = ""
+    var disk: ResourceDashboardDisk
+    var showsHeld = true
+    var showsCache = true
+    var helperNote: String?
+    var inventoryError: String?
+
+    var budgets: ResourceDashboardBudgets? {
+        guard case .busy(let budgets) = layout else { return nil }
+        return budgets
+    }
+
+    var sections: [Section] {
+        let content: [Section]
+        switch layout {
+        case .busy: content = [.budgets, .running, .disk]
+        case .idle: content = [.disk, .stopped]
+        case .helpers: content = [.helpers, .disk, .stopped]
+        case .offline: content = [.disk]
+        }
+        return (strip == nil && inventoryError == nil ? [] : [.status]) + content
+    }
+
+    func filtered(_ rows: [ResourceDashboardRow], search: String) -> [ResourceDashboardRow] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return rows }
+        return rows.compactMap { row in
+            if row.searchText.localizedStandardContains(query) { return row }
+            let children = filtered(row.children, search: query)
+            guard !children.isEmpty else { return nil }
+            var parent = row
+            parent.children = children
+            parent.expanded = true
+            return parent
+        }
+    }
+}
+
+struct ResourceDashboardStrip: Sendable {
+    var title: String
+    var detail: String?
+    var icon: Lucide
+    var warning = false
+
+    init(title: String, detail: String? = nil, icon: Lucide, warning: Bool = false) {
+        self.title = title
+        self.detail = detail
+        self.icon = icon
+        self.warning = warning
+    }
+
+    init(runtime: RuntimeState, survivingVMs: String? = nil) {
+        title = runtime.title
+        detail = [runtime.detail, survivingVMs].compactMap { $0 }.joined(separator: " ").nilIfEmpty
+        icon = runtime.lucide
+        warning = runtime.isDegraded
+        if case .offline = runtime { warning = true }
+    }
+}
+
+struct ResourceDashboardValue: Sendable {
+    var bytes: Int64
+    var partial = false
+
+    var memory: String { prefix + ResourceDashboardFormat.memory(bytes) }
+    var prefix: String { partial ? "at least " : "" }
+    var shortPrefix: String { partial ? "≥ " : "" }
+}
+
+struct ResourceDashboardBudgets: Sendable {
+    struct ChartPoint: Identifiable, Sendable {
+        var secondsAgo: Int
+        var cores: Double?
+        var id: Int { secondsAgo }
+    }
+
+    struct CPU: Sendable {
+        var hostCores: Int
+        var used: Double?
+        var missing: [String] = []
+        var points: [ChartPoint] = []
+    }
+
+    struct Memory: Sendable {
+        var host: Int64
+        var held: ResourceDashboardValue?
+        var rootKnown = true
+        var missing: [String] = []
+        var used: ResourceDashboardValue?
+        var cache: ResourceDashboardValue?
+        var configured: ResourceDashboardValue?
+        var measuring = false
+        var helperCoverage: String?
+        var warning: String?
+        var sizeNote: String?
+
+        var heldUnavailable: String? {
+            rootKnown ? nil : "Memory held on this Mac is not available"
+        }
+    }
+
+    var cpu: CPU
+    var memory: Memory
+}
+
+struct ResourceDashboardDisk: Sendable {
+    struct Item: Identifiable, Sendable {
+        var name: String
+        var bytes: Int64
+        var note: String?
+        var target: ResourceDashboardTarget?
+        var id: String { name }
+    }
+
+    var measured: String?
+    var total: Int64?
+    var capacity: Int64?
+    var free: Int64?
+    var kinds: [Item] = []
+    var breakdown: [Item] = []
+    var largest: [Item] = []
+    var showSummary = true
+    var canReclaim = false
+    var coverage = "Cluster disks are not counted"
+
+    var breakdownTitle: String { showSummary ? "By kind" : "Not in use" }
+
+    var freeText: String? {
+        guard let free, let capacity else { return nil }
+        return "\(ResourceDashboardFormat.compactDisk(free)) free of \(ResourceDashboardFormat.compactDisk(capacity))"
+    }
+}
+
+enum ResourceDashboardFormat {
+    static func memory(_ bytes: Int64?) -> String {
+        ByteSize.formattedMemory(bytes)
+            .replacingOccurrences(of: "iB", with: "B")
+            .replacingOccurrences(of: ".0 ", with: " ")
+    }
+
+    static func disk(_ bytes: Int64?) -> String {
+        ByteSize.formatted(bytes)
+            .replacingOccurrences(of: #"\.0 (?=B|kB|MB)"#, with: " ", options: .regularExpression)
+    }
+
+    static func compactDisk(_ bytes: Int64) -> String {
+        disk(bytes).replacingOccurrences(of: ".0 ", with: " ")
+    }
+
+    static func rate(_ bytes: Int64) -> String {
+        bytes == 0 ? "0" : "\(disk(bytes))/s"
+    }
+}
+
+extension String {
+    fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+struct ResourceDashboardRow: Identifiable, Sendable {
+    enum Stats: Sendable {
+        case measuring, failed, helper, unmatched, measured
+    }
+
+    enum StopInstruction: Equatable, Sendable {
+        case compose, removeNetwork
+        case unavailable(networkID: String)
+
+        var text: String {
+            switch self {
+            case .compose: "docker compose down also removes its containers"
+            case .removeNetwork: "Remove the network"
+            case .unavailable(let id): "Network unavailable · \(id)"
+            }
+        }
+    }
+
+    var id: String
+    var name: String
+    var subtitle: String?
+    var icon: Lucide?
+    var target: ResourceDashboardTarget?
+    var children: [Self] = []
+    var expanded = false
+    var stats: Stats = .measured
+    var cpu: Double?
+    var held: ResourceDashboardValue?
+    var heldUnreadable = false
+    var used: ResourceDashboardValue?
+    var guestBar: DashboardMemory.GuestBar?
+    var size: DashboardMemory.Size = .unknown
+    var network: ResourceDashboardValue?
+    var networkUnmeasured = false
+    var io: ResourceDashboardValue?
+    var partialCPU = false
+    var nearLimit = false
+    var stop: StopInstruction?
+    var contents: String?
+    var disk: Int64?
+    var otherVMs: [OtherVM] = []
+
+    struct OtherVM: Identifiable, Sendable {
+        var id: String
+        var held: Int64?
+    }
+
+    var instruction: String? { stop?.text }
+    var searchText: String { [name, subtitle, contents, instruction].compactMap { $0 }.joined(separator: " ") }
+
+    var cpuText: String {
+        switch stats {
+        case .measuring: "Measuring"
+        case .failed: "No data"
+        case .helper: "—"
+        case .unmatched: "Not measured"
+        case .measured: cpu.map { (partialCPU ? "≥ " : "") + String(format: "%.2f", $0) } ?? "—"
+        }
+    }
+
+    var heldText: String {
+        guard let held else { return "—" }
+        return held.shortPrefix + ResourceDashboardFormat.memory(held.bytes)
+    }
+
+    var memoryText: String {
+        switch stats {
+        case .helper: "— not reported"
+        case .unmatched: "Size not known"
+        default: "\(used.map { $0.shortPrefix + ResourceDashboardFormat.memory($0.bytes) } ?? "—") / \(sizeText)"
+        }
+    }
+
+    private var sizeText: String {
+        switch size {
+        case .known(let bytes): ResourceDashboardFormat.memory(bytes)
+        case .withoutLimit: "No limit"
+        case .unknown: "—"
+        }
+    }
+
+    func transferText(_ column: ResourceDashboardColumns) -> String {
+        guard stats != .measuring else { return "" }
+        let value = column == .io ? io : network
+        if let value { return value.shortPrefix + ResourceDashboardFormat.rate(value.bytes) }
+        if column == .network, networkUnmeasured { return "Not measured" }
+        return stats == .measured ? "" : "—"
+    }
+
+    func help(columns: [ResourceDashboardColumns]) -> String {
+        var details = [name, subtitle].compactMap { $0 }
+        if columns.contains(.held), heldUnreadable { details.append("The process of this VM could not be read") }
+        if nearLimit { details.append("Near memory limit") }
+        if let instruction { details.append(instruction) }
+        if !columns.contains(.io), columns.contains(.network), let io {
+            details.append("Disk I/O \(io.shortPrefix)\(ResourceDashboardFormat.rate(io.bytes))")
+        }
+        return details.joined(separator: ". ")
+    }
+}

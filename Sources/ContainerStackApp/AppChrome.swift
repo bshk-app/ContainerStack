@@ -13,6 +13,9 @@ struct AppTheme: Equatable {
     let subtleFill: Color
     let success: Color
     let destructive: Color
+    let chartFill: Color
+    let warning: Color
+    let warningFill: Color
 
     static let dark = AppTheme(
         windowBackground: Color(uiHex: 0x1E1E1E),
@@ -24,7 +27,10 @@ struct AppTheme: Equatable {
         textTertiary: Color(uiHex: 0xEBEBF5).opacity(0.35),
         subtleFill: Color.white.opacity(0.08),
         success: Color(uiHex: 0x86EFAC),
-        destructive: Color(uiHex: 0xFF8F88)
+        destructive: Color(uiHex: 0xFF8F88),
+        chartFill: Color(uiHex: 0x338CED),
+        warning: Color(uiHex: 0xFFC861),
+        warningFill: Color(uiHex: 0xE0A030)
     )
 
     static let light = AppTheme(
@@ -37,7 +43,10 @@ struct AppTheme: Equatable {
         textTertiary: Color(uiHex: 0x1D1D1F).opacity(0.35),
         subtleFill: Color.black.opacity(0.06),
         success: Color(uiHex: 0x15692D),
-        destructive: Color(uiHex: 0xD70015)
+        destructive: Color(uiHex: 0xD70015),
+        chartFill: Color(uiHex: 0x257DE0),
+        warning: Color(uiHex: 0x8A5300),
+        warningFill: Color(uiHex: 0xC27800)
     )
 
     static func resolve(_ scheme: ColorScheme) -> AppTheme {

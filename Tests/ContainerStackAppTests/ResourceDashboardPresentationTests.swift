@@ -108,7 +108,7 @@ struct ResourceDashboardPresentationTests {
         #expect(rows.first?.children.first?.target == .container("postgres"))
     }
 
-    @Test func renderEveryFixture() throws {
+    @Test func smokeRenderEveryFixture() throws {
         _ = NSApplication.shared
         for fixture in ResourceDashboardFixture.allCases {
             for scheme in [ColorScheme.dark, .light] {

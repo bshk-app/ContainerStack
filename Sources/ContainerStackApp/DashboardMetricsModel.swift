@@ -14,7 +14,7 @@ final class DashboardMetricsModel {
             if case .foreignBridge = state { return false }
             return state.isHealthy
         }
-        var identity: String { "\(epoch):\(generation):\(executable)" }
+        var identity: String { "\(epoch):\(executable)" }
     }
 
     struct Sources {
@@ -67,6 +67,8 @@ final class DashboardMetricsModel {
     private var builderRequested = false
     private var generation = 0
     private var initialSampling = InitialSampling.ready
+    private var rootRevision = 0
+    private var samplingIdentity: String { "\(runtime.identity):\(rootRevision)" }
     private var inspectRevision = 0
     @ObservationIgnored private var readyInspectionRevision = 0
     private var diskCapacity = DashboardDiskCapacity()
@@ -181,7 +183,11 @@ final class DashboardMetricsModel {
             requestBuilders()
         }
         updateDiskRuntime()
-        if isResourceDashboardVisible, changedIdentity || !Self.sameHealthCase(previous.state, next.state) {
+        let changedLifecycle = previous.generation != next.generation
+        if changedLifecycle { acceptedStatusStart = nil }
+        if isResourceDashboardVisible,
+            changedIdentity || changedLifecycle || !Self.sameHealthCase(previous.state, next.state)
+        {
             forceStatus()
         }
     }
@@ -218,10 +224,20 @@ final class DashboardMetricsModel {
         requiredStatusStart = nil
         let root = observation.root.map { URL(fileURLWithPath: $0, isDirectory: true) }
         if root != liveRoot {
+            let resetSampling = liveRoot != nil || initialSampling == .ready
             liveRoot = root
+            if resetSampling {
+                rootRevision += 1
+                initialSampling = .status
+                round = nil
+                sizes.removeAll()
+                inspectBackoff.removeAll()
+                cancelInspects()
+            }
             setHost(nil)
             hostTask?.cancel()
             hostTask = nil
+            if resetSampling { configureSampling() }
         }
         if initialSampling == .status {
             initialSampling = root == nil ? .ready : .scan
@@ -239,6 +255,7 @@ final class DashboardMetricsModel {
     private func checkStatus() {
         guard isResourceDashboardVisible, statusTask == nil, let probe, let latestStatus else { return }
         let current = generation
+        let lifecycleGeneration = runtime.generation
         statusTask = Task { [weak self] in
             let observed = await latestStatus()
             guard let self else { return }
@@ -251,7 +268,7 @@ final class DashboardMetricsModel {
                     checkStatus()
                 }
             }
-            guard generation == current, !Task.isCancelled else {
+            guard generation == current, runtime.generation == lifecycleGeneration, !Task.isCancelled else {
                 needsFollowUp = true
                 return
             }
@@ -263,14 +280,18 @@ final class DashboardMetricsModel {
             }
             let trigger = requiredStatusStart
             await probe()
-            guard generation == current, !Task.isCancelled else {
+            guard generation == current, runtime.generation == lifecycleGeneration, !Task.isCancelled else {
                 needsFollowUp = true
                 return
             }
-            if let observed = await latestStatus(), generation == current, !Task.isCancelled {
+            if let observed = await latestStatus(), generation == current, runtime.generation == lifecycleGeneration,
+                !Task.isCancelled
+            {
                 receiveStatus(observed)
             }
-            needsFollowUp = generation != current || (requiredStatusStart != nil && requiredStatusStart != trigger)
+            needsFollowUp =
+                generation != current || runtime.generation != lifecycleGeneration
+                || (requiredStatusStart != nil && requiredStatusStart != trigger)
             if generation == current, !Task.isCancelled, !needsFollowUp, initialSampling == .status {
                 initialSampling = .ready
                 configureSampling()
@@ -366,7 +387,7 @@ final class DashboardMetricsModel {
             for await round in rounds {
                 guard !Task.isCancelled, let self else { return }
                 guard await sampler.isCurrent(round), isResourceDashboardVisible,
-                    round.runtime == runtime.identity, runtime.canReadSocket, !Task.isCancelled
+                    round.runtime == samplingIdentity, runtime.canReadSocket, !Task.isCancelled
                 else { continue }
                 self.publishRound(round)
             }
@@ -375,7 +396,7 @@ final class DashboardMetricsModel {
 
     private func configureSampling() {
         let selected = isResourceDashboardVisible && runtime.canReadSocket && initialSampling == .ready
-        let identity = runtime.identity
+        let identity = samplingIdentity
         let inspectIdentity = "\(identity):\(inspectRevision)"
         let targets = targets
         sizes = sizes.filter { targets.contains($0.key) }

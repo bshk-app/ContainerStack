@@ -72,13 +72,16 @@ extension RuntimeViewModel {
         // A request superseded before its task got here never begins: its first writes would land
         // over the request that superseded it.
         let priorStackRefresh = stackRefreshRevision
+        let priorContainerPublication = publishedListStarts[.containers, default: 0]
         let succeeded =
             lifecycle.isCurrent(token)
             ? await perform(operation, token: token, clusterPreflight: clusterPreflight) : false
 
         let outcome: RuntimeOperationOutcome = lifecycle.isCurrent(token) ? .completed(succeeded) : .superseded
         if outcome != .superseded, !lifecycle.latest.isStop, runtimeState.isHealthy,
-            stackRefreshRevision == priorStackRefresh
+            stackRefreshRevision == priorStackRefresh,
+            dashboardInventoryEpochs[.containers] == inventoryEpoch,
+            publishedListStarts[.containers, default: 0] > priorContainerPublication
         {
             stackRefreshRevision &+= 1
         }
@@ -88,6 +91,7 @@ extension RuntimeViewModel {
             settle()
         }
         isStopping = lifecycle.latest.isStop
+        syncDashboardRuntime()
         return outcome
     }
 

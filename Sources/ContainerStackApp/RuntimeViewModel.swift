@@ -28,7 +28,7 @@ final class RuntimeViewModel {
     let dashboardMetrics: DashboardMetricsModel
     @ObservationIgnored var dashboardInventoryEpochs: [DashboardList: Int] = [:]
     @ObservationIgnored var listRequestSequence = 0
-    @ObservationIgnored var dashboardListFailures: [DashboardList: (epoch: Int, started: Int)] = [:]
+    var dashboardListFailures: [DashboardList: (epoch: Int, started: Int, message: String?)] = [:]
     @ObservationIgnored var publishedListStarts: [DashboardList: Int] = [:]
     @ObservationIgnored var dashboardHealthyEpoch = 0
     @ObservationIgnored var inventoryPollCadence = DiagnosticCadence(interval: .seconds(60))
@@ -148,7 +148,8 @@ final class RuntimeViewModel {
     func isDiscovered(_ stack: ComposeStack) -> Bool {
         !stacks.contains { $0.id == stack.id }
     }
-    internal(set) var stackRefreshRevision = 0
+    var stackRefreshRevision = 0
+    @ObservationIgnored var stackReloadSequence = 0
     internal(set) var stackStatuses: [UUID: [ComposeServiceStatus]] = [:]
     internal(set) var stackModels: [UUID: ComposeProjectModel] = [:]
     internal(set) var busyStackID: UUID?
@@ -451,9 +452,6 @@ final class RuntimeViewModel {
 
         if previouslyHealthy, !runtimeState.isHealthy, dashboardHealthyEpoch == inventoryEpoch {
             clearInventory()
-        }
-        if !previouslyHealthy, runtimeState.isHealthy {
-            stackRefreshRevision &+= 1
         }
         syncDashboardRuntime()
         if socketResponds {

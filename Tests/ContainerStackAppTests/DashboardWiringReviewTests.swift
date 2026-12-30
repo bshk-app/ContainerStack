@@ -160,7 +160,8 @@ struct DashboardWiringReviewTests {
         let before = model.stackRefreshRevision
         let result = await model.run(operation, origin: .user)
         #expect(result == .completed(true))
-        #expect(model.stackRefreshRevision == before + 1)
+        #expect(model.stackRefreshRevision > before)
+        #expect(model.dashboardInventory.containers == [])
     }
 
     @Test(arguments: [false, true])

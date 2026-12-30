@@ -63,7 +63,8 @@ extension RuntimeViewModel {
         } catch {
             guard acceptListFailure(.volumes, epoch: epoch, started: started) else { return }
             volumesErrorMessage = "Volumes could not be listed: \(error)"
-            dashboardListCompleted(.volumes, epoch: epoch, ids: nil, started: started)
+            dashboardListCompleted(
+                .volumes, epoch: epoch, ids: nil, started: started, failureMessage: volumesErrorMessage)
         }
     }
 
@@ -79,7 +80,8 @@ extension RuntimeViewModel {
         } catch {
             guard acceptListFailure(.networks, epoch: epoch, started: started) else { return }
             networksErrorMessage = "Networks could not be listed: \(error)"
-            dashboardListCompleted(.networks, epoch: epoch, ids: nil, started: started)
+            dashboardListCompleted(
+                .networks, epoch: epoch, ids: nil, started: started, failureMessage: networksErrorMessage)
         }
     }
 

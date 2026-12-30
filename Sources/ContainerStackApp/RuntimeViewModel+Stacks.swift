@@ -31,6 +31,8 @@ extension RuntimeViewModel {
         readStatus: @escaping @Sendable (ComposeStack) async throws -> [ComposeServiceStatus]
     ) async {
         guard !Task.isCancelled else { return }
+        stackReloadSequence &+= 1
+        let sequence = stackReloadSequence
         let epoch = inventoryEpoch
         // Registered and discovered alike: a project started from a terminal needs its config and
         // status fetched exactly like one the user added by hand.
@@ -105,7 +107,7 @@ extension RuntimeViewModel {
             if let error = refresh.configError { failures.append("\(refresh.name): \(error)") }
             if let error = refresh.statusError { failures.append("\(refresh.name) status: \(error)") }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, stackReloadSequence == sequence else { return }
         stackModels = models
         // Models are read from compose files and stay true whatever the runtime does; statuses
         // describe live containers, so they are the half that goes stale if it died mid-refresh (#43).

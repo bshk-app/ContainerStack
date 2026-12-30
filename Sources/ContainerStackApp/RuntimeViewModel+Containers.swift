@@ -78,7 +78,8 @@ extension RuntimeViewModel {
         } catch {
             guard acceptListFailure(.images, epoch: epoch, started: started) else { return }
             imagesErrorMessage = "Images could not be listed: \(error)"
-            dashboardListCompleted(.images, epoch: epoch, ids: nil, started: started)
+            dashboardListCompleted(
+                .images, epoch: epoch, ids: nil, started: started, failureMessage: imagesErrorMessage)
         }
     }
 
@@ -93,9 +94,16 @@ extension RuntimeViewModel {
             // project, working directory and config files, so a project started outside the app is
             // discoverable without a registry entry.
 
+            let firstListInEpoch = dashboardInventoryEpochs[.containers] != epoch
+            let previousProjects = discoveredProjects
             discoveredProjects = ComposeProjectDiscovery.discover(from: containers)
             containersErrorMessage = nil
             dashboardListCompleted(.containers, epoch: epoch, ids: Set(containers.map(\.id)), started: started)
+            if runtimeState.isHealthy,
+                firstListInEpoch || discoveredStackIDs(previousProjects) != discoveredStackIDs(discoveredProjects)
+            {
+                stackRefreshRevision &+= 1
+            }
             if let selectedContainerID,
                 !containers.contains(where: { $0.id == selectedContainerID })
             {
@@ -104,8 +112,13 @@ extension RuntimeViewModel {
         } catch {
             guard acceptListFailure(.containers, epoch: epoch, started: started) else { return }
             containersErrorMessage = "Containers could not be listed: \(error)"
-            dashboardListCompleted(.containers, epoch: epoch, ids: nil, started: started)
+            dashboardListCompleted(
+                .containers, epoch: epoch, ids: nil, started: started, failureMessage: containersErrorMessage)
         }
+    }
+
+    private func discoveredStackIDs(_ projects: [DiscoveredComposeProject]) -> Set<UUID> {
+        Set(ComposeProjectDiscovery.merge(registered: stacks, discovered: projects).map(\.id))
     }
 }
 

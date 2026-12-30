@@ -40,6 +40,8 @@ struct RuntimeSteps {
         await ProcessRunner.offCooperativePool { RuntimeShell.routingTable() }
     }
 
+    var bridgeOwner: @MainActor (String) async -> ForeignBridge? = RuntimeViewModel.readForeignBridge
+
     var agentRegistered: @MainActor () async -> Bool
     var clusterPreflight:
         @MainActor (RuntimeProcessConfiguration, () -> Bool) async -> ClusterRuntimeLifecycle.Preflight = {

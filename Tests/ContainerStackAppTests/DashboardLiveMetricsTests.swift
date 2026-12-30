@@ -512,8 +512,11 @@ actor DashboardIntegrationTransport: DockerAPITransport {
     }
     private var containerReplies: [String] = []
     private var containerRequests = 0
+    private var imageReplies: [String] = []
     private var samplesByID: [String: Int] = [:]
     func setContainerReplies(_ replies: [String]) { containerReplies = replies }
+
+    func setImageReplies(_ replies: [String]) { imageReplies = replies }
 
     private var inspectReplies: [String: [InspectReply]] = [:]
     private var builderPresent = false
@@ -542,9 +545,17 @@ actor DashboardIntegrationTransport: DockerAPITransport {
             await gates.pass("containers-\(count)")
             return reply(body: body)
         }
-        if path.contains("/json?all=") || path.hasSuffix("/images/json") || path.hasSuffix("/volumes")
-            || path.hasSuffix("/networks")
-        {
+        switch path {
+        case "/_ping": return reply(body: "OK")
+        case "/version", "/info": return reply(body: "{}")
+        case "/images/json": return reply(body: imageReplies.isEmpty ? "[]" : imageReplies.removeFirst())
+        case "/volumes": return reply(body: #"{"Volumes":[]}"#)
+        case "/networks":
+            await gates.pass("networks")
+            return reply(body: "[]")
+        default: break
+        }
+        if path.contains("/json?all=") {
             lists.append(path)
             timeouts.append(timeout)
             await gates.pass("list")

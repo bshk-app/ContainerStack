@@ -74,11 +74,13 @@ extension RuntimeViewModel {
         return previous?.epoch != epoch || started >= (previous?.started ?? 0)
     }
 
-    func dashboardListCompleted(_ list: DashboardList, epoch: Int, ids: Set<String>?, started: Int? = nil) {
+    func dashboardListCompleted(
+        _ list: DashboardList, epoch: Int, ids: Set<String>?, started: Int? = nil, failureMessage: String? = nil
+    ) {
         guard inventoryEpochIsCurrent(epoch) else { return }
         let started = started ?? listRequestSequence
         if ids == nil {
-            dashboardListFailures[list] = (epoch, started)
+            dashboardListFailures[list] = (epoch, started, failureMessage)
         } else {
             dashboardInventoryEpochs[list] = epoch
             if dashboardListFailures[list].map({ $0.epoch != epoch || $0.started <= started }) == true {
@@ -93,10 +95,15 @@ extension RuntimeViewModel {
     }
 
     var dashboardInventoryWarning: String? {
-        let messages = [
-            clusters.inventoryError, containersErrorMessage, imagesErrorMessage,
-            volumesErrorMessage, networksErrorMessage,
-        ].compactMap { $0 }
+        var messages = [clusters.inventoryError].compactMap { $0 }
+        if runtimeState.isHealthy {
+            for list in DashboardList.allCases {
+                guard let failure = dashboardListFailures[list], failure.epoch == inventoryEpoch,
+                    let message = failure.message
+                else { continue }
+                messages.append(message)
+            }
+        }
         return messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 

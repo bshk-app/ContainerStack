@@ -138,6 +138,19 @@ extension DashboardDiskAccountingTests {
     }
 
     @Test
+    func capacityReadRejectsAFileReplacingTheMeasuredDirectory() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let root = directory.appending(path: "runtime", directoryHint: .notDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        _ = try #require(DashboardDiskCapacity.read(root))
+        try FileManager.default.removeItem(at: root)
+        try Data().write(to: root)
+        #expect(DashboardDiskCapacity.read(root) == nil)
+    }
+
+    @Test
     func capacityReadRejectsMissingPath() {
         let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         #expect(DashboardDiskCapacity.read(missing) == nil)

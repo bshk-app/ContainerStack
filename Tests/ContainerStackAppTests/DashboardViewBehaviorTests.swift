@@ -53,4 +53,9 @@ struct DashboardViewBehaviorTests {
         #expect(DashboardDiskItems.fraction(nil, largest: 80) == 0)
         #expect(DashboardDiskItems.fraction(0, largest: 0) == 0)
     }
+    @Test func diskIDsDistinguishVolumeAndContainerWithTheSameName() {
+        let volume = ResourceDashboardDisk.Item(name: "state", bytes: 42, note: nil, target: .volume("state"))
+        let container = ResourceDashboardDisk.Item(name: "state", bytes: 52, note: nil, target: .container("vm-id"))
+        #expect(volume.id != container.id)
+    }
 }

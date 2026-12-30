@@ -138,13 +138,23 @@ struct ResourceDashboardBudgets: Sendable {
 }
 
 struct ResourceDashboardDisk: Sendable {
+    enum ItemID: Hashable {
+        case explicit(String)
+        case link(ResourceDashboardTarget)
+        case name(String)
+    }
+
     struct Item: Identifiable, Sendable {
         var name: String
         var bytes: Int64?
         var note: String?
         var target: ResourceDashboardTarget?
         var stableID: String?
-        var id: String { stableID ?? name }
+        var id: ItemID {
+            if let stableID { return .explicit(stableID) }
+            if let target { return .link(target) }
+            return .name(name)
+        }
     }
 
     var measured: String?

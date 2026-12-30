@@ -42,6 +42,21 @@ enum ResourceDashboardColumns: String, Hashable {
     }
 }
 
+struct DashboardDisclosure {
+    private var ordinary: [String: Bool] = [:]
+    private var search: [String: Bool] = [:]
+
+    func expanded(_ id: String, default initial: Bool, searching: Bool) -> Bool {
+        (searching ? search[id] : ordinary[id]) ?? initial
+    }
+
+    mutating func set(_ expanded: Bool, for id: String, searching: Bool) {
+        if searching { search[id] = expanded } else { ordinary[id] = expanded }
+    }
+
+    mutating func resetSearch() { search.removeAll() }
+}
+
 struct ResourceDashboardTable: View {
     let rows: [ResourceDashboardRow]
     let columns: [ResourceDashboardColumns]
@@ -51,8 +66,7 @@ struct ResourceDashboardTable: View {
     let activate: (ResourceDashboardTarget) -> Void
 
     @Environment(\.appTheme) private var theme
-    @State private var disclosure: [String: Bool] = [:]
-    @State private var searchDisclosure: [String: Bool] = [:]
+    @State private var disclosure = DashboardDisclosure()
     @State private var sort: ResourceDashboardColumns = .cpu
 
     var body: some View {
@@ -76,7 +90,7 @@ struct ResourceDashboardTable: View {
         .onChange(of: columns) { _, visible in
             if !visible.contains(sort) { sort = .cpu }
         }
-        .onChange(of: searchActive) { searchDisclosure = [:] }
+        .onChange(of: searchActive) { disclosure.resetSearch() }
     }
 
     @ViewBuilder private func header(_ column: ResourceDashboardColumns) -> some View {
@@ -106,8 +120,13 @@ struct ResourceDashboardTable: View {
         AnyView(
             ForEach(entries) { row in
                 let canExpand = columns.contains(.cpu) && !row.children.isEmpty
-                let open =
-                    searchActive ? row.expanded || disclosure[row.id] == true : disclosure[row.id] ?? row.expanded
+                let open = disclosure.expanded(
+                    row.id,
+                    default: row.expanded
+                        || (searchActive
+                            && disclosure.expanded(
+                                row.id, default: false, searching: false)),
+                    searching: searchActive)
                 Hairline()
                 ResourceDashboardTableRow(
                     row: row, columns: columns, cpuMax: cpuMax, depth: depth, open: open,
@@ -119,7 +138,7 @@ struct ResourceDashboardTable: View {
     }
 
     private func setExpanded(_ expanded: Bool, for id: String) {
-        if searchActive { searchDisclosure[id] = expanded } else { disclosure[id] = expanded }
+        disclosure.set(expanded, for: id, searching: searchActive)
     }
 
     private func ordered(_ rows: [ResourceDashboardRow], keepHelpersLast: Bool = false) -> [ResourceDashboardRow] {

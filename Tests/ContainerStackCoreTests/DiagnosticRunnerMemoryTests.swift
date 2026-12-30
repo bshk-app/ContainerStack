@@ -96,7 +96,7 @@ struct DiagnosticRunnerMemoryTests {
         let check = await memoryCheck(limits: [4_000_000_000])
         #expect(check?.verdict == .ok)
         #expect(
-            check?.summary == "Container memory limits: 4.0 GB in configured container limits vs 16.0 GB host memory")
+            check?.summary == "Container memory limits: 3.7 GB in configured container limits vs 14.9 GB host memory")
         #expect(check?.detail == nil)
         #expect(check?.remedy == nil)
     }
@@ -107,7 +107,7 @@ struct DiagnosticRunnerMemoryTests {
         let check = await memoryCheck(limits: [10_000_000_000])
         #expect(check?.verdict == .warning)
         #expect(
-            check?.summary == "Container memory limits: 10.0 GB in configured container limits vs 16.0 GB host memory"
+            check?.summary == "Container memory limits: 9.3 GB in configured container limits vs 14.9 GB host memory"
                 + " — guests approaching their limits may pressure other applications"
         )
         #expect(check?.remedy == nil)
@@ -123,7 +123,7 @@ struct DiagnosticRunnerMemoryTests {
         #expect(check?.verdict != .failure)
         #expect(
             check?.summary
-                == "Container memory limits: HIGH — 14.0 GB in configured container limits vs 16.0 GB host memory"
+                == "Container memory limits: HIGH — 13 GB in configured container limits vs 14.9 GB host memory"
         )
         #expect(
             check?.detail
@@ -147,7 +147,7 @@ struct DiagnosticRunnerMemoryTests {
         let check = await memoryCheck(limits: [4_000_000_000], hostMemoryBytes: nil)
         #expect(check?.verdict == .indeterminate)
         #expect(check?.verdict != .ok)
-        #expect(check?.summary == "Container memory limits: 4.0 GB configured (host memory unknown)")
+        #expect(check?.summary == "Container memory limits: 3.7 GB configured (host memory unknown)")
         #expect(check?.remedy == nil)
     }
 
@@ -176,7 +176,8 @@ struct DiagnosticRunnerMemoryTests {
     // answer — `.within` and `.approaching`. F-003: `CStackCommands.swift:143`.
     @Test("one failed inspect below the exceeding band leaves the whole check unknown and says so")
     func aPartiallyFailedInspectIsIndeterminateAndNamesTheGap() async {
-        for limit in [Int64(1_000_000_000), Int64(10_000_000_000)] {
+        let limits: [(Int64, String)] = [(1_000_000_000, "954 MB"), (10_000_000_000, "9.3 GB")]
+        for (limit, size) in limits {
             let transport = runtime(
                 containers: ["c0", "c1"],
                 inspects: [
@@ -189,7 +190,7 @@ struct DiagnosticRunnerMemoryTests {
                 .check(.memoryCommitment)
             #expect(check?.verdict == .indeterminate)
             #expect(check?.verdict != .ok)
-            let measured = "Container memory limits: \(ByteSize.formatted(limit)) in configured"
+            let measured = "Container memory limits: \(size) in configured"
             #expect(check?.summary.hasPrefix(measured) == true)
             #expect(check?.summary.hasPrefix("Container memory limits: HIGH") == false)
             #expect(
@@ -216,7 +217,7 @@ struct DiagnosticRunnerMemoryTests {
         #expect(check?.verdict != .indeterminate)
         #expect(
             check?.summary
-                == "Container memory limits: HIGH — 14.0 GB in configured container limits vs 16.0 GB host memory"
+                == "Container memory limits: HIGH — 13 GB in configured container limits vs 14.9 GB host memory"
         )
         #expect(
             check?.detail
@@ -254,7 +255,7 @@ struct DiagnosticRunnerMemoryTests {
         #expect(check?.verdict == .indeterminate)
         #expect(check?.verdict != .warning)
         // The ordering itself: the host-unknown wording wins, not the comparison against nothing.
-        #expect(check?.summary == "Container memory limits: 14.0 GB configured (host memory unknown)")
+        #expect(check?.summary == "Container memory limits: 13 GB configured (host memory unknown)")
         #expect(check?.remedy == nil)
     }
 
@@ -264,7 +265,7 @@ struct DiagnosticRunnerMemoryTests {
         let check = await memoryCheck(limits: [4_000_000_000, nil])
         #expect(check?.verdict == .ok)
         #expect(
-            check?.summary == "Container memory limits: 4.0 GB in configured container limits vs 16.0 GB host memory")
+            check?.summary == "Container memory limits: 3.7 GB in configured container limits vs 14.9 GB host memory")
         #expect(
             check?.detail
                 == "1 running container(s) have no reported memory limit and are excluded from that total."
@@ -391,10 +392,10 @@ struct DiagnosticRunnerMemoryTests {
             .check(.memoryCommitment)
         #expect(check?.verdict == .warning)
         #expect(
-            check?.summary == "Container memory limits: 9.0 GB in configured container limits vs 16.0 GB host memory"
+            check?.summary == "Container memory limits: 8.4 GB in configured container limits vs 14.9 GB host memory"
                 + " — guests approaching their limits may pressure other applications"
         )
-        #expect(check?.detail == builderLine("8.0 GB"))
+        #expect(check?.detail == builderLine("7.5 GB"))
     }
 
     @Test("an image builder running alone is measured, not reported as nothing running")
@@ -409,8 +410,8 @@ struct DiagnosticRunnerMemoryTests {
             .check(.memoryCommitment)
         #expect(check?.verdict == .ok)
         #expect(
-            check?.summary == "Container memory limits: 2.0 GB in configured container limits vs 16.0 GB host memory")
-        #expect(check?.detail == builderLine("2.0 GB"))
+            check?.summary == "Container memory limits: 1.9 GB in configured container limits vs 14.9 GB host memory")
+        #expect(check?.detail == builderLine("1.9 GB"))
     }
 
     // Decision 6: a builder nobody could list may be running, so a total that it could still
@@ -463,7 +464,7 @@ extension DiagnosticRunnerMemoryTests {
         let check = await makeRunner(transport: transport, hostMemoryBytes: 64 * 1_073_741_824)
             .run(checks: [.memoryCommitment]).check(.memoryCommitment)
         #expect(check?.verdict == .ok)
-        #expect(check?.summary.hasPrefix("Container memory limits: 10.7 GB") == true)
+        #expect(check?.summary == "Container memory limits: 10 GB in configured container limits vs 64 GB host memory")
         #expect(check?.detail == "3 sessions in 1 shared container")
         let paths = await transport.paths
         #expect(paths.filter { $0.hasSuffix("/json") } == ["/containers/parent/json", "/containers/dedicated/json"])

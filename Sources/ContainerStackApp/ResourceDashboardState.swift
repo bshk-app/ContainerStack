@@ -59,6 +59,11 @@ struct ResourceDashboardState: Sendable {
         return (strip == nil && inventoryError == nil ? [] : [.status]) + content
     }
 
+    func stoppedRowsForTable(search: String) -> [ResourceDashboardRow]? {
+        let rows = filtered(stopped, search: search)
+        return rows.isEmpty ? nil : rows
+    }
+
     func filtered(_ rows: [ResourceDashboardRow], search: String) -> [ResourceDashboardRow] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return rows }

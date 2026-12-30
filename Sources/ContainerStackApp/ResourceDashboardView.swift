@@ -29,14 +29,16 @@ struct ResourceDashboardView: View {
                         case .running: running(width: max(0, geometry.size.width - 48))
                         case .helpers:
                             table(
-                                "Running", summary: state.runningSummary, rows: state.running,
+                                "Running", summary: state.runningSummary,
+                                rows: state.filtered(state.running, search: search),
                                 columns: state.helperColumns)
                         case .disk:
                             ResourceDashboardDiskDetail(
                                 disk: state.disk, activate: activate, reclaimSpace: reclaimSpace)
                         case .stopped:
                             table(
-                                "Stopped", summary: state.stoppedSummary, rows: state.stopped,
+                                "Stopped", summary: state.stoppedSummary,
+                                rows: state.stoppedRowsForTable(search: search),
                                 columns: ResourceDashboardColumns.stopped)
                         }
                     }
@@ -109,13 +111,15 @@ struct ResourceDashboardView: View {
     }
 
     private func table(
-        _ title: String, summary: String, rows: [ResourceDashboardRow], columns: [ResourceDashboardColumns]
+        _ title: String, summary: String, rows: [ResourceDashboardRow]?, columns: [ResourceDashboardColumns]
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             DashboardSectionHeading(title: title, detail: summary)
-            ResourceDashboardTable(
-                rows: state.filtered(rows, search: search), columns: columns,
-                searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, activate: activate)
+            if let rows {
+                ResourceDashboardTable(
+                    rows: rows, columns: columns,
+                    searchActive: !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, activate: activate)
+            }
         }
     }
 }

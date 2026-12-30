@@ -120,7 +120,9 @@ struct DashboardDiskItems: View {
 
     private func row(_ item: ResourceDashboardDisk.Item, largest: Int64, showsNotes: Bool) -> some View {
         HStack(spacing: 10) {
-            Text(item.name).lineLimit(1).frame(width: nameWidth, alignment: .leading)
+            Text(item.name)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: nameWidth, alignment: .leading)
             DashboardMeter(used: Self.fraction(item.bytes, largest: largest), track: false)
             Text(item.sizeText)
                 .monospacedDigit()
@@ -129,8 +131,8 @@ struct DashboardDiskItems: View {
             if showsNotes {
                 Text(item.note ?? "")
                     .foregroundStyle(theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 92, alignment: .trailing)
-                    .lineLimit(1)
             }
         }
         .font(.system(size: 12))

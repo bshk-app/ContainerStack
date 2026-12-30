@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 extension RuntimeViewModel {
-    enum DashboardList: Hashable {
+    enum DashboardList: CaseIterable, Hashable {
         case containers, networks, images, volumes
 
         var diskList: DashboardDiskCoordinator.List? {
@@ -25,7 +25,11 @@ extension RuntimeViewModel {
             networks: inventoryForDashboard(.networks, networks),
             images: inventoryForDashboard(.images, images),
             volumes: inventoryForDashboard(.volumes, volumes),
-            clusters: cluster?.clusters, nodes: cluster?.nodes)
+            clusters: cluster?.clusters, nodes: cluster?.nodes,
+            failedLists: Set(
+                dashboardListFailures.compactMap { list, failure in
+                    failure.epoch == inventoryEpoch ? list : nil
+                }))
     }
 
     private func inventoryForDashboard<Value>(_ list: DashboardList, _ value: Value) -> Value? {
@@ -64,14 +68,36 @@ extension RuntimeViewModel {
         return true
     }
 
-    func dashboardListCompleted(_ list: DashboardList, epoch: Int, ids: Set<String>?) {
+    func acceptListFailure(_ list: DashboardList, epoch: Int, started: Int) -> Bool {
+        guard inventoryEpochIsCurrent(epoch), started > publishedListStarts[list, default: 0] else { return false }
+        let previous = dashboardListFailures[list]
+        return previous?.epoch != epoch || started >= (previous?.started ?? 0)
+    }
+
+    func dashboardListCompleted(_ list: DashboardList, epoch: Int, ids: Set<String>?, started: Int? = nil) {
         guard inventoryEpochIsCurrent(epoch) else { return }
-        dashboardInventoryEpochs[list] = ids == nil ? nil : epoch
+        let started = started ?? listRequestSequence
+        if ids == nil {
+            dashboardListFailures[list] = (epoch, started)
+        } else {
+            dashboardInventoryEpochs[list] = epoch
+            if dashboardListFailures[list].map({ $0.epoch != epoch || $0.started <= started }) == true {
+                dashboardListFailures.removeValue(forKey: list)
+            }
+        }
         let metrics = dashboardMetrics
         if let diskList = list.diskList {
             metrics.disk.publish(diskList, ids: ids, epoch: epoch)
         }
         if metrics.isResourceDashboardVisible { metrics.setInventory(dashboardInventory) }
+    }
+
+    var dashboardInventoryWarning: String? {
+        let messages = [
+            clusters.inventoryError, containersErrorMessage, imagesErrorMessage,
+            volumesErrorMessage, networksErrorMessage,
+        ].compactMap { $0 }
+        return messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 
     func refreshFromRuntimeControls() async {

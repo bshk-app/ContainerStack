@@ -430,7 +430,7 @@ struct OverviewView: View {
 
     var body: some View {
         let state = model.dashboardMetrics.presentation(
-            runtime: model.runtimeState, inventoryError: model.clusters.inventoryError)
+            runtime: model.runtimeState, inventoryError: model.dashboardInventoryWarning)
         let start: (() -> Void)? =
             model.isHealthy || model.isStarting || model.isRestarting ? nil : { model.startRuntime() }
         ResourceDashboardView(

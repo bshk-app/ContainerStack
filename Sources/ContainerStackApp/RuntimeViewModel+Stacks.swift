@@ -20,6 +20,17 @@ extension RuntimeViewModel {
     /// Fetches config and status for every registered stack concurrently. A single stack failing
     /// never aborts the rest: its error is folded into stackMessage so the list keeps working.
     func refreshStacks() async {
+        let runner = stackRunner
+        await refreshStacks(
+            readConfig: { try await runner.config(stack: $0) },
+            readStatus: { try await runner.status(stack: $0) })
+    }
+
+    func refreshStacks(
+        readConfig: @escaping @Sendable (ComposeStack) async throws -> ComposeProjectModel?,
+        readStatus: @escaping @Sendable (ComposeStack) async throws -> [ComposeServiceStatus]
+    ) async {
+        guard !Task.isCancelled else { return }
         let epoch = inventoryEpoch
         // Registered and discovered alike: a project started from a terminal needs its config and
         // status fetched exactly like one the user added by hand.
@@ -30,7 +41,6 @@ extension RuntimeViewModel {
             return
         }
 
-        let runner = stackRunner
         let registered = listed
 
         // Storing parsed values + error strings (not Result<_, Error>) keeps the struct
@@ -50,7 +60,7 @@ extension RuntimeViewModel {
                     let config: ComposeProjectModel?
                     let configError: String?
                     do {
-                        config = try await runner.config(stack: stack)
+                        config = try await readConfig(stack)
                         configError = nil
                     } catch {
                         config = nil
@@ -60,7 +70,7 @@ extension RuntimeViewModel {
                     let status: [ComposeServiceStatus]
                     let statusError: String?
                     do {
-                        status = try await runner.status(stack: stack)
+                        status = try await readStatus(stack)
                         statusError = nil
                     } catch {
                         status = []
@@ -95,6 +105,7 @@ extension RuntimeViewModel {
             if let error = refresh.configError { failures.append("\(refresh.name): \(error)") }
             if let error = refresh.statusError { failures.append("\(refresh.name) status: \(error)") }
         }
+        guard !Task.isCancelled else { return }
         stackModels = models
         // Models are read from compose files and stay true whatever the runtime does; statuses
         // describe live containers, so they are the half that goes stale if it died mid-refresh (#43).

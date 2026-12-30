@@ -71,12 +71,15 @@ extension RuntimeViewModel {
 
         // A request superseded before its task got here never begins: its first writes would land
         // over the request that superseded it.
+        let priorStackRefresh = stackRefreshRevision
         let succeeded =
             lifecycle.isCurrent(token)
             ? await perform(operation, token: token, clusterPreflight: clusterPreflight) : false
 
         let outcome: RuntimeOperationOutcome = lifecycle.isCurrent(token) ? .completed(succeeded) : .superseded
-        if outcome != .superseded, !lifecycle.latest.isStop, runtimeState.isHealthy {
+        if outcome != .superseded, !lifecycle.latest.isStop, runtimeState.isHealthy,
+            stackRefreshRevision == priorStackRefresh
+        {
             stackRefreshRevision &+= 1
         }
         if let next = lifecycle.finish(token) {

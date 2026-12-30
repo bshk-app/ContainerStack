@@ -8,6 +8,15 @@ struct DashboardMetricsInventory: Equatable {
     var volumes: [DockerVolumeSummary]?
     var clusters: [KubernetesCluster]?
     var nodes: [DockerContainerSummary]?
+    var failedLists: Set<RuntimeViewModel.DashboardList> = []
+
+    var forDiskCoverage: Self {
+        var filtered = self
+        if failedLists.contains(.containers) { filtered.containers = nil }
+        if failedLists.contains(.volumes) { filtered.volumes = nil }
+        if failedLists.contains(.images) { filtered.images = nil }
+        return filtered
+    }
 
     var nativeNames: Set<String> { Set(((containers ?? []) + (nodes ?? [])).map(\.name)) }
 

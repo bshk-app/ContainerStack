@@ -146,11 +146,12 @@ struct DashboardWiringTests {
             model.dashboardListCompleted(list, epoch: epoch, ids: [])
             model.dashboardListCompleted(list, epoch: epoch, ids: nil)
         }
-        #expect(model.dashboardInventory.images == nil)
-        #expect(model.dashboardInventory.containers == nil)
-        #expect(model.dashboardInventory.volumes == nil)
-        model.dashboardListCompleted(.images, epoch: epoch, ids: [])
         #expect(model.dashboardInventory.images == [])
+        #expect(model.dashboardInventory.containers == [])
+        #expect(model.dashboardInventory.volumes == [])
+        #expect(model.dashboardInventory.failedLists == [.images, .containers, .volumes])
+        model.dashboardListCompleted(.images, epoch: epoch, ids: [])
+        #expect(model.dashboardInventory.failedLists == [.containers, .volumes])
     }
 
     @Test func filteredPingDoesNotScanButPublishedDownAndUpDo() async {

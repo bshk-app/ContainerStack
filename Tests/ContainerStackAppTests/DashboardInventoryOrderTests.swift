@@ -70,12 +70,12 @@ struct DashboardInventoryOrderTests {
     }
 
     @Test(arguments: List.allCases)
-    func olderFailureReportsItsErrorWithoutReplacingPublishedInventory(list: List) async {
+    func olderFailureDoesNotChangeNewerPublishedInventory(list: List) async {
         let subject = await scenario(list: list, olderFails: true)
         await subject.gates.release("old")
         await subject.older.value
         #expect(list.identifier(subject.model) == "new")
-        #expect(list.error(subject.model) != nil)
+        #expect(list.error(subject.model) == nil)
     }
 
     @Test(arguments: List.allCases)

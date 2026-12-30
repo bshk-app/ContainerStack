@@ -3,7 +3,7 @@ import Foundation
 
 extension DashboardMetricsModel {
     func presentation(runtime: RuntimeState, inventoryError: String? = nil) -> ResourceDashboardState {
-        let diskInventory = runtime.isHealthy ? inventory : DashboardMetricsInventory()
+        let diskInventory = runtime.isHealthy ? inventory.forDiskCoverage : DashboardMetricsInventory()
         let references = diskInventory.references(builders: runtime.isHealthy ? builders : nil, host: host)
         let accounting = disk.snapshot.map {
             DashboardDiskAccounting(
@@ -17,7 +17,7 @@ extension DashboardMetricsModel {
         let rootKnown = host != nil
         let idleConfirmed =
             runtime == .running && hasCurrentHost && hasCurrentBuilders
-            && host?.complete == true && consumers.inventoryComplete
+            && host?.complete == true && consumers.inventoryComplete && inventory.failedLists.isEmpty
         let layout: ResourceDashboardState.Layout
         if !runtime.isHealthy {
             layout = .offline
@@ -141,7 +141,9 @@ extension DashboardMetricsModel {
             return DashboardCopy.helpers(consumers.runningHelperCount, held: heldTotal(consumers))
         }
         guard runtime != .running else { return nil }
-        if case .offline = runtime, hasCurrentHost, consumers.runningVMCount > 0, let held = heldTotal(consumers) {
+        if case .offline = runtime, hasCurrentHost, inventory.failedLists.isEmpty, consumers.runningVMCount > 0,
+            let held = heldTotal(consumers)
+        {
             return .init(runtime: runtime, survivingVMs: DashboardCopy.survivors(consumers.runningVMCount, held: held))
         }
         return .init(runtime: runtime)

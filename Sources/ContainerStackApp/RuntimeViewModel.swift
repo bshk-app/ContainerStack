@@ -28,6 +28,7 @@ final class RuntimeViewModel {
     let dashboardMetrics: DashboardMetricsModel
     @ObservationIgnored var dashboardInventoryEpochs: [DashboardList: Int] = [:]
     @ObservationIgnored var listRequestSequence = 0
+    @ObservationIgnored var dashboardListFailures: [DashboardList: (epoch: Int, started: Int)] = [:]
     @ObservationIgnored var publishedListStarts: [DashboardList: Int] = [:]
     @ObservationIgnored var dashboardHealthyEpoch = 0
     @ObservationIgnored var inventoryPollCadence = DiagnosticCadence(interval: .seconds(60))
@@ -450,6 +451,9 @@ final class RuntimeViewModel {
 
         if previouslyHealthy, !runtimeState.isHealthy, dashboardHealthyEpoch == inventoryEpoch {
             clearInventory()
+        }
+        if !previouslyHealthy, runtimeState.isHealthy {
+            stackRefreshRevision &+= 1
         }
         syncDashboardRuntime()
         if socketResponds {

@@ -59,11 +59,11 @@ extension RuntimeViewModel {
             guard acceptListSuccess(.volumes, epoch: epoch, started: started) else { return }
             volumes = fetched
             volumesErrorMessage = nil
-            dashboardListCompleted(.volumes, epoch: epoch, ids: Set(volumes.map(\.name)))
+            dashboardListCompleted(.volumes, epoch: epoch, ids: Set(volumes.map(\.name)), started: started)
         } catch {
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListFailure(.volumes, epoch: epoch, started: started) else { return }
             volumesErrorMessage = "Volumes could not be listed: \(error)"
-            dashboardListCompleted(.volumes, epoch: epoch, ids: nil)
+            dashboardListCompleted(.volumes, epoch: epoch, ids: nil, started: started)
         }
     }
 
@@ -75,11 +75,11 @@ extension RuntimeViewModel {
             guard acceptListSuccess(.networks, epoch: epoch, started: started) else { return }
             networks = fetched
             networksErrorMessage = nil
-            dashboardListCompleted(.networks, epoch: epoch, ids: Set(networks.map(\.id)))
+            dashboardListCompleted(.networks, epoch: epoch, ids: Set(networks.map(\.id)), started: started)
         } catch {
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListFailure(.networks, epoch: epoch, started: started) else { return }
             networksErrorMessage = "Networks could not be listed: \(error)"
-            dashboardListCompleted(.networks, epoch: epoch, ids: nil)
+            dashboardListCompleted(.networks, epoch: epoch, ids: nil, started: started)
         }
     }
 

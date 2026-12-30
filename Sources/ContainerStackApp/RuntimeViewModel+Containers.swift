@@ -74,11 +74,11 @@ extension RuntimeViewModel {
             guard acceptListSuccess(.images, epoch: epoch, started: started) else { return }
             images = fetched.filter { !$0.isRuntimeImage }
             imagesErrorMessage = nil
-            dashboardListCompleted(.images, epoch: epoch, ids: Set(images.map(\.id)))
+            dashboardListCompleted(.images, epoch: epoch, ids: Set(images.map(\.id)), started: started)
         } catch {
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListFailure(.images, epoch: epoch, started: started) else { return }
             imagesErrorMessage = "Images could not be listed: \(error)"
-            dashboardListCompleted(.images, epoch: epoch, ids: nil)
+            dashboardListCompleted(.images, epoch: epoch, ids: nil, started: started)
         }
     }
 
@@ -95,16 +95,16 @@ extension RuntimeViewModel {
 
             discoveredProjects = ComposeProjectDiscovery.discover(from: containers)
             containersErrorMessage = nil
-            dashboardListCompleted(.containers, epoch: epoch, ids: Set(containers.map(\.id)))
+            dashboardListCompleted(.containers, epoch: epoch, ids: Set(containers.map(\.id)), started: started)
             if let selectedContainerID,
                 !containers.contains(where: { $0.id == selectedContainerID })
             {
                 self.selectedContainerID = nil
             }
         } catch {
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListFailure(.containers, epoch: epoch, started: started) else { return }
             containersErrorMessage = "Containers could not be listed: \(error)"
-            dashboardListCompleted(.containers, epoch: epoch, ids: nil)
+            dashboardListCompleted(.containers, epoch: epoch, ids: nil, started: started)
         }
     }
 }

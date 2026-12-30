@@ -473,6 +473,11 @@ actor DashboardIntegrationTransport: DockerAPITransport {
         case timeout, notFound
         case limit(Int64)
     }
+    private var containerReplies: [String] = []
+    private var containerRequests = 0
+    private var samplesByID: [String: Int] = [:]
+    func setContainerReplies(_ replies: [String]) { containerReplies = replies }
+
     private var inspectReplies: [String: [InspectReply]] = [:]
     private var builderPresent = false
     private var includesFileCache = true
@@ -493,6 +498,13 @@ actor DashboardIntegrationTransport: DockerAPITransport {
 
     func send(request: Data, timeout: Duration?) async throws -> Data {
         let path = String(String(decoding: request, as: UTF8.self).split(separator: " ")[1])
+        if path.hasSuffix("/containers/json?all=1"), !containerReplies.isEmpty {
+            containerRequests += 1
+            let count = containerRequests
+            let body = containerReplies.removeFirst()
+            await gates.pass("containers-\(count)")
+            return reply(body: body)
+        }
         if path.contains("/json?all=") || path.hasSuffix("/images/json") || path.hasSuffix("/volumes")
             || path.hasSuffix("/networks")
         {
@@ -505,22 +517,24 @@ actor DashboardIntegrationTransport: DockerAPITransport {
                 : "[]"
             return reply(body: body)
         }
-        if path.contains("/containers/worker/stats?") {
+        if path.contains("/stats?"), let id = path.split(separator: "/").dropLast().last.map(String.init) {
             samples += 1
+            samplesByID[id, default: 0] += 1
+            let sample = samplesByID[id, default: 0]
             await withTaskCancellationHandler {
                 await gates.pass("stats")
             } onCancel: {
                 Task { await self.gates.pass("stats cancelled") }
             }
             try Task.checkCancellation()
-            let seconds = String(format: "%02d", samples * 5)
-            let cpu = samples * samples * 650_000_000
-            let bytes = samples * 2_500_000
+            let seconds = String(format: "%02d", sample * 5)
+            let cpu = sample * sample * 650_000_000
+            let bytes = sample * 2_500_000
             let cache = includesFileCache ? #","stats":{"file":268435456}"# : ""
             return reply(
                 body:
                     """
-                    {"id":"worker","read":"2026-12-30T00:00:\(seconds).000000000Z",
+                    {"id":"\(id)","read":"2026-12-30T00:00:\(seconds).000000000Z",
                       "cpu_stats":{"cpu_usage":{"total_usage":\(cpu)}},
                       "memory_stats":{"usage":1073741824\(cache)},
                       "networks":{"eth0":{"rx_bytes":\(bytes),"tx_bytes":0}},

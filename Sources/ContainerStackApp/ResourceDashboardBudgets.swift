@@ -280,11 +280,11 @@ struct DashboardChartHover {
     func point(in points: [ResourceDashboardBudgets.ChartPoint]) -> ResourceDashboardBudgets.ChartPoint? {
         guard let time else { return nil }
         let age = -time
-        let previous = points.filter { Double($0.secondsAgo) >= age }.min { $0.secondsAgo < $1.secondsAgo }
+        let previous = points.filter { $0.secondsAgo >= age }.min { $0.secondsAgo < $1.secondsAgo }
         if let previous, previous.cores == nil {
-            return .init(secondsAgo: Int(age.rounded()), cores: nil)
+            return .init(secondsAgo: max(0, age), cores: nil)
         }
-        return points.min { abs(Double($0.secondsAgo) + time) < abs(Double($1.secondsAgo) + time) }
+        return points.min { abs($0.secondsAgo - age) < abs($1.secondsAgo - age) }
     }
 }
 
@@ -329,7 +329,7 @@ private struct ResourceDashboardCPUChart: View {
                     }
             }
         }
-        .chartXScale(domain: -300...0)
+        .chartXScale(domain: -300.0...0.0)
         .chartYScale(domain: 0...max(cpu.hostCores, 1))
         .chartYAxis {
             AxisMarks(position: .leading, values: [0, Double(cpu.hostCores) / 2, Double(cpu.hostCores)]) {
@@ -338,9 +338,9 @@ private struct ResourceDashboardCPUChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: [-300, 0]) { value in
-                AxisValueLabel(anchor: value.as(Int.self) == 0 ? .topTrailing : .topLeading) {
-                    Text(value.as(Int.self) == 0 ? "now" : "5 min ago")
+            AxisMarks(values: [-300.0, 0.0]) { value in
+                AxisValueLabel(anchor: value.as(Double.self) == 0 ? .topTrailing : .topLeading) {
+                    Text(value.as(Double.self) == 0 ? "now" : "5 min ago")
                         .font(.system(size: 10.5))
                         .foregroundStyle(theme.textSecondary)
                 }
@@ -366,12 +366,25 @@ private struct ResourceDashboardCPUChart: View {
 
     private func hoverText(_ point: ResourceDashboardBudgets.ChartPoint) -> String {
         let value = point.cores.map { String(format: "%.1f cores", $0) } ?? "No complete sample"
-        let time = point.secondsAgo == 0 ? "now" : "\(point.secondsAgo) s ago"
+        let seconds = Int(point.secondsAgo)
+        let time = seconds == 0 ? "now" : "\(seconds) s ago"
         return "\(value) · \(time)"
     }
 }
 
 extension ResourceDashboardBudgets.CPU {
+    static func chartPoints(_ history: [(age: Duration, cores: Double?)]) -> [ResourceDashboardBudgets.ChartPoint] {
+        var pointsByAge: [Double: ResourceDashboardBudgets.ChartPoint] = [:]
+        for point in history {
+            guard point.age <= .seconds(300) else { continue }
+            let (seconds, attoseconds) = point.age.components
+            let age = max(0, Double(seconds) + Double(attoseconds) / 1e18)
+            if let existing = pointsByAge[age], existing.cores == nil { continue }
+            pointsByAge[age] = .init(secondsAgo: age, cores: point.cores)
+        }
+        return pointsByAge.values.sorted { $0.secondsAgo > $1.secondsAgo }
+    }
+
     static func segments(_ points: [ResourceDashboardBudgets.ChartPoint]) -> [[ResourceDashboardBudgets.ChartPoint]] {
         var segments: [[ResourceDashboardBudgets.ChartPoint]] = [[]]
         for point in points.sorted(by: { $0.secondsAgo > $1.secondsAgo }) {

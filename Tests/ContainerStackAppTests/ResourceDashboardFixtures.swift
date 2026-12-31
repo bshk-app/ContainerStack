@@ -139,7 +139,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
             let gap =
                 self == .first || (self == .second && index < 60)
                 || ((self == .failed || self == .other) && index >= 57)
-            return .init(secondsAgo: (60 - index) * 5, cores: gap ? nil : cores)
+            return .init(secondsAgo: Double((60 - index) * 5), cores: gap ? nil : cores)
         }
     }
 

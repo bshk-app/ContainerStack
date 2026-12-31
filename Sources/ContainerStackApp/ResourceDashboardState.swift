@@ -120,9 +120,9 @@ struct ResourceDashboardValue: Sendable {
 
 struct ResourceDashboardBudgets: Sendable {
     struct ChartPoint: Identifiable, Sendable {
-        var secondsAgo: Int
+        var secondsAgo: Double
         var cores: Double?
-        var id: Int { secondsAgo }
+        var id: Double { secondsAgo }
     }
 
     struct CPU: Sendable {

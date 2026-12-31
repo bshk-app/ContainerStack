@@ -6,6 +6,26 @@ import Testing
 
 @MainActor
 struct DashboardViewBehaviorTests {
+    @Test(arguments: Array(0...10))
+    func subsecondCPUGapsSplitTheLineAtEveryFrameOffset(offset: Int) {
+        let now = Duration.milliseconds(15_000 + offset * 100)
+        let history: [(Duration, Double?)] = [
+            (now, 1), (now - .milliseconds(9_700), nil), (now - .seconds(10), 2), (now - .seconds(15), 3),
+        ]
+        let points = ResourceDashboardBudgets.CPU.chartPoints(history)
+        #expect(points.compactMap(\.cores) == [1, 2, 3])
+        #expect(Set(points.map(\.id)).count == points.count)
+        let segments = ResourceDashboardBudgets.CPU.segments(points)
+        #expect(segments.map { $0.compactMap(\.cores) } == [[1], [2, 3]])
+    }
+
+    @Test func aCPUGapAtTheExactSampleTimeStillTakesPrecedence() {
+        let points = ResourceDashboardBudgets.CPU.chartPoints([(.seconds(5), 1), (.seconds(5), nil)])
+        #expect(points.count == 1)
+        #expect(points.first?.secondsAgo == 5)
+        #expect(points.first?.cores == nil)
+    }
+
     @Test(arguments: [50, 7, 3, 200])
     func cpuChartHoverFollowsTheGapBeforeChoosingTheNearestPoint(age: Int) throws {
         let points: [ResourceDashboardBudgets.ChartPoint] = [
@@ -17,7 +37,7 @@ struct DashboardViewBehaviorTests {
         let point = try #require(hover.point(in: points))
         switch age {
         case 50, 7:
-            #expect(point.secondsAgo == age)
+            #expect(point.secondsAgo == Double(age))
             #expect(point.cores == nil)
         case 3:
             #expect(point.secondsAgo == 5)

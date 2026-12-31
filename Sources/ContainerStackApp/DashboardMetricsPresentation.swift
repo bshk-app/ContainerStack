@@ -81,7 +81,8 @@ extension DashboardMetricsModel {
         let rows = consumers.running(sortedBy: .cpu)
         let missing = rows.flatMap(missingCPU)
         let now = chartTime ?? sources.now()
-        let points = ResourceDashboardBudgets.CPU.chartPoints(chartHistory.map { (now - $0.time, $0.cores) })
+        let history = canReadStats ? chartHistory : []
+        let points = ResourceDashboardBudgets.CPU.chartPoints(history.map { (now - $0.time, $0.cores) })
         let hostMemory = sources.hostMemory()
         let guest = metrics.guest
         let members = canReadStats ? Array(targets) : []

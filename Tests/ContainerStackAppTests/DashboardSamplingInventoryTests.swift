@@ -6,6 +6,42 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardSamplingInventoryTests {
+    @Test func foreignBridgeHidesTheChartUntilStatsAreAvailableAgain() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let scans = StepGates()
+        let model = DashboardAppHandoffTests().makeModel(clock: clock, transport: transport, gate: scans)
+        await transport.setContainerReplies([Self.worker])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer {
+            model.setResourceDashboardVisible(false)
+            Task { await scans.release("scan") }
+        }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        let measured = try #require(metrics.round?.cpuCores)
+
+        await clock.advance(1)
+        model.setResourceDashboardVisible(false)
+        await scans.hold("scan")
+        let bridge = ForeignBridge(socketPath: "/fixture/dashboard.sock")
+        model.applyState(socketResponds: true, foreignBridge: bridge)
+        model.setResourceDashboardVisible(true)
+        let foreign = try #require(metrics.presentation(runtime: .foreignBridge(bridge)).budgets?.cpu)
+        #expect(foreign.statusText == "Not measured")
+        #expect(foreign.points.isEmpty)
+
+        model.applyState(socketResponds: true)
+        let local = try #require(metrics.presentation(runtime: .running).budgets?.cpu)
+        #expect(local.statusText == "Measuring")
+        #expect(local.points.last?.cores == measured)
+        #expect(local.points.last?.secondsAgo == 1)
+    }
+
     enum OccupiedHistoryReturn: CaseIterable {
         case recent, expired, changedRuntime, changedRoot
     }

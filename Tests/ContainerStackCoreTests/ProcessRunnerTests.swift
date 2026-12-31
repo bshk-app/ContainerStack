@@ -102,7 +102,8 @@ struct ProcessRunnerTests {
 
     @Test func absoluteDeadlineIncludesLaunchAndKillingAnUnresponsiveChild() {
         let started = ContinuousClock.now
-        let deadline = ProcessRunner.Deadline(end: started + .seconds(1), latestStart: started + .milliseconds(300))
+        let deadline = ProcessRunner.Deadline(
+            end: started + .milliseconds(1400), latestStart: started + .milliseconds(300))
         var now = started + .milliseconds(200)
         var waits: [Duration] = []
         var signals: [Int32] = []
@@ -121,7 +122,7 @@ struct ProcessRunnerTests {
 
         #expect(timedOut)
         #expect(signals == [SIGTERM, SIGKILL])
-        #expect(waits == [.milliseconds(200), .milliseconds(500), .milliseconds(100)])
+        #expect(waits == [.milliseconds(200), .milliseconds(500), .milliseconds(500)])
         #expect(now == deadline.end)
     }
 
@@ -167,6 +168,31 @@ struct ProcessRunnerTests {
         #expect(kill(child, 0) == -1)
         #expect(kill(holder, 0) == 0)
         #expect(duration < .seconds(30))
+    }
+
+    @Test func absoluteDeadlineLeavesTimeToReapAfterALateWake() {
+        let started = ContinuousClock.now
+        let deadline = ProcessRunner.Deadline(end: started + .seconds(2))
+        var now = started
+        var sentTerminate = false
+        var killedAt: ContinuousClock.Instant?
+        var childWasReaped = false
+
+        let timedOut = deadline.waitForExit(
+            gracePeriod: .milliseconds(500),
+            waitUntil: { cutoff in
+                if let killedAt {
+                    childWasReaped = killedAt + .milliseconds(50) <= cutoff
+                    return childWasReaped
+                }
+                now = cutoff + (sentTerminate ? .milliseconds(150) : .zero)
+                return false
+            },
+            terminate: { sentTerminate = true },
+            kill: { killedAt = now })
+
+        #expect(timedOut)
+        #expect(childWasReaped)
     }
 
     @Test("the timeout error names the binary and the deadline")

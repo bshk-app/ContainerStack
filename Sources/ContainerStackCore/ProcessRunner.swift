@@ -141,7 +141,8 @@ public enum ProcessRunner {
             gracePeriod: Duration, waitUntil: (ContinuousClock.Instant) -> Bool,
             terminate: () -> Void, kill: () -> Void
         ) -> Bool {
-            let killBy = end - .milliseconds(100)
+            // A timed wait can wake late, so leave time to send SIGKILL and reap the child.
+            let killBy = end - .milliseconds(500)
             guard !waitUntil(killBy - gracePeriod) else { return false }
             terminate()
             if !waitUntil(killBy) {

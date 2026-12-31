@@ -532,6 +532,8 @@ actor DashboardIntegrationTransport: DockerAPITransport {
     private var imageReplies: [String] = []
     private var volumeReplies: [String] = []
     private var samplesByID: [String: Int] = [:]
+    private var replyIDs: [String: String] = [:]
+    func setReplyID(_ id: String, for name: String) { replyIDs[name] = id }
     func setContainerReplies(_ replies: [String]) { containerReplies = replies }
 
     func setImageReplies(_ replies: [String]) { imageReplies = replies }
@@ -586,7 +588,7 @@ actor DashboardIntegrationTransport: DockerAPITransport {
             return reply(body: body)
         }
         if path.contains("/stats?"), let name = path.split(separator: "/").dropLast().last.map(String.init) {
-            let id = name == "buildkit" && builderPresent ? "builder" : name
+            let id = replyIDs[name] ?? (name == "buildkit" && builderPresent ? "builder" : name)
             samples += 1
             samplesByID[id, default: 0] += 1
             let sample = samplesByID[id, default: 0]
@@ -622,7 +624,7 @@ actor DashboardIntegrationTransport: DockerAPITransport {
             case .timeout: throw UnixSocketError.timedOut
             case .notFound, nil: return reply(body: "{}", status: 404)
             case .limit(let size):
-                let dockerID = id == "buildkit" && builderPresent ? "builder" : id
+                let dockerID = replyIDs[id] ?? (id == "buildkit" && builderPresent ? "builder" : id)
                 return reply(body: #"{"Id":"\#(dockerID)","HostConfig":{"Memory":\#(size)}}"#)
             }
         }

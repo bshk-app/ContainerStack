@@ -527,9 +527,14 @@ supply the measured values.
   promote VM sizes and state “Memory held on this Mac is not available”.
 - A container that stops between the 3 s container list reads can fail its stats request.
   Its row shows “No data” and affected totals say “at least” until the next list read removes
-  the row. If that VM had an owner in the accepted host scan, omit its old held value from rows
-  and totals until a newer scan is accepted. If the newer scan still finds the process, show it
-  under “Other VMs” until it exits. On alex-mac, “No data” lasted 3 s.
+  the row. A target leaves when a known list no longer shows it running. The same name with a
+  different Docker ID is a different target. Exclude the departed target’s footprint from rows,
+  totals, missing names and start identities until a scan started after its departure is accepted.
+  The entry stays hidden if the name returns before then. If the newer scan still finds the
+  departed process without an owner, show it under “Other VMs”. An unavailable list does not
+  prove departure. If it leaves a footprint without an owner row, count the footprint under
+  “Other VMs”. For DNS helpers, apply the same rule when the owning network leaves a known
+  network list. A helper whose network was never listed keeps its “Network unavailable” row.
   A VM that a scan finds before its container list entry appears under “Other VMs” until the
   next list read, at most 3 s later.
 - In 1e, an inspect timeout or transport failure leaves size unknown and schedules

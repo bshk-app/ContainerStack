@@ -91,7 +91,7 @@ extension RuntimeViewModel {
         if let diskList = list.diskList {
             metrics.disk.publish(diskList, ids: ids, epoch: epoch)
         }
-        if metrics.isResourceDashboardVisible { metrics.setInventory(dashboardInventory) }
+        metrics.setInventory(dashboardInventory)
     }
 
     var dashboardInventoryWarning: String? {

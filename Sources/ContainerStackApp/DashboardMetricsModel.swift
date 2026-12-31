@@ -58,7 +58,7 @@ final class DashboardMetricsModel {
     private(set) var hasCurrentBuilders = false
     private(set) var hasRetainedHost = false
     private(set) var hasRetainedBuilders = false
-    private var scanOwners: Set<String> = []
+    private var scanOwnership = DashboardScanOwnership()
     private(set) var builders: [DockerContainerSummary]?
     private(set) var capacity: DashboardDiskCapacity.Space?
     private(set) var round: DashboardRound?
@@ -115,17 +115,11 @@ final class DashboardMetricsModel {
     private(set) var targets: Set<DashboardVM> = []
 
     var observedTargets: Set<DashboardVM> {
-        inventory.consumers(builders: builders, host: host, diskBytes: [:], guest: [:]).targets
+        inventory.consumers(builders: builders, host: displayHost, diskBytes: [:], guest: [:]).targets
     }
 
     var displayHost: DashboardHostMetrics? {
-        guard let host else { return nil }
-        let vanishedOwners = scanOwners.subtracting(targets.map(\.target.requestName))
-        guard !vanishedOwners.isEmpty else { return host }
-        return .init(
-            root: host.root, held: host.held.filter { !vanishedOwners.contains($0.key) },
-            helpers: host.helpers, complete: host.complete,
-            missing: host.missing.filter { !vanishedOwners.contains($0) })
+        host.map { scanOwnership.filtering($0) }
     }
 
     @discardableResult
@@ -145,19 +139,21 @@ final class DashboardMetricsModel {
 
     func setInventory(_ inventory: DashboardMetricsInventory) {
         let hadContainerListOutcome = self.inventory.hasContainerListOutcome
+        scanOwnership.updateInventory(inventory, previous: self.inventory)
         self.inventory = inventory
         if reconcileTargets() || inventory.hasContainerListOutcome != hadContainerListOutcome { configureSampling() }
     }
 
-    func setHost(_ host: DashboardHostMetrics?) {
+    func setHost(_ host: DashboardHostMetrics?, scanRevision: Int? = nil) {
+        scanOwnership.acceptScan(startedAt: scanRevision ?? scanOwnership.revision)
         self.host = host
         hasCurrentHost = host != nil
         hasRetainedHost = hasCurrentHost && isResourceDashboardVisible
-        scanOwners = host == nil ? [] : Set(observedTargets.map(\.target.requestName))
         if reconcileTargets() { configureSampling() }
     }
 
     func setBuilders(_ builders: [DockerContainerSummary]?) {
+        scanOwnership.updateBuilders(builders)
         self.builders = builders
         hasCurrentBuilders = builders != nil
         hasRetainedBuilders = hasCurrentBuilders && isResourceDashboardVisible
@@ -208,7 +204,7 @@ final class DashboardMetricsModel {
             initialSampling = isResourceDashboardVisible ? .status : .ready
             hasCurrentHost = false
             hasRetainedHost = false
-            scanOwners.removeAll()
+            scanOwnership = DashboardScanOwnership()
             host = nil
             liveRoot = nil
             acceptedStatusStart = nil
@@ -367,6 +363,7 @@ final class DashboardMetricsModel {
         guard isResourceDashboardVisible, initialSampling != .status, hostTask == nil else { return }
         let now = generation
         let root = liveRoot
+        let scanRevision = scanOwnership.revision
         let regularNames = inventory.nativeNames.union((builders ?? []).map(\.name))
         let scan = sources.scan
         let readCapacity = sources.capacity
@@ -389,10 +386,10 @@ final class DashboardMetricsModel {
             capacity = space.1
             if initialSampling == .scan {
                 initialSampling = .ready
-                setHost(scanned)
+                setHost(scanned, scanRevision: scanRevision)
                 configureSampling()
             } else {
-                setHost(scanned)
+                setHost(scanned, scanRevision: scanRevision)
             }
         }
     }

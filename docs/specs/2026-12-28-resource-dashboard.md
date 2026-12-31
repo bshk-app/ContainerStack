@@ -197,8 +197,9 @@ these totals. When no VM runs, a short status line and the disk section take the
   Verify process identity across reads so an exit or PID reuse cannot assign another VM's bytes.
 - Count each PID once. Apply L1's verified shared-VM mapping and RD-105 DNS identity before
   attribution. Put an in-root VM with no row or no unique owner in “Other VMs” in the same
-  round, except for a DNS helper candidate pending the metadata retry in RD-105. Show its verified names
-  and held values in the popover. Exclude processes confirmed outside the root. When a race or
+  round. Hide a target that left a known list while the scan ran for that round. A DNS helper
+  candidate awaiting its metadata retry follows RD-105. Show verified names and held values
+  in the popover. Exclude processes confirmed outside the root. When a race or
   access failure prevents attribution, mark the scan incomplete. Use an identified name when
   available. Give no bytes or count to an unverified in-root process.
 - An unreadable footprint stays unknown on the identified VM. A known subtotal with unknown
@@ -532,11 +533,14 @@ supply the measured values.
   the row. A target leaves when a known list no longer shows it running. The same name with a
   different Docker ID is a different target. Exclude the departed target’s footprint from rows,
   totals, missing names and start identities until a scan started after its departure is accepted.
-  The entry stays hidden if the name returns before then. If the newer scan still finds the
-  departed process without an owner, show it under “Other VMs”. An unavailable list does not
+  The entry stays hidden if the name returns before then. The returned row shows “—” in
+  Held on Mac. Name the returned row under the total and say “at least” beside any measured
+  subtotal. If the newer scan still finds the departed process without an owner, show it
+  under “Other VMs”. An unavailable list does not
   prove departure. If it leaves a footprint without an owner row, count the footprint under
-  “Other VMs”. For DNS helpers, apply the same rule when the owning network leaves a known
-  network list. A helper whose network was never listed keeps its “Network unavailable” row.
+  “Other VMs”. Hide a DNS helper when its owning network leaves a known list until a newer
+  scan is accepted. If the newer scan still finds the helper, show its “DNS helper” row with
+  the network ID and “Network unavailable”. A helper whose network was never listed keeps that row.
   A VM that a scan finds before its container list entry appears under “Other VMs” until the
   next list read, at most 3 s later.
 - In 1e, an inspect timeout or transport failure leaves size unknown and schedules
@@ -555,8 +559,9 @@ supply the measured values.
   At launch and after a runtime change, wait for the first scan and builder list.
   Show Disk next, then Stopped. If an unmatched VM exists, retain the normal Running layout
   with Other VMs.
-- State 2b applies when a complete inventory and a current scan confirm that only DNS helpers
-  run. Use the info strip “No containers are running. N DNS helper VMs still hold X on this
+- State 2b applies when a complete inventory and a host scan confirm that only DNS helpers
+  run. The retained scan is sufficient for the first frame after return in the same runtime.
+  Use the info strip “No containers are running. N DNS helper VMs still hold X on this
   Mac.” Add the detail “DNS helpers resolve container names and run until their network is
   removed. Their CPU use is not reported.” Qualify missing held bytes per RD-102.
   Say “N VMs, all DNS helpers” above a compact
@@ -568,9 +573,9 @@ supply the measured values.
 - For stopped, starting, unknown, degraded, missing storage and foreign bridge, show a strip
   using `RuntimeState.title` and `.detail`. Offline shows “N VMs still run and hold X” only
   while the current successful status result supplies a root and a current scan finds VMs.
-  Qualify an incomplete held sum. Keep the sentence during a routine status read. Omit it
-  after a lifecycle or socket transition until a new root and scan are accepted, or when
-  the read fails or supplies no root. Starting and offline show the last
+  Qualify an incomplete held sum. Keep the sentence during a routine status read or a
+  lifecycle generation change. Omit it after a socket transition until a new root and scan
+  are accepted, or when the read fails or supplies no root. Starting and offline show the last
   disk snapshot with time or an unavailable size on first launch. Keep free space live per RD-104.
 - Run… opens the existing `RunContainerSheet` and calls `model.run`. More › Reclaim Space
   and the idle Disk button share the existing prune confirmation and `model.pruneSystem`.

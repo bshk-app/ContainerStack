@@ -71,7 +71,8 @@ struct DashboardSamplingInventoryTests {
         }
     }
 
-    @Test func foreignBridgeHidesTheChartUntilStatsAreAvailableAgain() async throws {
+    @Test(arguments: [false, true])
+    func foreignBridgeHidesTheChartUntilStatsAreAvailableAgain(hideBeforeBridge: Bool) async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()
         let scans = StepGates()
@@ -91,11 +92,12 @@ struct DashboardSamplingInventoryTests {
         let measured = try #require(metrics.round?.cpuCores)
 
         await clock.advance(1)
-        model.setResourceDashboardVisible(false)
+        if hideBeforeBridge { model.setResourceDashboardVisible(false) }
         await scans.hold("scan")
+        #expect(metrics.isResourceDashboardVisible == !hideBeforeBridge)
         let bridge = ForeignBridge(socketPath: "/fixture/dashboard.sock")
         model.applyState(socketResponds: true, foreignBridge: bridge)
-        model.setResourceDashboardVisible(true)
+        if hideBeforeBridge { model.setResourceDashboardVisible(true) }
         let foreign = try #require(metrics.presentation(runtime: .foreignBridge(bridge)).budgets?.cpu)
         #expect(foreign.statusText == "Not measured")
         #expect(foreign.points.isEmpty)

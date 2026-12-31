@@ -1,11 +1,38 @@
 import ContainerStackCore
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import ContainerStackApp
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardCoverageProjectionTests {
+    @Test func mixedHelperCountRendersInBothAppearancesAndWidths() throws {
+        let metrics = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let worker = try JSONDecoder().decode(
+            DockerContainerSummary.self,
+            from: Data(#"{"Id":"docker-id-1","Names":["/worker"],"State":"running"}"#.utf8))
+        let network = try JSONDecoder().decode(
+            DockerNetworkSummary.self, from: Data(#"{"Id":"frontend-id","Name":"frontend"}"#.utf8))
+        let mib = UInt64(1024 * 1024)
+        let helper = DashboardHelperBundle(
+            name: "socktainer-dns-helper", metadata: .init(networkID: network.id), running: true, heldBytes: 256 * mib)
+        metrics.setInventory(.init(containers: [worker], networks: [network], clusters: [], nodes: []))
+        metrics.setBuilders([])
+        metrics.setHost(
+            .init(
+                root: URL(filePath: "/fixture/runtime"), held: ["worker": .init(bytes: 277 * mib)],
+                helpers: [helper], complete: true, missing: []))
+        let state = metrics.presentation(runtime: .running)
+        #expect(state.runningSummary == "2 VMs, 1 of them a DNS helper")
+        let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
+        for width in [792, 1192] {
+            for scheme in [ColorScheme.light, .dark] {
+                try captureDashboardReviewRender(view, named: "mixed-helper-count", width: width, scheme: scheme)
+            }
+        }
+    }
+
     enum HeldEvidence: CaseIterable {
         case beforeScan, returned, unreadable
     }

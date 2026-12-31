@@ -6,6 +6,61 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardRetainedInventoryTests {
+    @Test func offlineSurvivorCopyWaitsForTheEntryScan() async throws {
+        let subject = try Fixture(containers: [], held: ["survivor": 64])
+        let offline = RuntimeState.offline("Fixture")
+        subject.metrics.setRuntime(.init(state: offline, executable: "/fixture/container"))
+        subject.show()
+        await awaitDashboardValue { subject.metrics.hasCurrentHost }
+        #expect(subject.metrics.presentation(runtime: offline).strip?.detail?.contains("1 VM still runs") == true)
+        subject.hide()
+        await subject.clock.advance(1)
+        await subject.scans.hold("scan")
+        subject.show()
+        defer { subject.hide() }
+
+        #expect(subject.metrics.hasRetainedHost)
+        #expect(subject.metrics.presentation(runtime: offline).strip?.detail == "Fixture")
+        await subject.scans.release("scan")
+        await awaitDashboardValue { subject.metrics.hasCurrentHost }
+        #expect(subject.metrics.presentation(runtime: offline).strip?.detail?.contains("1 VM still runs") == true)
+    }
+
+    @Test func entryScanChangesHelpersLayoutWhenItFindsAnUnmatchedVM() async throws {
+        let helper = DashboardHelperBundle(
+            name: "socktainer-dns-helper", metadata: .init(networkID: "frontend-id"), running: true, heldBytes: 64)
+        let subject = try Fixture(containers: [], held: [:], helpers: [helper])
+        let network = try JSONDecoder().decode(
+            DockerNetworkSummary.self, from: Data(#"{"Id":"frontend-id","Name":"frontend"}"#.utf8))
+        subject.metrics.setInventory(.init(containers: [], networks: [network], clusters: [], nodes: []))
+        subject.show()
+        await subject.ready()
+        #expect(subject.state.sections.contains(.helpers))
+        subject.hide()
+        await subject.clock.advance(1)
+        await subject.held.set(["new-vm": 128])
+        await subject.scans.hold("scan")
+        await subject.transport.gates.hold("list")
+        subject.show()
+        defer {
+            subject.hide()
+            Task {
+                await subject.scans.release("scan")
+                await subject.transport.gates.release("list")
+            }
+        }
+
+        let first = subject.state
+        #expect(first.sections.contains(.helpers))
+        #expect(first.running.first?.target == .network("frontend-id"))
+        await subject.scans.release("scan")
+        await awaitDashboardValue { subject.metrics.hasCurrentHost }
+        #expect(!subject.metrics.hasCurrentBuilders)
+        #expect(!subject.state.sections.contains(.helpers))
+        #expect(subject.state.running.first { $0.name == "Other VMs" }?.held?.bytes == 128)
+        #expect(subject.state.budgets?.memory.held?.bytes == 192)
+    }
+
     @Test func restartWhileHiddenDiscardsRetainedHostAndIdleEvidenceOnReturn() async throws {
         let subject = try Fixture(containers: ["worker"], held: ["worker": 64])
         subject.show()

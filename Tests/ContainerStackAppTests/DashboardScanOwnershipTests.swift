@@ -7,6 +7,41 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardScanOwnershipTests {
+    @Test func unknownNetworkListPreservesTheHelperFootprint() throws {
+        let helper = DashboardHelperBundle(
+            name: "socktainer-dns-short", metadata: .init(networkID: "full-network-id"),
+            running: true, heldBytes: 45)
+        let subject = Fixture(helpers: [helper])
+        let network = try JSONDecoder().decode(
+            DockerNetworkSummary.self, from: Data(#"{"Id":"full-network-id","Name":"frontend"}"#.utf8))
+        subject.model.setInventory(.init(containers: [], networks: [network], clusters: [], nodes: []))
+        subject.model.setBuilders([])
+        subject.model.setHost(
+            .init(root: URL(filePath: "/fixture/runtime"), held: [:], helpers: [helper], complete: true, missing: []))
+        #expect(subject.state.running.first?.target == .network(network.id))
+        subject.model.setInventory(.init(containers: [], clusters: [], nodes: []))
+        let row = try #require(subject.state.running.first)
+        #expect(row.stop == .unavailable(networkID: network.id))
+        #expect(row.held?.bytes == 45)
+        #expect(subject.state.budgets?.memory.held?.bytes == 45)
+    }
+
+    @Test func departedVMIsRemovedFromTheAcceptedScansMissingNames() throws {
+        let subject = Fixture()
+        subject.model.setInventory(.init(containers: [try container("docker-id-1")]))
+        subject.model.setHost(
+            .init(
+                root: URL(filePath: "/fixture/runtime"),
+                held: ["worker": .init(bytes: nil), "survivor": .init(bytes: 64)],
+                helpers: [], complete: true, missing: ["worker"]))
+        #expect(subject.state.budgets?.memory.missing == ["worker"])
+        subject.model.setInventory(.init(containers: []))
+        #expect(subject.model.displayHost?.missing.isEmpty == true)
+        #expect(subject.state.budgets?.memory.missing.isEmpty == true)
+        #expect(subject.state.budgets?.memory.held?.bytes == 64)
+        #expect(subject.state.budgets?.memory.held?.partial == false)
+    }
+
     @Test func successfulNetworkDepartureIsRecordedWhileANewerFailureStays() throws {
         let helper = DashboardHelperBundle(
             name: "socktainer-dns-short", metadata: .init(networkID: "full-network-id"),

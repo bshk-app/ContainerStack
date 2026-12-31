@@ -188,6 +188,45 @@ struct DashboardStatsAvailabilityTests {
         #expect(memory.configuredLabel == "Not measured")
     }
 
+    @Test(arguments: [false, true])
+    func healthySocketRecoveryKeepsMeasuringUntilTheFirstListAndOmitsUnknownZero(verifiedRoot: Bool) async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(), held: [:])
+        let root = FileManager.default.temporaryDirectory.path
+        model.steps.systemStatus = { _ in verifiedRoot ? "status running\npaths.appRoot \(root)" : "status running" }
+        await transport.setContainerReplies(["[]", "[]"])
+        await model.refreshContainers()
+        let oldEpoch = model.inventoryEpoch
+        model.applyState(socketResponds: false)
+        #expect(model.inventoryEpoch != oldEpoch)
+        await transport.gates.hold("containers-2")
+        model.setResourceDashboardVisible(true)
+        defer {
+            model.setResourceDashboardVisible(false)
+            Task { await transport.gates.release("containers-2") }
+        }
+        let start = Task { await model.run(.start, origin: .user) }
+        await transport.gates.waitUntilEntered("containers-2")
+        let metrics = model.dashboardMetrics
+        if verifiedRoot { await awaitDashboardValue { metrics.hasCurrentHost } }
+
+        #expect(model.runtimeState == .running)
+        #expect(!metrics.inventory.hasContainerListOutcome)
+        let state = metrics.presentation(runtime: .running)
+        let budgets = try #require(state.budgets)
+        #expect(budgets.cpu.statusText == "Measuring")
+        #expect(budgets.memory.measuring)
+        #expect(budgets.memory.rootKnown == verifiedRoot)
+        #expect(budgets.memory.configured == nil)
+        #expect(budgets.memory.configuredLabel == "Not measured")
+
+        await transport.gates.release("containers-2")
+        #expect(await start.value == .completed(true))
+        #expect(metrics.inventory.hasContainerListOutcome)
+    }
+
     private static let worker = #"[{"Id":"worker","Names":["/worker"],"State":"running"}]"#
 
 }

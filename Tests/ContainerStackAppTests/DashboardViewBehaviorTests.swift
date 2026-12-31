@@ -6,6 +6,12 @@ import Testing
 
 @MainActor
 struct DashboardViewBehaviorTests {
+    @Test(arguments: [(1, "Its"), (2, "Their")])
+    func survivorCopyUsesThePronounForTheVMCount(count: Int, pronoun: String) {
+        let detail = DashboardCopy.survivors(count, held: .init(bytes: 645 * 1024 * 1024))
+        #expect(detail.hasSuffix("\(pronoun) CPU use is not known."))
+    }
+
     @Test func searchDisclosureCanCollapseAndExpandIndependently() {
         let disclosure = DashboardDisclosure()
         #expect(!disclosure.expanded("parent", default: false, searching: false))

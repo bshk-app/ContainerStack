@@ -23,7 +23,8 @@ enum DashboardCopy {
 
     static func survivors(_ count: Int, held: ResourceDashboardValue) -> String {
         let subject = count == 1 ? "1 VM still runs and holds" : "\(count) VMs still run and hold"
-        return "\(subject) \(held.memory) on this Mac. Their CPU use is not known."
+        let pronoun = count == 1 ? "Its" : "Their"
+        return "\(subject) \(held.memory) on this Mac. \(pronoun) CPU use is not known."
     }
 
     static func vmCount(_ count: Int, helpers: Int) -> String {

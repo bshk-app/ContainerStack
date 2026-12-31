@@ -65,6 +65,41 @@ struct DashboardIncarnationTests {
         #expect(await transport.statsCount == 2)
     }
 
+    @Test func scanBeforeContainerListStartsWithKnownIdentity() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(),
+            held: ["worker": .init(bytes: 64, startIdentity: "A")])
+        await transport.setContainerReplies(["[]", #"[{"Id":"worker","Names":["/worker"],"State":"running"}]"#])
+        await model.refreshContainers()
+        let start = clock.now
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.hasCurrentHost }
+        #expect(metrics.presentation(runtime: .running).running.first?.name == "Other VMs")
+        #expect(metrics.targets.isEmpty)
+        #expect(await transport.statsCount == 0)
+
+        await model.refreshContainers()
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        let state = metrics.presentation(runtime: .running)
+        let first = try #require(state.running.first)
+        #expect(first.name == "worker")
+        #expect(first.used != nil)
+        #expect(metrics.targets.first?.startIdentity == "A")
+        #expect(state.running.count == 1)
+        await clock.waitForSleeper(at: start + .seconds(5), count: 2)
+        await clock.advance(1)
+        metrics.setHost(host(URL(filePath: "/fixture/runtime"), identity: "A"))
+        #expect(metrics.presentation(runtime: .running).running.first?.memoryText == first.memoryText)
+        await clock.advance(4)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        #expect(metrics.presentation(runtime: .running).running.first?.cpuText == "0.39")
+        #expect(await transport.statsCount == 2)
+    }
+
     private func host(_ root: URL, identity: String) -> DashboardHostMetrics {
         .init(
             root: root, held: ["worker": .init(bytes: 64, startIdentity: identity)],

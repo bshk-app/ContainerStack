@@ -6,6 +6,35 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardClusterPublicationTests {
+    @Test func defaultClusterModelPublishesToDashboardWithoutAView() throws {
+        let model = RuntimeViewModel(startsRuntime: false)
+        let section = model.clusters
+        let cluster = try clusterFixture()
+        model.dashboardMetrics.setInventory(.init(clusters: [cluster], nodes: try nodeFixture()))
+        #expect(model.dashboardMetrics.inventory.clusters == [cluster])
+
+        section.markRuntimeDown()
+        #expect(model.dashboardMetrics.inventory == model.dashboardInventory)
+        #expect(model.dashboardMetrics.inventory.clusters == nil)
+        #expect(model.dashboardMetrics.inventory.nodes == nil)
+    }
+
+    @Test func supersedingInventoryReadsInvalidatesTheMetricsInventoryImmediately() async {
+        let transport = DashboardIntegrationTransport()
+        let model = makeApp(transport: transport)
+        let worker = #"[{"Id":"worker","Names":["/worker"],"State":"running"}]"#
+        await transport.setContainerReplies([worker, worker])
+        await model.refreshContainers()
+        #expect(model.dashboardMetrics.inventory.containers?.map(\.id) == ["worker"])
+
+        model.supersedeInventoryReads()
+        #expect(model.dashboardMetrics.inventory.containers == nil)
+        #expect(model.dashboardMetrics.inventory == model.dashboardInventory)
+
+        await model.refreshContainers()
+        #expect(model.dashboardMetrics.inventory.containers?.map(\.id) == ["worker"])
+    }
+
     @Test func clusterWarningRequiresAFailureFromTheCurrentEpoch() async throws {
         let model = makeApp()
         model.clusters = section(list: { throw URLError(.networkConnectionLost) })
@@ -95,9 +124,10 @@ struct DashboardClusterPublicationTests {
         #expect(model.dashboardMetrics.inventory.nodes == nil)
     }
 
-    private func makeApp() -> RuntimeViewModel {
+    private func makeApp(transport: DashboardIntegrationTransport = DashboardIntegrationTransport()) -> RuntimeViewModel
+    {
         DashboardAppHandoffTests().makeModel(
-            clock: DashboardIntegrationClock(), transport: DashboardIntegrationTransport(), gate: StepGates())
+            clock: DashboardIntegrationClock(), transport: transport, gate: StepGates())
     }
 
     private func section(list: @escaping () async throws -> ClusterInventory) -> ClusterSectionModel {

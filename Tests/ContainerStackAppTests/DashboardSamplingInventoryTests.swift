@@ -141,11 +141,15 @@ struct DashboardSamplingInventoryTests {
             await transport.setContainerReplies([Self.worker])
             await model.refreshContainers()
         } else if scenario == .changedRoot {
+            #expect(metrics.host?.root.path == "/fixture/runtime")
             model.steps.systemStatus = { _ in "status running\npaths.appRoot /fixture/replacement" }
             _ = await model.systemStatusOutput()
         }
         await scans.hold("scan")
         model.setResourceDashboardVisible(true)
+        if scenario == .changedRoot {
+            await awaitDashboardValue { metrics.host == nil }
+        }
         let first = metrics.presentation(runtime: .running)
         let cpu = try #require(first.budgets?.cpu)
         #expect(first.running.first?.cpuText == "Measuring")
@@ -158,9 +162,12 @@ struct DashboardSamplingInventoryTests {
             #expect(cpu.points.last?.cores == measured)
             #expect(cpu.points.last?.secondsAgo == 150)
         }
-        if scenario == .changedRuntime {
+        if scenario == .changedRuntime || scenario == .changedRoot {
             await scans.release("scan")
             await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+            if scenario == .changedRoot {
+                #expect(metrics.host?.root.path == "/fixture/replacement")
+            }
             let points = try #require(metrics.presentation(runtime: .running).budgets?.cpu.points)
             #expect(points.suffix(2).map(\.cores) == [measured, nil])
         }

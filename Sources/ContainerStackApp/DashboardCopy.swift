@@ -31,6 +31,7 @@ enum DashboardCopy {
         if count == 0 { return "" }
         if helpers == 0 { return count == 1 ? "1 VM" : "\(count) VMs" }
         if helpers == count { return count == 1 ? "1 VM, a DNS helper" : "\(count) VMs, all DNS helpers" }
+        if helpers == 1 { return "\(count) VMs, 1 of them a DNS helper" }
         return "\(count) VMs, \(helpers) of them DNS helpers"
     }
     static func commitmentWarning(_ band: DashboardMemory.Band) -> String? {

@@ -6,6 +6,11 @@ import Testing
 
 @MainActor
 struct DashboardViewBehaviorTests {
+    @Test(arguments: [(2, 1, "2 VMs, 1 of them a DNS helper"), (4, 2, "4 VMs, 2 of them DNS helpers")])
+    func mixedVMCountUsesSingularAndPluralHelperCopy(count: Int, helpers: Int, expected: String) {
+        #expect(DashboardCopy.vmCount(count, helpers: helpers) == expected)
+    }
+
     @Test(arguments: [(1, "Its"), (2, "Their")])
     func survivorCopyUsesThePronounForTheVMCount(count: Int, pronoun: String) {
         let detail = DashboardCopy.survivors(count, held: .init(bytes: 645 * 1024 * 1024))

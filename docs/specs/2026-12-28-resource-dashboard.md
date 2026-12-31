@@ -175,8 +175,9 @@ these totals. When no VM runs, a short status line and the disk section take the
   caller receives no Dashboard result.
 - A socket transition is a change in published socket health (`runtimeState.isHealthy`)
   after the liveness filter. One failed ping does not count. A change to another published
-  health case requests a fresh read. Clear the usable root and held snapshot immediately on
-  a lifecycle generation change, socket transition, or entry to the foreign bridge state.
+  health case requests a fresh read. A lifecycle generation change also requests a fresh read
+  and retains the usable root and held snapshot. Clear them immediately on a socket transition
+  or entry to the foreign bridge state.
   On return from a foreign bridge, retain the verified local root and held snapshot during
   the new status read. Retain them during other same-root status reads as well. Failure or no path clears them
   when the accepted read settles. A different root discards the old snapshot and any scan
@@ -432,8 +433,9 @@ supply the measured values.
   For other sorts it follows rows with values. If the ID is missing from `/networks`, show
   “DNS helper” with the full verified network ID. It remains a known kind. An unmatched unknown kind goes to
   Other VMs. A helper row opens Networks with its network selected when the network is present.
-- Count each helper once in Running and in the held total. Show “N VMs, M of them DNS helpers”
-  when both kinds run. Helpers contribute only held bytes, including to the owning stack's
+- Count each helper once in Running and in the held total. When both kinds run, show
+  “N VMs, 1 of them a DNS helper” for one helper and “N VMs, M of them DNS helpers” for two or more.
+  Helpers contribute only held bytes, including to the owning stack's
   subtotal. Show “— not reported” for guest memory and size and “—” for CPU and transfer rates.
   Their excluded guest metrics do not make totals partial. Apply held incompleteness only if
   a footprint is missing. In the memory block, put “DNS helpers: held memory only” in gray

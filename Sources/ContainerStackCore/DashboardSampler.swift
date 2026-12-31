@@ -311,17 +311,17 @@ public actor DashboardSampler {
     }
 
     private func appendPoint(at time: ContinuousClock.Instant, cores: Double?) {
+        ageHistory(at: time)
+        if cores == nil, let last = history.last, last.cores == nil { return }
         if let last = history.last, last.time >= time {
-            if cores == nil, last.cores != nil { history.append(.init(time: last.time, cores: nil)) }
+            if cores == nil { history.append(.init(time: last.time, cores: nil)) }
         } else {
             history.append(.init(time: time, cores: cores))
         }
-        ageHistory(at: time)
-        if history.count > 60 { history.removeFirst(history.count - 60) }
     }
 
     private func ageHistory(at time: ContinuousClock.Instant) {
-        history.removeAll { $0.time < time - .seconds(300) }
+        history.removeAll { $0.time <= time - .seconds(300) }
     }
 
     private static func tick(after now: ContinuousClock.Instant, from origin: ContinuousClock.Instant)

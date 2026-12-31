@@ -206,10 +206,8 @@ struct ResourceDashboardBudgets: Sendable {
             return percent.map { "\($0) of host" } ?? "—"
         }
 
-        static let heldTitle = "Memory held on this Mac by VMs"
-
         var headlineTitle: String {
-            rootKnown ? Self.heldTitle : "Memory configured for running VMs"
+            rootKnown ? "Memory held on this Mac by VMs" : "Memory configured for running VMs"
         }
 
         var headline: ResourceDashboardNumber {

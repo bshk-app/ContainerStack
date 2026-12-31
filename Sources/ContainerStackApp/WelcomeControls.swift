@@ -23,11 +23,7 @@ struct WelcomeControls: View {
                     LabeledContent("Context in use", value: model.activeDockerContext ?? "Not checked yet")
                 }
             case "dashboard":
-                WelcomeDashboardCard(
-                    readout: .init(
-                        state: model.dashboardMetrics.presentation(
-                            runtime: model.runtimeState, inventoryError: model.dashboardInventoryWarning),
-                        visible: model.isResourceDashboardVisible))
+                WelcomeDashboardCard(readout: .init(model: model))
             case "resources":
                 resourceFields(resources)
                 Text(resources.memoryAllocationNote).font(.caption).foregroundStyle(.secondary)

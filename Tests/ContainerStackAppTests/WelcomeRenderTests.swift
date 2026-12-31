@@ -67,12 +67,15 @@ struct WelcomeRenderTests {
         if ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] != nil {
             defaults.set("0.15.0", forKey: WelcomeSession.lastVersionKey)
             let session = WelcomeSession(defaults: defaults, version: "0.16.0")
-            let view = WelcomeView(session: session) { _ in
-                WelcomeDashboardCard(readout: .init(state: ResourceDashboardFixture.busy.state, visible: true))
-            } openLocation: { _ in
-            } close: {
+            for frame in [ResourceDashboardFixture.busy, .idle] {
+                let view = WelcomeView(session: session) { _ in
+                    WelcomeDashboardCard(readout: .init(state: frame.state, visible: true))
+                } openLocation: { _ in
+                } close: {
+                }
+                try await capture(
+                    view, defaults: defaults, scheme: .light, name: "update-light-dashboard-\(frame.rawValue)")
             }
-            try await capture(view, defaults: defaults, scheme: .light, name: "update-light-dashboard-busy")
         }
     }
 

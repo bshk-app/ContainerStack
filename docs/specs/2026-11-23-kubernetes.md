@@ -434,8 +434,8 @@ Runtime `Sources/ContainerCommands/DefaultCommand.swift:36-38,69-84`].
   nodes, API endpoint. Inspector: nodes (name, roles, state, IP, CPUs, memory), the two lines of
   F-207, "Reach a NodePort Service at http://<node IP>:<node port>". Dashboard and Kubernetes
   share one inventory poll that refreshes every 5 s while either section shows. The Dashboard
-  groups cluster nodes in Running and Stopped. Selecting a cluster or node opens its inspector
-  in Kubernetes. A failed inventory read leaves cluster and node data unknown on Dashboard
+  groups cluster nodes in Running and shows one row per cluster in Stopped, without node rows.
+  Selecting a cluster or node opens its inspector in Kubernetes. A failed inventory read leaves cluster and node data unknown on Dashboard
   and shows the inventory error. See [Dashboard routing](2026-12-28-resource-dashboard.md#rd-201--replace-overview-and-keep-navigation).
   Node IPs change at
   every start (§2.5). The app and `cstack` show the IP from the latest list and store no node IP.

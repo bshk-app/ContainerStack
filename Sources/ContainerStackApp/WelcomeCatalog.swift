@@ -50,12 +50,12 @@ enum WelcomeCatalog {
             id: "dashboard",
             short: "Dashboard",
             release: "0.16.0",
-            title: "Dashboard shows what the VMs use",
+            title: "Dashboard shows the resources in use",
             body:
-                "Dashboard opens when the app starts. It shows the CPU, the memory and the disk that the VMs of "
-                + "ContainerStack use. Running has one row for each container, stack, cluster, builder and shared VM. "
-                + "Click a row to open the item.",
-            line: "See the CPU, memory and disk that the VMs use, and which items use them.",
+                "Dashboard opens when the app starts. It shows the CPU and the memory that the VMs use, and the disk "
+                + "space that ContainerStack uses. Running has one row for each container, stack, cluster, builder and "
+                + "shared VM. Click a row to open the item.",
+            line: "See the CPU, memory and disk space in use, and which items use them.",
             destination: .sidebar("Sidebar › Dashboard"),
             action: "Show in Sidebar",
             alternative:

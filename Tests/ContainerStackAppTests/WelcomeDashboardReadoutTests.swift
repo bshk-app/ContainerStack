@@ -31,33 +31,86 @@ struct WelcomeDashboardReadoutTests {
         #expect(WelcomeDashboardReadout(state: state, visible: true).cpu == "Not measured")
     }
 
-    @Test(arguments: [
-        ResourceDashboardState.Layout.busy(
-            .init(cpu: .init(hostCores: 8, used: 1), memory: .init(host: 16 << 30, held: .init(bytes: 1 << 30)))),
-        .idle, .helpers,
-    ])
-    func readoutWithNoActiveBudgetsKeepsOnlyTheDiskSnapshot(layout: ResourceDashboardState.Layout) {
-        var state = busy
-        state.layout = layout
-        let readout = WelcomeDashboardReadout(state: state, visible: state.budgets == nil)
-        #expect(readout.status == "Open the Dashboard to see the values.")
-        #expect(readout.cpu == nil)
-        #expect(readout.memory == nil)
-        #expect(readout.disk == "reported 2.5 GB")
-        #expect(readout.diskMeasurement == "Measured at 9:41 · Stale")
+    enum Layout: CaseIterable {
+        case offline, busy, idle, helpers
     }
 
-    @Test func runtimeThatHasNotStartedShowsOnlyTheDashboardStripStatus() throws {
-        let model = RuntimeViewModel(startsRuntime: false)
-        var state = model.dashboardMetrics.presentation(
-            runtime: model.runtimeState, inventoryError: model.dashboardInventoryWarning)
-        let strip = try #require(state.strip)
+    @Test(arguments: Layout.allCases, [false, true])
+    func readoutMatchesEachLayoutAndVisibility(layout: Layout, visible: Bool) {
+        var state = busy
+        switch layout {
+        case .offline: state = ResourceDashboardFixture.offline.state
+        case .busy: break
+        case .idle: state = ResourceDashboardFixture.idle.state
+        case .helpers: state = ResourceDashboardFixture.helpers.state
+        }
         state.disk = busy.disk
-        let readout = WelcomeDashboardReadout(state: state, visible: false)
-        #expect(readout.status == strip.title)
-        #expect(readout.cpu == nil)
-        #expect(readout.memory == nil)
-        #expect(readout.disk == nil)
-        #expect(readout.diskMeasurement == nil)
+        state.disk.measured = "Measured at 9:41 · Retry in 12 s"
+
+        let readout = WelcomeDashboardReadout(state: state, visible: visible)
+        let expectedStatus: String? =
+            switch (layout, visible) {
+            case (.offline, _), (.idle, true), (.helpers, true): state.strip?.title
+            case (.busy, true): nil
+            case (_, false): "Open the Dashboard to see the values."
+            }
+        #expect(readout.status == expectedStatus)
+        #expect(readout.cpu == (layout == .busy && visible ? state.budgets?.cpu.headline.text : nil))
+        #expect(readout.memory == (layout == .busy && visible ? state.budgets?.memory.headline.text : nil))
+        #expect(readout.disk == (visible ? state.disk.headline.text : nil))
+        #expect(readout.diskMeasurement == (visible ? state.disk.measured : nil))
+        #expect(readout.status != nil || readout.cpu != nil)
+    }
+
+    @Test func visibleBusyReadoutWithNoDiskTotalShowsDashboardStatus() {
+        var state = busy
+        state.disk.total = nil
+        state.disk.measured = "Disk sizes unavailable · Updating"
+        let readout = WelcomeDashboardReadout(state: state, visible: true)
+        #expect(readout.disk == "—")
+        #expect(readout.diskMeasurement == state.disk.measured)
+    }
+
+    @Test func memoryReadoutUsesTheConfiguredHeadlineWithoutAKnownRoot() throws {
+        var state = busy
+        var budgets = try #require(state.budgets)
+        budgets.memory.rootKnown = false
+        budgets.memory.configured = .init(bytes: 2 << 30)
+        state.layout = .busy(budgets)
+        let readout = WelcomeDashboardReadout(state: state, visible: true)
+        #expect(readout.memoryTitle == "Memory configured for running VMs")
+        #expect(readout.memory == budgets.memory.headline.text)
+    }
+
+    @Test(.timeLimit(.minutes(2))) func modelReadoutFollowsActualDashboardVisibility() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(), held: ["worker": .init(bytes: 1 << 30)])
+        await transport.setContainerReplies([#"[{"Id":"worker","Names":["/worker"],"State":"running"}]"#])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        let state = metrics.presentation(runtime: model.runtimeState, inventoryError: model.dashboardInventoryWarning)
+        let budgets = try #require(state.budgets)
+        #expect(budgets.cpu.used != nil)
+        #expect(budgets.memory.held != nil)
+
+        let visible = WelcomeDashboardReadout(model: model)
+        #expect(visible.cpu == budgets.cpu.headline.text)
+        #expect(visible.memory == budgets.memory.headline.text)
+
+        model.setResourceDashboardVisible(false)
+        let hidden = WelcomeDashboardReadout(model: model)
+        #expect(hidden.status == "Open the Dashboard to see the values.")
+        #expect(hidden.cpu == nil)
+        #expect(hidden.memory == nil)
+        #expect(hidden.disk == nil)
+        #expect(hidden.diskMeasurement == nil)
     }
 }

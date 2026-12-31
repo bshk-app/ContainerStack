@@ -6,6 +6,15 @@ import Testing
 
 @MainActor
 struct DashboardViewBehaviorTests {
+    @Test func cpuChartReadoutUsesWholeSecondsForMarkAccessibilityAndHover() {
+        let points: [ResourceDashboardBudgets.ChartPoint] = [
+            .init(secondsAgo: 12.3456, cores: 1.67),
+            .init(secondsAgo: 92.4, cores: nil),
+            .init(secondsAgo: 0.9, cores: 0),
+        ]
+        #expect(points.map(\.readout) == ["1.7 cores · 12 s ago", "No complete sample · 92 s ago", "0.0 cores · now"])
+    }
+
     @Test(arguments: Array(0...10))
     func subsecondCPUGapsSplitTheLineAtEveryFrameOffset(offset: Int) {
         let now = Duration.milliseconds(15_000 + offset * 100)

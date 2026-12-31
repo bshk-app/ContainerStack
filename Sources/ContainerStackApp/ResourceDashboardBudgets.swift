@@ -304,25 +304,29 @@ private struct ResourceDashboardCPUChart: View {
                             series: .value("Segment", index)
                         )
                         .foregroundStyle(theme.chartFill.opacity(0.12))
+                        .cpuSampleAccessibility(point)
                         LineMark(
                             x: .value("Time", -point.secondsAgo), y: .value("Cores", cores),
                             series: .value("Segment", index)
                         )
                         .foregroundStyle(theme.chartFill)
                         .lineStyle(StrokeStyle(lineWidth: 2))
+                        .cpuSampleAccessibility(point)
                     }
                 }
                 if let point = segment.last, let cores = point.cores {
                     PointMark(x: .value("Time", -point.secondsAgo), y: .value("Cores", cores))
                         .foregroundStyle(theme.chartFill)
                         .symbolSize(28)
+                        .cpuSampleAccessibility(point)
                 }
             }
             if let hovered = hover.point(in: cpu.points) {
                 RuleMark(x: .value("Time", -hovered.secondsAgo))
                     .foregroundStyle(theme.textTertiary)
+                    .cpuSampleAccessibility(hovered)
                     .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        Text(hoverText(hovered))
+                        Text(hovered.readout)
                             .font(.system(size: 11))
                             .padding(4)
                             .background(theme.groupHeaderBackground, in: .rect(cornerRadius: 4))
@@ -363,10 +367,19 @@ private struct ResourceDashboardCPUChart: View {
         .frame(height: 110)
         .accessibilityLabel("CPU cores used by VMs, last 5 minutes")
     }
+}
 
-    private func hoverText(_ point: ResourceDashboardBudgets.ChartPoint) -> String {
-        let value = point.cores.map { String(format: "%.1f cores", $0) } ?? "No complete sample"
-        let seconds = Int(point.secondsAgo)
+extension ChartContent {
+    fileprivate func cpuSampleAccessibility(_ point: ResourceDashboardBudgets.ChartPoint) -> some ChartContent {
+        accessibilityLabel(Text("CPU sample"))
+            .accessibilityValue(Text(verbatim: point.readout))
+    }
+}
+
+extension ResourceDashboardBudgets.ChartPoint {
+    var readout: String {
+        let value = cores.map { String(format: "%.1f cores", $0) } ?? "No complete sample"
+        let seconds = Int(secondsAgo)
         let time = seconds == 0 ? "now" : "\(seconds) s ago"
         return "\(value) · \(time)"
     }

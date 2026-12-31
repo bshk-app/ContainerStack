@@ -233,9 +233,6 @@ struct DashboardView: View {
         .onChange(of: dashboardVisible, initial: true) { _, visible in
             model.setResourceDashboardVisible(visible)
         }
-        .onChange(of: model.dashboardInventory) { _, inventory in
-            model.dashboardMetrics.setInventory(inventory)
-        }
         .onChange(of: navigation.selection) { _, selection in
             if selection != .kubernetes { resources.clusterNodeName = nil }
         }
@@ -284,7 +281,7 @@ struct DashboardView: View {
     }
 
     private func openDashboardTarget(_ target: ResourceDashboardTarget) {
-        let clusters = model.clusters.dashboardClusterInventory?.clusters ?? []
+        let clusters = model.dashboardInventory.clusters ?? []
         let inventory = DashboardRouting.Inventory(
             containerIDs: Set(model.containers.map(\.id)),
             stackIDs: DashboardRouting.stackIDs(model.allStacks),

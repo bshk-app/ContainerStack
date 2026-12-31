@@ -159,7 +159,9 @@ final class RuntimeViewModel {
     internal(set) var busyStackID: UUID?
     internal(set) var stackMessage: String?
     internal(set) var stacksErrorMessage: String?
-    @ObservationIgnored lazy var clusters = makeClusterSection()
+    @ObservationIgnored lazy var clusters = bindClusterDashboard(makeClusterSection()) {
+        didSet { bindClusterDashboard(clusters) }
+    }
     let socketPath: String
 
     init(
@@ -416,6 +418,7 @@ final class RuntimeViewModel {
         // gone, so the Stacks screen would keep showing Running for a runtime that is not there.
         // `stackModels` stays — it is read from compose files, not from the runtime.
         stackStatuses.removeAll()
+        dashboardMetrics.setInventory(dashboardInventory)
     }
 
     /// Whether an inventory read started under `epoch` may still be published.
@@ -431,6 +434,7 @@ final class RuntimeViewModel {
     /// A read in flight for an operation that has just been superseded must publish nothing (#102).
     func supersedeInventoryReads() {
         inventoryEpoch &+= 1
+        dashboardMetrics.setInventory(dashboardInventory)
     }
 
     private func socketResponds() async -> Bool {

@@ -77,6 +77,9 @@ final class ClusterSectionModel {
     private var startFailures: [String: String] = [:]
     private var errors: [String: String] = [:]
     private var refreshToken = 0
+    @ObservationIgnored private var currentDashboardEpoch: () -> Int? = { nil }
+    @ObservationIgnored private var dashboardInventoryChanged: () -> Void = {}
+    private(set) var dashboardInventoryEpoch: Int?
 
     private(set) var availability: ClusterCapability?
     private(set) var inventoryError: String?
@@ -85,6 +88,11 @@ final class ClusterSectionModel {
 
     init(services: ClusterSectionServices) {
         self.services = services
+    }
+
+    func observeDashboardInventory(epoch: @escaping () -> Int?, didChange: @escaping () -> Void) {
+        currentDashboardEpoch = epoch
+        dashboardInventoryChanged = didChange
     }
 
     var capabilityMessage: String {
@@ -143,6 +151,13 @@ final class ClusterSectionModel {
         guard !Task.isCancelled else { return false }
         refreshToken += 1
         let token = refreshToken
+        let epoch = currentDashboardEpoch()
+        defer {
+            if token == refreshToken, !Task.isCancelled {
+                dashboardInventoryEpoch = epoch
+                dashboardInventoryChanged()
+            }
+        }
         guard services.canReachRuntime() else {
             markRuntimeDown()
             return true
@@ -195,6 +210,8 @@ final class ClusterSectionModel {
         availability = .runtimeNotRunning
         inventoryError = nil
         refusals.removeAll()
+        dashboardInventoryEpoch = nil
+        dashboardInventoryChanged()
     }
 
     private func checkReadyClusters(_ clusters: [KubernetesCluster]) async -> [String: ClusterAPIReady.Result] {

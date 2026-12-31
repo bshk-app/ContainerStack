@@ -19,7 +19,7 @@ extension RuntimeViewModel {
     var isResourceDashboardVisible: Bool { dashboardMetrics.isResourceDashboardVisible }
 
     var dashboardInventory: DashboardMetricsInventory {
-        let cluster = clusters.dashboardClusterInventory
+        let cluster = clusters.dashboardInventoryEpoch == inventoryEpoch ? clusters.dashboardClusterInventory : nil
         return DashboardMetricsInventory(
             containers: inventoryForDashboard(.containers, containers),
             networks: inventoryForDashboard(.networks, networks),
@@ -30,6 +30,17 @@ extension RuntimeViewModel {
                 dashboardListFailures.compactMap { list, failure in
                     failure.epoch == inventoryEpoch ? list : nil
                 }))
+    }
+
+    @discardableResult
+    func bindClusterDashboard(_ section: ClusterSectionModel) -> ClusterSectionModel {
+        section.observeDashboardInventory(
+            epoch: { [weak self] in self?.inventoryEpoch },
+            didChange: { [weak self, weak section] in
+                guard let self, clusters === section else { return }
+                dashboardMetrics.setInventory(dashboardInventory)
+            })
+        return section
     }
 
     private func inventoryForDashboard<Value>(_ list: DashboardList, _ value: Value) -> Value? {

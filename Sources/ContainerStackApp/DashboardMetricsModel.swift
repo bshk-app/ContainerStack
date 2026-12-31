@@ -131,7 +131,7 @@ final class DashboardMetricsModel {
         guard updated != targets else { return false }
         targets = updated
         if updated.isEmpty, round?.measurements.isEmpty == false {
-            round = nil
+            clearMeasurements()
         } else {
             round = round?.retainingMeasurements(for: updated)
         }
@@ -203,7 +203,7 @@ final class DashboardMetricsModel {
             builders = nil
             hasCurrentBuilders = false
             hasRetainedBuilders = false
-            round = nil
+            clearMeasurements()
             initialSampling = isResourceDashboardVisible ? .status : .ready
             hasCurrentHost = false
             hasRetainedHost = false
@@ -268,7 +268,7 @@ final class DashboardMetricsModel {
             if resetSampling {
                 rootRevision += 1
                 initialSampling = .status
-                round = nil
+                clearMeasurements()
                 sizes.removeAll()
                 inspectBackoff.removeAll()
                 cancelInspects()
@@ -430,6 +430,11 @@ final class DashboardMetricsModel {
         chartTime = nil
     }
 
+    private func clearMeasurements() {
+        retainedChartHistory = chartHistory
+        round = nil
+    }
+
     private func observeRounds() {
         let sampler = sampler
         sampleTask = Task { [weak self] in
@@ -454,7 +459,7 @@ final class DashboardMetricsModel {
         let observesHistory = isResourceDashboardVisible && runtime.canReadSocket && targets.isEmpty
         let samplerVisible = observesHistory || (selected && inventory.hasContainerListOutcome)
         if targets.isEmpty {
-            if round?.measurements.isEmpty == false { round = nil }
+            if round?.measurements.isEmpty == false { clearMeasurements() }
         } else {
             chartTime = nil
         }
@@ -525,8 +530,7 @@ final class DashboardMetricsModel {
         hostTask = nil
         builderTask?.cancel()
         cancelInspects()
-        retainedChartHistory = chartHistory
-        round = nil
+        clearMeasurements()
         chartTime = nil
     }
 }

@@ -1,11 +1,76 @@
-import ContainerStackCore
 import Foundation
 import Testing
 
 @testable import ContainerStackApp
+@testable import ContainerStackCore
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardSamplingInventoryTests {
+    enum HistoryHandoff: CaseIterable {
+        case visibleRootChange, hiddenTwice, publishedReplacement
+    }
+
+    @Test(arguments: HistoryHandoff.allCases)
+    func dashboardKeepsChartHistoryUntilTheNextPublication(scenario: HistoryHandoff) async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let scans = StepGates()
+        let model = DashboardAppHandoffTests().makeModel(clock: clock, transport: transport, gate: scans)
+        await transport.setContainerReplies([Self.worker])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer {
+            model.setResourceDashboardVisible(false)
+            Task { await scans.release("scan") }
+        }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        let published = try #require(metrics.round)
+        let measured = try #require(published.cpuCores)
+
+        await clock.advance(1)
+        await scans.hold("scan")
+        switch scenario {
+        case .visibleRootChange:
+            model.steps.systemStatus = { _ in "status running\npaths.appRoot /fixture/replacement" }
+            _ = await model.systemStatusOutput()
+            #expect(metrics.host == nil)
+            let interim = try #require(metrics.presentation(runtime: .running).budgets?.cpu)
+            #expect(interim.statusText == "Measuring")
+            #expect(interim.used == nil)
+            #expect(interim.points.last?.cores == measured)
+            #expect(interim.points.last?.secondsAgo == 1)
+            await scans.release("scan")
+            await awaitDashboardValue {
+                metrics.round?.id != published.id && metrics.round?.measurements.values.first?.stats != nil
+            }
+            let afterScan = try #require(metrics.presentation(runtime: .running).budgets?.cpu.points)
+            #expect(afterScan.suffix(2).map(\.cores) == [measured, nil])
+        case .hiddenTwice:
+            for _ in 1...2 {
+                model.setResourceDashboardVisible(false)
+                model.setResourceDashboardVisible(true)
+                #expect(metrics.round == nil)
+                let points = try #require(metrics.presentation(runtime: .running).budgets?.cpu.points)
+                #expect(points.last?.cores == measured)
+            }
+        case .publishedReplacement:
+            model.setResourceDashboardVisible(false)
+            model.setResourceDashboardVisible(true)
+            #expect(metrics.presentation(runtime: .running).budgets?.cpu.points.last?.cores == measured)
+            metrics.publishRound(
+                .init(
+                    id: UUID(), runtime: published.runtime, measurements: [:],
+                    history: [.init(time: clock.now, cores: 2)]))
+            let points = try #require(metrics.presentation(runtime: .running).budgets?.cpu.points)
+            #expect(points.map(\.cores) == [2])
+            #expect(points.map(\.secondsAgo) == [0])
+        }
+    }
+
     @Test func foreignBridgeHidesTheChartUntilStatsAreAvailableAgain() async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()

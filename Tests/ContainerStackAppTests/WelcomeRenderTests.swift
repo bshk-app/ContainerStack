@@ -39,13 +39,19 @@ struct WelcomeRenderTests {
         let doctor = DoctorViewModel(run: { DiagnosticReport(checks: [], ranAt: .distantPast) })
         _ = NSApplication.shared
         for mode in ["first", "update"] {
-            if mode == "update" { defaults.set("0.10.0", forKey: WelcomeSession.lastVersionKey) }
             for scheme in [ColorScheme.light, .dark] {
                 for step in WelcomeCatalog.steps {
-                    await nextOffscreenRenderTurn()
-                    let session = WelcomeSession(
-                        defaults: defaults, version: "0.12.0")
-                    session.select(step.id)
+                    let isDashboard = step.id == "dashboard"
+                    if mode == "update" {
+                        defaults.set(isDashboard ? "0.15.0" : "0.10.0", forKey: WelcomeSession.lastVersionKey)
+                    }
+                    let session = WelcomeSession(defaults: defaults, version: isDashboard ? "0.16.0" : "0.12.0")
+                    if mode == "update", isDashboard {
+                        #expect(session.policy.newSteps.map(\.id) == ["dashboard"])
+                        #expect(session.selected.id == "dashboard")
+                    } else {
+                        session.select(step.id)
+                    }
                     let view = WelcomeView(session: session) { selected in
                         WelcomeControls(
                             step: selected, model: model, resources: resources, builder: builder, shared: shared,
@@ -53,24 +59,39 @@ struct WelcomeRenderTests {
                     } openLocation: { _ in
                     } close: {
                     }
-                    let host = NSHostingView(
-                        rootView: view.environment(\.colorScheme, scheme).defaultAppStorage(defaults))
-                    host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-                    host.frame = NSRect(x: 0, y: 0, width: 760, height: 520)
-                    host.layoutSubtreeIfNeeded()
-                    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                    host.cacheDisplay(in: host.bounds, to: bitmap)
-                    let data = try #require(bitmap.representation(using: .png, properties: [:]))
-                    #expect(bitmap.pixelsWide >= 760)
-                    #expect(bitmap.pixelsHigh >= 520)
-                    #expect(data.count > 5_000)
-                    if let output = ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] {
-                        let directory = URL(filePath: output)
-                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                        try data.write(to: directory.appending(path: "\(mode)-\(scheme)-\(step.id).png"))
-                    }
+                    try await capture(view, defaults: defaults, scheme: scheme, name: "\(mode)-\(scheme)-\(step.id)")
                 }
             }
+        }
+
+        if ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] != nil {
+            defaults.set("0.15.0", forKey: WelcomeSession.lastVersionKey)
+            let session = WelcomeSession(defaults: defaults, version: "0.16.0")
+            let view = WelcomeView(session: session) { _ in
+                WelcomeDashboardCard(readout: .init(state: ResourceDashboardFixture.busy.state, visible: true))
+            } openLocation: { _ in
+            } close: {
+            }
+            try await capture(view, defaults: defaults, scheme: .light, name: "update-light-dashboard-busy")
+        }
+    }
+
+    private func capture(_ view: some View, defaults: UserDefaults, scheme: ColorScheme, name: String) async throws {
+        await nextOffscreenRenderTurn()
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).defaultAppStorage(defaults))
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: 760, height: 520)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try #require(bitmap.representation(using: .png, properties: [:]))
+        #expect(bitmap.pixelsWide >= 760)
+        #expect(bitmap.pixelsHigh >= 520)
+        #expect(data.count > 5_000)
+        if let output = ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] {
+            let directory = URL(filePath: output, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appending(path: "\(name).png"))
         }
     }
 }

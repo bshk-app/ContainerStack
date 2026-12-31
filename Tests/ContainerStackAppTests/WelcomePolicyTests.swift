@@ -6,6 +6,33 @@ import Testing
 struct WelcomePolicyTests {
     private let steps = WelcomeCatalog.steps
 
+    @Test(arguments: [
+        ("dashboard", DashboardDestination.overview), ("doctor", .doctor), ("stacks", .stacks), ("socket", .overview),
+    ])
+    func welcomeSidebarStepsHaveExplicitRoutes(step: String, destination: DashboardDestination) {
+        #expect(DashboardDestination.welcomeRoute(for: step) == destination)
+    }
+
+    @Test func dashboardReleaseOpensTheFullWelcomeWithDashboardFirst() {
+        let policy = WelcomePolicy(currentVersion: "0.16.0", lastVersion: "0.15.0")
+        #expect(policy.mode == .update)
+        #expect(policy.newSteps.map(\.id) == ["dashboard"])
+        #expect(policy.orderedSteps.first?.id == "dashboard")
+        #expect(policy.orderedSteps.count == steps.count)
+        #expect(WelcomePolicy(currentVersion: "0.16.0", lastVersion: "0.16.0").mode == nil)
+        #expect(WelcomePolicy(currentVersion: "0.16.1", lastVersion: "0.16.0").mode == nil)
+    }
+
+    @Test func firstLaunchPlacesDashboardAfterSocketWithNoNewTag() {
+        let policy = WelcomePolicy(currentVersion: "0.16.0", lastVersion: nil)
+        #expect(policy.mode == .first)
+        #expect(policy.newSteps.isEmpty)
+        #expect(
+            policy.orderedSteps.map(\.id) == [
+                "socket", "dashboard", "resources", "builder", "stacks", "doctor", "cli", "shared",
+            ])
+    }
+
     @Test func settingsLocationsNameTheTargetPane() throws {
         let destinations: [(String, SettingsPane)] = [
             ("resources", .containers), ("builder", .imageBuilder),

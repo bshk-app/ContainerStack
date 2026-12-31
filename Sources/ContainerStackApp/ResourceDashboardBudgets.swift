@@ -57,11 +57,8 @@ struct ResourceDashboardBudgetBand: View {
     private var cpu: some View {
         let cpu = budgets.cpu
         return VStack(alignment: .leading, spacing: 4) {
-            DashboardBudgetLabel(text: "CPU used by VMs")
-            DashboardBudgetNumber(
-                prefix: cpu.missing.isEmpty || cpu.used == nil ? nil : "at least",
-                value: cpu.used.map { String(format: "%.1f", $0) } ?? cpu.statusText,
-                suffix: cpu.used == nil ? nil : "of \(cpu.hostCores) cores")
+            DashboardBudgetLabel(text: ResourceDashboardBudgets.CPU.headlineTitle)
+            DashboardBudgetNumber(readout: cpu.headline)
             if !cpu.uncountedVMs.isEmpty { DashboardUncountedVMs(names: cpu.uncountedVMs) }
             Spacer(minLength: 8)
             ResourceDashboardCPUChart(cpu: cpu)
@@ -71,11 +68,8 @@ struct ResourceDashboardBudgetBand: View {
     private var memory: some View {
         let memory = budgets.memory
         return VStack(alignment: .leading, spacing: 5) {
-            DashboardBudgetLabel(
-                text: memory.rootKnown
-                    ? "Memory held on this Mac by VMs" : "Memory configured for running VMs")
-            let value = memory.rootKnown ? memory.coveredHeld : memory.configured
-            Self.hostMemoryNumber(value, hostBytes: memory.host)
+            DashboardBudgetLabel(text: memory.headlineTitle)
+            DashboardBudgetNumber(readout: memory.headline)
             if let unavailable = memory.heldUnavailable { DashboardBudgetLabel(text: unavailable) }
             if !memory.missing.isEmpty { DashboardUncountedVMs(names: memory.missing) }
             if let helperCoverage = memory.helperCoverage { DashboardBudgetLabel(text: helperCoverage) }
@@ -89,24 +83,6 @@ struct ResourceDashboardBudgetBand: View {
             }
             Spacer(minLength: 0)
         }
-    }
-
-    static func hostMemoryNumber(_ value: ResourceDashboardValue?, hostBytes: Int64) -> DashboardBudgetNumber {
-        guard let value, value.bytes >= 0 else { return .init(value: "—") }
-        let host = ResourceDashboardFormat.memory(hostBytes)
-        let formatted = ResourceDashboardFormat.memory(value.bytes)
-        let amount = formatted.split(separator: " ", maxSplits: 1)
-        let unit = amount.dropFirst().first
-        let digits = String(amount.first ?? "—")
-        let headline = unit == "GB" && !digits.contains(".") ? digits + ".0" : digits
-        let sameUnit = unit != nil && unit == host.split(separator: " ").last
-        return DashboardBudgetNumber(
-            prefix: value.partial ? "at least" : nil,
-            value: hostBytes > 0 && sameUnit
-                ? headline
-                : [headline, unit.map(String.init)].compactMap { $0 }
-                    .joined(separator: " "),
-            suffix: hostBytes > 0 ? "of \(host) host memory" : nil)
     }
 
     private func guest(_ memory: ResourceDashboardBudgets.Memory) -> some View {
@@ -173,8 +149,8 @@ struct ResourceDashboardBudgetBand: View {
 
     private var diskBudget: some View {
         VStack(alignment: .leading, spacing: 4) {
-            DashboardBudgetLabel(text: "Disk used by ContainerStack")
-            DashboardDiskNumber(bytes: disk.total, complete: disk.hasCompleteTotal)
+            DashboardBudgetLabel(text: ResourceDashboardDisk.headlineTitle)
+            DashboardBudgetNumber(readout: disk.headline)
             DashboardBudgetLabel(text: disk.coverage)
             DashboardDiskItems(items: disk.kinds, nameWidth: 62, activate: activate)
                 .padding(.top, 10)
@@ -242,33 +218,16 @@ struct DashboardBudgetLabel: View {
 }
 
 struct DashboardBudgetNumber: View {
-    var prefix: String?
-    let value: String
-    var suffix: String?
+    let readout: ResourceDashboardNumber
     @Environment(\.appTheme) private var theme
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            if let prefix { Text(prefix).foregroundStyle(theme.textSecondary) }
-            Text(value).font(.system(size: 25, weight: .semibold)).monospacedDigit().fixedSize()
-            if let suffix { Text(suffix).foregroundStyle(theme.textSecondary) }
+            if let prefix = readout.prefix { Text(prefix).foregroundStyle(theme.textSecondary) }
+            Text(readout.value).font(.system(size: 25, weight: .semibold)).monospacedDigit().fixedSize()
+            if let suffix = readout.suffix { Text(suffix).foregroundStyle(theme.textSecondary) }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct DashboardDiskNumber: View {
-    let bytes: Int64?
-    var complete = true
-
-    var body: some View { number }
-
-    var number: DashboardBudgetNumber {
-        let parts = ResourceDashboardFormat.disk(bytes).split(separator: " ", maxSplits: 1)
-        return DashboardBudgetNumber(
-            prefix: bytes.map { $0 >= 0 } == true ? (complete ? "up to" : "reported") : nil,
-            value: parts.first.map(String.init) ?? "—",
-            suffix: parts.dropFirst().first.map(String.init))
     }
 }
 

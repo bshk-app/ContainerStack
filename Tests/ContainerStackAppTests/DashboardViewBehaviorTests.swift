@@ -99,8 +99,8 @@ struct DashboardViewBehaviorTests {
 
     @Test func unknownBudgetNumbersHaveNoAffixes() {
         for bytes: Int64? in [nil, -1] {
-            let disk = DashboardDiskNumber(bytes: bytes).number
-            let memory = ResourceDashboardBudgetBand.hostMemoryNumber(
+            let disk = ResourceDashboardDisk(total: bytes).headline
+            let memory = ResourceDashboardNumber.hostMemory(
                 bytes.map { .init(bytes: $0, partial: true) }, hostBytes: 32 * 1024 * 1024 * 1024)
             for number in [disk, memory] {
                 #expect(number.value == "—")
@@ -113,10 +113,10 @@ struct DashboardViewBehaviorTests {
     @Test func memoryHeadlineKeepsOneDecimalForGBAndWholeMB() {
         let gib = Int64(1) << 30
         let mib = Int64(1) << 20
-        let exact = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: gib), hostBytes: 16 * gib)
-        let rising = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: gib + 100 * mib), hostBytes: 16 * gib)
-        let smaller = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: 896 * mib), hostBytes: 16 * gib)
-        let noHost = ResourceDashboardBudgetBand.hostMemoryNumber(.init(bytes: gib), hostBytes: 0)
+        let exact = ResourceDashboardNumber.hostMemory(.init(bytes: gib), hostBytes: 16 * gib)
+        let rising = ResourceDashboardNumber.hostMemory(.init(bytes: gib + 100 * mib), hostBytes: 16 * gib)
+        let smaller = ResourceDashboardNumber.hostMemory(.init(bytes: 896 * mib), hostBytes: 16 * gib)
+        let noHost = ResourceDashboardNumber.hostMemory(.init(bytes: gib), hostBytes: 0)
 
         #expect(exact.value == "1.0")
         #expect(exact.suffix == "of 16 GB host memory")

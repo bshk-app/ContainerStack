@@ -38,7 +38,7 @@ struct ResourceDashboardDiskDetail: View {
         HStack(alignment: .bottom, spacing: 36) {
             VStack(alignment: .leading, spacing: 4) {
                 DashboardBudgetLabel(text: "Used by ContainerStack")
-                DashboardDiskNumber(bytes: disk.total, complete: disk.hasCompleteTotal)
+                DashboardBudgetNumber(readout: disk.headline)
                 if disk.total != nil { DashboardBudgetLabel(text: disk.coverage) }
             }
             if let free = disk.free, let capacity = disk.capacity, capacity > 0, let freeText = disk.freeText {

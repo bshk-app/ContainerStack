@@ -13,6 +13,15 @@ enum DashboardDestination: String, CaseIterable, Hashable, Identifiable {
 
     var id: Self { self }
 
+    static func welcomeRoute(for step: String) -> Self? {
+        switch step {
+        case "socket", "dashboard": .overview
+        case "doctor": .doctor
+        case "stacks": .stacks
+        default: nil
+        }
+    }
+
     var title: String {
         switch self {
         case .overview: "Dashboard"
@@ -240,7 +249,7 @@ struct DashboardView: View {
         .modifier(AppThemeInjector())
         .onChange(of: WelcomeSidebarNavigation.shared.destination, initial: true) { _, step in
             guard let step else { return }
-            let destination: DashboardDestination = step == "doctor" ? .doctor : step == "stacks" ? .stacks : .overview
+            let destination = DashboardDestination.welcomeRoute(for: step) ?? .overview
             var hidden = DashboardDestination.hiddenItems(from: hiddenSidebarItems)
             hidden.remove(destination)
             hiddenSidebarItems = DashboardDestination.storedValue(hiding: hidden)

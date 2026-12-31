@@ -47,6 +47,21 @@ enum WelcomeCatalog {
             action: "Show in Sidebar",
             alternative: "Or set DOCKER_HOST=unix://$HOME/.containerstack/docker.sock"),
         WelcomeStep(
+            id: "dashboard",
+            short: "Dashboard",
+            release: "0.16.0",
+            title: "Dashboard shows what the VMs use",
+            body:
+                "Dashboard opens when the app starts. It shows the CPU, the memory and the disk that the VMs of "
+                + "ContainerStack use. Running has one row for each container, stack, cluster, builder and shared VM. "
+                + "Click a row to open the item.",
+            line: "See the CPU, memory and disk that the VMs use, and which items use them.",
+            destination: .sidebar("Sidebar › Dashboard"),
+            action: "Show in Sidebar",
+            alternative:
+                "ContainerStack starts measurements only while the Dashboard is on screen. "
+                + "The first CPU value shows after about 10 seconds."),
+        WelcomeStep(
             id: "resources",
             short: "Container size",
             release: "0.9.0",

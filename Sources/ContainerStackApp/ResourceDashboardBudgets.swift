@@ -279,6 +279,11 @@ struct DashboardChartHover {
 
     func point(in points: [ResourceDashboardBudgets.ChartPoint]) -> ResourceDashboardBudgets.ChartPoint? {
         guard let time else { return nil }
+        let age = -time
+        let previous = points.filter { Double($0.secondsAgo) >= age }.min { $0.secondsAgo < $1.secondsAgo }
+        if let previous, previous.cores == nil {
+            return .init(secondsAgo: Int(age.rounded()), cores: nil)
+        }
         return points.min { abs(Double($0.secondsAgo) + time) < abs(Double($1.secondsAgo) + time) }
     }
 }

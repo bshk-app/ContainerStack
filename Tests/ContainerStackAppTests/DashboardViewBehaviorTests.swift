@@ -6,6 +6,28 @@ import Testing
 
 @MainActor
 struct DashboardViewBehaviorTests {
+    @Test(arguments: [50, 7, 3, 200])
+    func cpuChartHoverFollowsTheGapBeforeChoosingTheNearestPoint(age: Int) throws {
+        let points: [ResourceDashboardBudgets.ChartPoint] = [
+            .init(secondsAgo: 100, cores: 1), .init(secondsAgo: 95, cores: nil),
+            .init(secondsAgo: 5, cores: 2), .init(secondsAgo: 0, cores: 3),
+        ]
+        var hover = DashboardChartHover()
+        hover.move(to: -Double(age))
+        let point = try #require(hover.point(in: points))
+        switch age {
+        case 50, 7:
+            #expect(point.secondsAgo == age)
+            #expect(point.cores == nil)
+        case 3:
+            #expect(point.secondsAgo == 5)
+            #expect(point.cores == 2)
+        default:
+            #expect(point.secondsAgo == 100)
+            #expect(point.cores == 1)
+        }
+    }
+
     @Test(arguments: [(2, 1, "2 VMs, 1 of them a DNS helper"), (4, 2, "4 VMs, 2 of them DNS helpers")])
     func mixedVMCountUsesSingularAndPluralHelperCopy(count: Int, helpers: Int, expected: String) {
         #expect(DashboardCopy.vmCount(count, helpers: helpers) == expected)

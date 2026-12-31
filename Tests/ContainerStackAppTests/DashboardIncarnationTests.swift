@@ -104,9 +104,12 @@ struct DashboardIncarnationTests {
         let previousRoundID = metrics.round?.id
         await clock.advance(change == .temporarilyMissing ? 3 : 4)
         await awaitDashboardValue {
-            metrics.round?.id != previousRoundID && metrics.round?.measurements.values.first?.stats != nil
+            metrics.round?.id != previousRoundID && metrics.round?.measurements.values.first?.stats?.read != nil
         }
         let next = try #require(metrics.presentation(runtime: .running).running.first)
+        let lastPoint = try #require(metrics.round?.history.last)
+        #expect(lastPoint.cores == (change == .replaced ? nil : next.displayedCPU))
+        #expect(lastPoint.time == (change == .replaced ? start : clock.now))
         #expect(next.used?.bytes == first.used?.bytes)
         #expect(next.cpuText == (change == .replaced ? "Measuring" : "0.39"))
         #expect(await transport.statsCount == 2)

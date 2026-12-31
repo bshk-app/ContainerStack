@@ -7,6 +7,46 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardCoverageProjectionTests {
+    enum GroupHeldEvidence: CaseIterable {
+        case stackUnreadable, stackReadable, unmatchedUnreadable, stoppedStackHelperUnreadable
+    }
+
+    @Test(arguments: GroupHeldEvidence.allCases)
+    func groupAndUnmatchedHelpFollowsUnreadableScanMembers(evidence: GroupHeldEvidence) throws {
+        let metrics = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let stopped = evidence == .stoppedStackHelperUnreadable
+        let state = stopped ? "exited" : "running"
+        let worker = try JSONDecoder().decode(
+            DockerContainerSummary.self,
+            from: Data(
+                #"{"Id":"docker-id-1","Names":["/worker"],"State":"\#(state)","Labels":{"com.docker.compose.project":"demo"}}"#
+                    .utf8))
+        let network = try JSONDecoder().decode(
+            DockerNetworkSummary.self,
+            from: Data(#"{"Id":"frontend-id","Name":"frontend","Labels":{"com.docker.compose.project":"demo"}}"#.utf8))
+        let helper = DashboardHelperBundle(
+            name: "socktainer-dns-helper", metadata: .init(networkID: network.id), running: true, heldBytes: nil)
+        let containers = evidence == .unmatchedUnreadable ? [] : [worker]
+        metrics.setInventory(.init(containers: containers, networks: [network]))
+        let name = stopped ? helper.name : "worker"
+        let bytes: UInt64? = evidence == .stackReadable ? 64 : nil
+        metrics.setHost(
+            .init(
+                root: URL(filePath: "/fixture/runtime"), held: [name: .init(bytes: bytes)],
+                helpers: stopped ? [helper] : [], complete: true, missing: bytes == nil ? [name] : []))
+
+        let projection = metrics.presentation(runtime: .running)
+        let rows = stopped ? projection.stopped : projection.running
+        let row = try #require(rows.first)
+        #expect(row.name == (evidence == .unmatchedUnreadable ? "Other VMs" : "demo"))
+        let expected = evidence == .stackUnreadable || evidence == .unmatchedUnreadable
+        #expect(row.heldUnreadable == expected)
+        #expect(row.help(columns: [.name, .held]).contains("The process of this VM could not be read") == expected)
+        if stopped {
+            #expect(projection.running.first?.children.first?.heldUnreadable == true)
+        }
+    }
+
     @Test func mixedHelperCountRendersInBothAppearancesAndWidths() throws {
         let metrics = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
         let worker = try JSONDecoder().decode(

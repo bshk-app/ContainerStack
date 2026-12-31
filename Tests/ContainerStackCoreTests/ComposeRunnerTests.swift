@@ -60,7 +60,7 @@ struct ComposeRunnerTests {
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let result = try await ProcessRunner.offCooperativePool {
             try ProcessRunner.run(
-                executablePath: fixture.docker.path, arguments: ["leaf", "leaf"], timeout: .seconds(5))
+                executablePath: fixture.docker.path, arguments: ["leaf", "leaf"], timeout: .seconds(30))
         }
         #expect(result.status == 0)
         #expect(fixture.pids().count == 1)

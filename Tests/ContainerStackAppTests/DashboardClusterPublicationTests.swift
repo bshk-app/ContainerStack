@@ -6,6 +6,21 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardClusterPublicationTests {
+    @Test func clusterWarningRequiresAFailureFromTheCurrentEpoch() async throws {
+        let model = makeApp()
+        model.clusters = section(list: { throw URLError(.networkConnectionLost) })
+        await model.clusters.refresh()
+        let warning = try #require(model.clusters.inventoryError)
+        #expect(model.dashboardInventoryWarning == warning)
+
+        model.clearInventoryForStop()
+        #expect(model.clusters.inventoryError == warning)
+        #expect(model.dashboardInventoryWarning == nil)
+
+        await model.clusters.refresh()
+        #expect(model.dashboardInventoryWarning == warning)
+    }
+
     @Test func clusterListsStayUnknownAcrossRuntimeRestartUntilNextPoll() async throws {
         let cluster = try clusterFixture()
         let nodes = try nodeFixture()

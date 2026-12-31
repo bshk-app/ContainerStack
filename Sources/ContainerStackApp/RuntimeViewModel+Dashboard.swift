@@ -106,7 +106,8 @@ extension RuntimeViewModel {
     }
 
     var dashboardInventoryWarning: String? {
-        var messages = [clusters.inventoryError].compactMap { $0 }
+        let clusterError = clusters.dashboardInventoryEpoch == inventoryEpoch ? clusters.inventoryError : nil
+        var messages = [clusterError].compactMap { $0 }
         if runtimeState.isHealthy {
             for list in DashboardList.allCases {
                 guard let failure = dashboardListFailures[list], failure.epoch == inventoryEpoch,

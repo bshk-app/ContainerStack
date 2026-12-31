@@ -14,96 +14,33 @@ releases belong in that section — move them there while reviewing.
 
 ## [0.16.0](https://github.com/bshk-app/ContainerStack/compare/v0.15.0...v0.16.0) (2026-12-31)
 
+**Dashboard** replaces **Overview** and opens when the app starts. It shows the CPU and the memory that the VMs of ContainerStack use, the disk space that ContainerStack uses, and which containers, stacks and clusters use them.
 
-### Added
+### Dashboard
 
-* add resource dashboard presentation ([7792c21](https://github.com/bshk-app/ContainerStack/commit/7792c21263ed3af36e8c5fcff33e4ab579a9972e))
-* add the dashboard metrics model ([f064f4a](https://github.com/bshk-app/ContainerStack/commit/f064f4a2aab16c7ff346d537edc29a65b08d5e97))
-* **app:** add engine settings and action results ([a66b716](https://github.com/bshk-app/ContainerStack/commit/a66b716bf416f3851ad8fc392bda49aab8f1059d))
-* connect Overview to live dashboard metrics ([c8b64c8](https://github.com/bshk-app/ContainerStack/commit/c8b64c8385da42957878a4ef0cfcc5827b7a384d))
-* **dashboard:** add disk accounting and consumer inventory ([d5ffb58](https://github.com/bshk-app/ContainerStack/commit/d5ffb58463914e6b5b44e96a08977e3e137b744c))
-* **dashboard:** replace Overview with the resource Dashboard ([541aaf7](https://github.com/bshk-app/ContainerStack/commit/541aaf763a955170c17f8578cd536ea635e1260f))
-* make Dashboard the default and route resource rows ([a5fe2f1](https://github.com/bshk-app/ContainerStack/commit/a5fe2f1b86cd458619d35deea57a4b2de69e0769))
-* **welcome:** introduce the Dashboard step ([42af98f](https://github.com/bshk-app/ContainerStack/commit/42af98fcd6406d3d51d26ac5cea6dbaefb42333a))
-* **welcome:** introduce the Dashboard step ([bc7c2cb](https://github.com/bshk-app/ContainerStack/commit/bc7c2cbd53f5b15903a571c66ca56fb738d4e422))
-
-
-### Fixed
-
-* align dashboard labels, bar scales, and resource names ([f06aa59](https://github.com/bshk-app/ContainerStack/commit/f06aa5902d998abf8e64f6d03cda3141d931cf2d))
-* align dashboard rows and keep labels readable ([2504c1d](https://github.com/bshk-app/ContainerStack/commit/2504c1dfb39b5c0a0829de67e08015c7b0ab07a8))
-* bound and coalesce Compose stack reads ([b8eb498](https://github.com/bshk-app/ContainerStack/commit/b8eb49860b0bf6487382732afaa2f028d40b11fc))
-* clarify dashboard helper count and root retention ([33b5479](https://github.com/bshk-app/ContainerStack/commit/33b5479ea2ef406ebb112b44ae93d5a812eb0fc5))
-* clarify dashboard rate and helper text ([aa8b2d4](https://github.com/bshk-app/ContainerStack/commit/aa8b2d44ad0cdaf76b2ae524397677f5e38f736a))
-* clarify dashboard rows and helper status ([afc7f0c](https://github.com/bshk-app/ContainerStack/commit/afc7f0c7707cb1db90b834b7d36231b0498506dd))
-* clarify single-VM offline status ([15d5f43](https://github.com/bshk-app/ContainerStack/commit/15d5f4307740d87595576b45c4ce30bfa57bd057))
-* **cli:** use binary units for doctor memory limits ([2bc66ae](https://github.com/bshk-app/ContainerStack/commit/2bc66aee2e34c64a1c89bb290dd5b65a8e33a2a4))
-* coalesce stack reloads and stabilize discovered IDs ([fa57194](https://github.com/bshk-app/ContainerStack/commit/fa571949fcd5c741480a22f2b4382cf03b7638cc))
-* consume dashboard focus once and refresh stacks after recovery ([64ba0b4](https://github.com/bshk-app/ContainerStack/commit/64ba0b4c34a93fb60927aefbc009e142978c65d9))
-* **core:** format binary memory sizes with macOS labels ([f277529](https://github.com/bshk-app/ContainerStack/commit/f2775298b7581758fbef6152f212030c2c15d025))
-* **core:** promote rounded decimal byte sizes ([c88005d](https://github.com/bshk-app/ContainerStack/commit/c88005d877da0a48b4c28a42b4539db6172dd7ce))
-* count each unmatched VM in dashboard CPU coverage ([fc5f2f7](https://github.com/bshk-app/ContainerStack/commit/fc5f2f724139e55e4d630fbfa9c4fc1ee9c6eb93))
-* **dashboard:** correct capacity and disk refresh state ([7c0a2ee](https://github.com/bshk-app/ContainerStack/commit/7c0a2ee6190f7089cf05ecad0021cc888aeea0f1))
-* **dashboard:** keep VMs with unreadable paths unverified ([760299f](https://github.com/bshk-app/ContainerStack/commit/760299fa1dd22aa0e95c1d7892021f0e1e308531))
-* **dashboard:** use typed capacity and keep the recovery timer ([b38d96e](https://github.com/bshk-app/ContainerStack/commit/b38d96ebc62a4ca77863915f7597000005dc53ab))
-* distinguish a failed CPU sample from the initial wait ([3a0a8a5](https://github.com/bshk-app/ContainerStack/commit/3a0a8a5c39bdd20600a71cf4e9f32c399abaaf6f))
-* end timed-out Compose read trees ([0524927](https://github.com/bshk-app/ContainerStack/commit/05249271c79ed1e1478b4ec5305bfdff0836989a))
-* enforce dashboard measurement coverage in the views ([5b6a3c0](https://github.com/bshk-app/ContainerStack/commit/5b6a3c079b60f065948cfcd0d5974e47bac810b1))
-* expose whole-second CPU chart values to VoiceOver ([a9e08f5](https://github.com/bshk-app/ContainerStack/commit/a9e08f5bac53a9a81e0bfea8f52904ba5a508af8))
-* fit unmeasured dashboard network labels ([5f4a121](https://github.com/bshk-app/ContainerStack/commit/5f4a121446d13a15b2d9998a32114dfce9dc5935))
-* give positive dashboard fills a minimum width ([643db2e](https://github.com/bshk-app/ContainerStack/commit/643db2ededa630ee6010d1d37ba1607bee77fc77))
-* guard inventory publication and retry dashboard inspects ([fa40482](https://github.com/bshk-app/ContainerStack/commit/fa404823cf60df9cb2cb53863278cfcfc4fb5413))
-* hide CPU chart points when stats are unavailable ([7970089](https://github.com/bshk-app/ContainerStack/commit/7970089bc96039ddbf17ab0d17954d54c7ec8aea))
-* identify dashboard disk rows by resource ([256b006](https://github.com/bshk-app/ContainerStack/commit/256b0065212bc94508976e48c503ba90daf6a7cd))
-* keep dashboard chart history when clearing measurements ([4603c9e](https://github.com/bshk-app/ContainerStack/commit/4603c9ea0ce827e4be413157753c97f8cd641e6b))
-* keep dashboard disk text and omit empty stopped tables ([db469d8](https://github.com/bshk-app/ContainerStack/commit/db469d8a75db665559e70a6420896d5764b96a0a))
-* keep dashboard row names and details visible ([77efd7f](https://github.com/bshk-app/ContainerStack/commit/77efd7fd7171774e830630fd389de9cce5f073b3))
-* leave dashboard rates blank on the first reply ([c86ad39](https://github.com/bshk-app/ContainerStack/commit/c86ad39d7e06904af94a5238ca965ef375c1fa78))
-* limit dashboard cluster warnings to the current runtime epoch ([53b8c46](https://github.com/bshk-app/ContainerStack/commit/53b8c4612c575d689030a8178b22cb92360f8f5e))
-* match dashboard row order and subtitle rules ([654db7e](https://github.com/bshk-app/ContainerStack/commit/654db7ebe43b19ad2f6d936d1258401139ea08fb))
-* match dashboard rows and threshold warnings to their counts ([8aa5925](https://github.com/bshk-app/ContainerStack/commit/8aa5925a0aa8c3febd5ea4508b244b3520acf19f))
-* match stopped groups by member image ([f4c8158](https://github.com/bshk-app/ContainerStack/commit/f4c81583b9274856de9c90ba372799d0ed6383d3))
-* match the approved dashboard percentage format ([04bf26c](https://github.com/bshk-app/ContainerStack/commit/04bf26caaa01e7d7732d364e7abaf62340fc42d2))
-* preserve dashboard chart history across hidden runtime changes ([ca59b1a](https://github.com/bshk-app/ContainerStack/commit/ca59b1adb9bb6bd40585c84bc6b44e899991b3ca))
-* preserve dashboard disclosure during search ([d7a71ed](https://github.com/bshk-app/ContainerStack/commit/d7a71ede7c0a585fd764166ada0b8cbcc43d5c05))
-* preserve dashboard empty-search text and reset disclosure ([f139dcf](https://github.com/bshk-app/ContainerStack/commit/f139dcfa341f0c66a064c8fae358e2a912822634))
-* preserve dashboard metrics and reload stacks after inventory ([29f736e](https://github.com/bshk-app/ContainerStack/commit/29f736e8c0cf7dc9c7896e7ca7fcecab6988abd1))
-* preserve dashboard samples as VM identity becomes known ([351453c](https://github.com/bshk-app/ContainerStack/commit/351453c20db3f67dab35ebd1de54f5ddcac50c93))
-* preserve dashboard sampling identity and measurement coverage ([2356f5e](https://github.com/bshk-app/ContainerStack/commit/2356f5e7cc8ea9edc34dbcb52b1c4ceb517637a8))
-* preserve measured dashboard CPU history during target changes ([514fe91](https://github.com/bshk-app/ContainerStack/commit/514fe9197ef7136cc662c2605a16f5a7b8bd4d61))
-* preserve subsecond gaps in the CPU chart ([14bad7e](https://github.com/bshk-app/ContainerStack/commit/14bad7ee9cc1028dabd9d18365086515e67580df))
-* preserve verified memory when the foreign bridge clears ([916397c](https://github.com/bshk-app/ContainerStack/commit/916397cff815610f4a8b28646222718319b51cff))
-* publish cluster inventory to the dashboard by runtime epoch ([3222615](https://github.com/bshk-app/ContainerStack/commit/3222615e224adbdf02b63d5160af108bfc2ba6fa))
-* publish dashboard status and inventory in request order ([2fcf04d](https://github.com/bshk-app/ContainerStack/commit/2fcf04d175af3bb92e3dfe097aeb1eab4c62b4a7))
-* read dashboard disk capacity from a fresh file URL ([a21f9d0](https://github.com/bshk-app/ContainerStack/commit/a21f9d04f9b7386995e599559e01ff8b30ceef6e))
-* record every published dashboard inventory list ([e891430](https://github.com/bshk-app/ContainerStack/commit/e8914302af8b03d8a0bbeec2ec563fa4c02986f4))
-* refresh stack status and start dashboard samples on inventory ([a5dba24](https://github.com/bshk-app/ContainerStack/commit/a5dba240a562ff5053fbed59ebf41a4a13a18e37))
-* render unknown dashboard amounts without qualifiers ([1025803](https://github.com/bshk-app/ContainerStack/commit/10258034c58b218698bfe37934ebfc6994684956))
-* replace host scans when the dashboard bridge changes ([5a34214](https://github.com/bshk-app/ContainerStack/commit/5a34214722e1ca77277edb30655b2241f5dcb524))
-* reserve time to reap children before the deadline ([080cc1d](https://github.com/bshk-app/ContainerStack/commit/080cc1d5c5674ac1f5c61e60a5af8d1066f8ba32))
-* restore dashboard chart history without targets ([6a3ed5c](https://github.com/bshk-app/ContainerStack/commit/6a3ed5c7dd7fb1b83b8a91e738047c7c41434daf))
-* restore dashboard CPU history on the first frame back ([f1ac9a4](https://github.com/bshk-app/ContainerStack/commit/f1ac9a4f9d259724a1de02b99f4faa5f5c1d7cd8))
-* restore dashboard state on the first frame back ([4550542](https://github.com/bshk-app/ContainerStack/commit/45505423b769df10bdbf2eea31cb6cc7b25ef0d3))
-* share dashboard status copy with fixtures ([ed7f8e6](https://github.com/bshk-app/ContainerStack/commit/ed7f8e66059c4fba131c28e3e768c70bcde7c523))
-* show accurate disk coverage and reclaim actions ([d4a5642](https://github.com/bshk-app/ContainerStack/commit/d4a564216324bdb6b3a61550a0bac481ae388669))
-* show chart gaps at the hover position ([50a3151](https://github.com/bshk-app/ContainerStack/commit/50a31516348d015ed423c5cb9290d7541ca75f29))
-* show measuring while the first container list is pending ([dc84927](https://github.com/bshk-app/ContainerStack/commit/dc849279e31917ffaf7ebe5dca76de14ea86a7ad))
-* show one decimal for gigabytes in the memory headline ([33e6a95](https://github.com/bshk-app/ContainerStack/commit/33e6a95ebd3daf29c01fcee213656373a286f344))
-* show unavailable dashboard stats without measuring ([5569350](https://github.com/bshk-app/ContainerStack/commit/55693509e86af0130a758c21aaa53760e8b1b713))
-* show unreadable VM help only after scan evidence ([f05603d](https://github.com/bshk-app/ContainerStack/commit/f05603d16da0ffe9772e55a66d793df1073370fc))
-* start dashboard sampling after container inventory settles ([9dd647c](https://github.com/bshk-app/ContainerStack/commit/9dd647caad4e7587ee7857a0c268859403d79fd4))
-* track dashboard VM departures from known lists ([1288cf4](https://github.com/bshk-app/ContainerStack/commit/1288cf4f9f134227df2b6f7d376c2594c9c88e8a))
-* use model-resolved identities for dashboard stats ([5cb0f79](https://github.com/bshk-app/ContainerStack/commit/5cb0f79e222938e2ad2fe4f450d3d74be8d3041d))
-* use retained dashboard scans without stale VM rows ([92be583](https://github.com/bshk-app/ContainerStack/commit/92be58342b6694a4f076242f51e764dbeabc1c3b))
-* use the Core memory formatter in the dashboard ([6da3fe6](https://github.com/bshk-app/ContainerStack/commit/6da3fe6121dfa80beb2528c9917c80ad7aa8bf27))
-* **welcome:** match the Dashboard readout to what is on screen ([fc1dfe2](https://github.com/bshk-app/ContainerStack/commit/fc1dfe2ac7ab41fc95b74f088d1c97927365b8ca))
-* wrap dashboard copy at its design size ([f3b53ad](https://github.com/bshk-app/ContainerStack/commit/f3b53adfe05a18f7df222220fac7b15aa4391c02))
-
+- **CPU used by VMs** shows the cores in use and a chart of the last 5 minutes.
+- **Memory held on this Mac by VMs** shows the memory that the VMs hold, against the memory of the Mac. Below it are the memory in use inside the VMs and the sum of the VM sizes. A warning shows when the VM sizes reach 50% and 80% of the memory of the Mac.
+- **Disk used by ContainerStack** shows an estimate of the space of images, containers, volumes and buildx builders, and the free space on the disk. The **Disk** section shows the space of stopped containers and unused volumes, and the largest volumes and containers.
+- **Running** has one row for each container, Compose stack, Kubernetes cluster, image builder and shared VM. The columns are CPU, Held on Mac, Memory used / VM size, Network and Disk I/O. You can sort and search the table. Expand a stack or a cluster to see its containers or nodes. Click a row to open the item in its section.
+- A network can have a DNS helper VM, which resolves container names and runs until you remove the network. The Dashboard shows each helper and the memory that it holds.
+- When no VM runs, the Dashboard shows a status line, then the **Disk** and **Stopped** sections.
+- The Dashboard starts measurements only while it is on screen. The values update every 5 seconds.
 
 ### Changed
 
-* **dashboard:** use one vnode path boundary method ([5f2fecd](https://github.com/bshk-app/ContainerStack/commit/5f2fecd8065662e560167b0dd1352a9d72fc469e))
-* name the uncached capacity URL ([d1ceb83](https://github.com/bshk-app/ContainerStack/commit/d1ceb835717937feaf5d10231111aaae668a158f))
+- The **Welcome** window has a new **Dashboard** step. The window opens one time after the update.
+- The engine details are now in **Settings › Engine**: the Docker API version, the engine version, the architecture and the socket path. The count tiles and the list of recent containers of Overview are removed.
+- The app and `cstack doctor` show memory in binary units with the labels that macOS uses. For example, 1 GB is 1024 MB.
+- In **Stacks**, a `docker compose` read now has a time limit of 10 seconds. A read that reaches the limit fails for that stack only.
+
+### Known limitations
+
+- The memory in use inside a VM includes the file cache of the guest. The Dashboard labels the value "with file cache" and does not mark a VM that is near its memory limit.
+- The first CPU value needs two measurements and shows about 10 seconds after the Dashboard opens. The chart has a gap for the time when the Dashboard was not on screen.
+- For a DNS helper VM, the Dashboard shows held memory only. For a Kubernetes cluster and its nodes, the Network column shows "Not measured".
+- The disk total is an estimate. It can differ from the space that the files use on the Mac, and it is not the space that **Reclaim Space** frees. The disks of Kubernetes clusters, of the Apple image builder and of DNS helpers are not counted.
+- With a Docker bridge that ContainerStack did not start, the Dashboard shows no CPU and no memory in use for the VMs.
+- A row has no start or stop control. Open the item to control it.
 
 ## [0.15.0](https://github.com/bshk-app/ContainerStack/compare/v0.14.0...v0.15.0) (2026-12-30)
 

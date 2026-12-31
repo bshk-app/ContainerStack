@@ -385,7 +385,8 @@ struct DashboardRowProjectionTests {
         }
         let host = DashboardHostMetrics(
             root: root, held: hostHeld(frame: frame, containers: containers + nodes),
-            helpers: withHelpers ? helpers : [], complete: true, missing: [])
+            helpers: withHelpers ? helpers : [], complete: true,
+            missing: withHelpers ? helpers.filter { $0.heldBytes == nil }.map(\.name) : [])
         let clock = DashboardIntegrationClock()
         let model = DashboardMetricsModel(
             socketPath: "/fixture/dashboard.sock", transport: transport,

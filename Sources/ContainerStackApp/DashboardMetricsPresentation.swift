@@ -35,7 +35,8 @@ extension DashboardMetricsModel {
             layout = .busy(budgets(consumers, rootKnown: rootKnown, canReadStats: canReadStats))
         }
         let running = consumers.running(sortedBy: .cpu)
-        let displayedRows = rowLayout(running, layout: layout, canReadStats: canReadStats)
+        let displayedRows = rowLayout(
+            running, layout: layout, canReadStats: canReadStats, unreadable: Set(localHost?.missing ?? []))
         let stopped = consumers.stopped
         let helperNote = helperCount == 0 ? nil : DashboardCopy.helperNote
         return ResourceDashboardState(
@@ -181,10 +182,15 @@ extension DashboardMetricsModel {
     }
 
     private func rowLayout(
-        _ rows: [DashboardConsumerRow], layout: ResourceDashboardState.Layout, canReadStats: Bool
+        _ rows: [DashboardConsumerRow], layout: ResourceDashboardState.Layout, canReadStats: Bool,
+        unreadable: Set<String>
     ) -> [ResourceDashboardRow] {
-        guard case .helpers = layout else { return rows.map { projectRow($0, canReadStats: canReadStats) } }
-        return rows.filter { $0.runningHelperCount > 0 }.map { projectRow($0, canReadStats: canReadStats) }.sorted {
+        guard case .helpers = layout else {
+            return rows.map { projectRow($0, canReadStats: canReadStats, unreadable: unreadable) }
+        }
+        return rows.filter { $0.runningHelperCount > 0 }.map {
+            projectRow($0, canReadStats: canReadStats, unreadable: unreadable)
+        }.sorted {
             left, right in
             let leftGroup = Self.helperRowGroup(left)
             let rightGroup = Self.helperRowGroup(right)
@@ -200,7 +206,7 @@ extension DashboardMetricsModel {
 
     private func projectRow(
         _ row: DashboardConsumerRow, canReadStats: Bool, cluster: String? = nil, stack: String? = nil,
-        stopped: Bool = false
+        stopped: Bool = false, unreadable: Set<String> = []
     ) -> ResourceDashboardRow {
         let metrics = row.metrics
         let containerID = row.id.hasPrefix("container:") ? String(row.id.dropFirst("container:".count)) : nil
@@ -209,7 +215,7 @@ extension DashboardMetricsModel {
         let children = row.children.map {
             projectRow(
                 $0, canReadStats: canReadStats, cluster: row.kind == .cluster ? row.name : nil,
-                stack: row.kind == .compose ? row.name : nil, stopped: stopped)
+                stack: row.kind == .compose ? row.name : nil, stopped: stopped, unreadable: unreadable)
         }
         let guestChildren = zip(row.children, children)
             .filter { $0.0.runningVMCount > $0.0.runningHelperCount }.map { $0.1 }
@@ -219,6 +225,13 @@ extension DashboardMetricsModel {
         let externalNetwork =
             row.kind == .dnsHelper && stack == nil
             ? inventory.networks?.first { $0.id == row.networkID } : nil
+        let helperName = row.id.hasPrefix("helper:") ? String(row.id.dropFirst("helper:".count)) : nil
+        let vmName = vm?.target.requestName ?? helperName
+        let others = row.kind == .other ? otherVMs() : []
+        let heldUnreadable =
+            vmName.map(unreadable.contains) == true
+            || children.contains(where: \.heldUnreadable)
+            || others.contains { unreadable.contains($0.id) }
         var result = ResourceDashboardRow(
             id: row.id, name: externalNetwork?.name ?? row.name,
             subtitle: stopped
@@ -234,7 +247,7 @@ extension DashboardMetricsModel {
             held: Self.value(
                 metrics.heldBytes.flatMap(Int64.init(exactly:)),
                 complete: metrics.heldComplete && (!isGroup || host?.complete == true)),
-            heldUnreadable: row.runningVMCount > 0 && !metrics.heldComplete,
+            heldUnreadable: heldUnreadable,
             used: Self.value(metrics.guest.usedBytes, complete: metrics.guest.usageComplete),
             guestBar: metrics.guest.bar, size: size, partialSize: configured.partial,
             network: Self.transfer(metrics.network),
@@ -244,13 +257,12 @@ extension DashboardMetricsModel {
                 && DashboardMemory.Member(
                     usage: sample?.stats?.memoryUsage, fileCache: sample?.stats?.fileCache, size: size
                 ).isNearLimit,
-            stop: stopInstruction(row, stack: stack), disk: row.diskBytes)
+            stop: stopInstruction(row, stack: stack), disk: row.diskBytes, otherVMs: others)
         if stopped {
             result.contents = stoppedContents(row)
             result.memberSearchImages = row.children.compactMap(\.image)
             result.children = []
         }
-        if row.kind == .other { result.otherVMs = otherVMs() }
         return result
     }
 

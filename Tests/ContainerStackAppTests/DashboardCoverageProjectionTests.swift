@@ -6,6 +6,39 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardCoverageProjectionTests {
+    enum HeldEvidence: CaseIterable {
+        case beforeScan, returned, unreadable
+    }
+
+    @Test(arguments: HeldEvidence.allCases)
+    func heldHelpRequiresAnUnreadableVMInTheAcceptedScan(evidence: HeldEvidence) throws {
+        let metrics = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
+        let worker = try JSONDecoder().decode(
+            DockerContainerSummary.self,
+            from: Data(#"{"Id":"docker-id-1","Names":["/worker"],"State":"running"}"#.utf8))
+        let inventory = DashboardMetricsInventory(containers: [worker])
+        metrics.setInventory(inventory)
+        let root = URL(filePath: "/fixture/runtime")
+        switch evidence {
+        case .beforeScan: break
+        case .returned:
+            metrics.setHost(
+                .init(root: root, held: ["worker": .init(bytes: 64)], helpers: [], complete: true, missing: []))
+            metrics.setInventory(.init(containers: []))
+            metrics.setInventory(inventory)
+        case .unreadable:
+            metrics.setHost(
+                .init(root: root, held: ["worker": .init(bytes: nil)], helpers: [], complete: true, missing: ["worker"])
+            )
+        }
+
+        let row = try #require(metrics.presentation(runtime: .running).running.first)
+        #expect(row.held == nil)
+        #expect(row.heldUnreadable == (evidence == .unreadable))
+        let help = row.help(columns: [.name, .held])
+        #expect(help.contains("The process of this VM could not be read") == (evidence == .unreadable))
+    }
+
     @Test(arguments: [1, 3])
     func cpuHeaderCountsAndNamesEachUnmatchedVM(otherCount: Int) async throws {
         let clock = DashboardIntegrationClock()

@@ -51,13 +51,15 @@ jobs:
       # No runtime, no daemon, no socket on a hosted runner: these suites cover
       # parsing, state rules and view models, which is what CI can honestly test.
       - name: Test
+        env:
+          NSUnbufferedIO: "YES"
         run: swift test
 
       - name: Test staged runtime entitlements
         run: ./scripts/test-staged-cluster-plugins.sh
 
   bundle:
-    timeout-minutes: 20
+    timeout-minutes: 30
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     steps:

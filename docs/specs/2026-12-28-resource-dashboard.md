@@ -142,9 +142,9 @@ these totals. When no VM runs, a short status line and the disk section take the
   only one direction moves, the other contributes its zero delta. If a pair is absent,
   show “—” and mark the affected aggregate incomplete.
   Reset on a changed Docker ID or known start identity even if all counters increased.
-- Keep up to 60 CPU points within a rolling 300 s window. Keep gaps at missing or incomplete CPU
-  rounds, changes to the measured VM set, hidden intervals and runtime transitions. Restart the
-  baseline on return. Age old points out on return. A complete CPU zero remains a real point.
+- Keep measured CPU points from the last 300 s and one gap point for each run of gaps. Gaps
+  mark missing or incomplete CPU rounds, changes to the measured VM set, hidden intervals and
+  runtime transitions. Restart the baseline on return. A complete CPU zero remains a real point.
 - Stop stats when the socket is unavailable, starting, or unverified. For degraded and detached
   states with a responding socket, keep reads and show the state. For a foreign bridge, show the
   runtime strip and keep host budgets unavailable until the app verifies they describe the local
@@ -393,7 +393,9 @@ supply the measured values.
   `isResourceDashboardVisible`. Cancel the poll when this signal clears and retain its
   existing cancellation guards. Leave the Kubernetes case unchanged. Dashboard starts
   no additional cluster or node list. Keep the publisher's
-  request-start token and mark node coverage unknown if its inventory fails.
+  request-start token and mark node coverage unknown if its inventory fails. After the app
+  clears inventory, both lists are unknown until a cluster refresh started in the new epoch
+  publishes them.
 - Budget the Dashboard cluster poll at up to 12 rounds per uninterrupted visible minute
   while reachable.
   With cached capability and a responsive runtime, each round starts `system status`,
@@ -506,6 +508,10 @@ supply the measured values.
   Busy disk detail shows space for stopped containers, unused volumes and the largest items.
   Idle disk detail shows the breakdown by kind with unused and stopped values. Scale each
   breakdown's bars to its largest entry.
+- The first frame after a return with running targets shows the CPU chart points from before
+  the hide, aged against the current time. Show “Measuring” for current CPU until a new
+  measurement is available. If the runtime identity or verified root changed while hidden,
+  clear the prior chart history.
 - Use window background, subtle tracks, hairlines and `groupHeaderBackground`. Add only
   `chartFill` (#338CED dark, #257DE0 light), `warning` (#FFC861, #8A5300) and `warningFill`
   (#E0A030, #C27800). Use chart fill at 46% dark and 42% light for file cache, 12% for chart

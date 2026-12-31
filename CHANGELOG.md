@@ -12,6 +12,36 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
+## [0.16.0](https://github.com/bshk-app/ContainerStack/compare/v0.15.0...v0.16.0) (2026-12-31)
+
+**Dashboard** replaces **Overview** and opens when the app starts. It shows the CPU and the memory that the VMs of ContainerStack use, the disk space that ContainerStack uses, and which containers, stacks and clusters use them.
+
+### Dashboard
+
+- **CPU used by VMs** shows the cores in use and a chart of the last 5 minutes.
+- **Memory held on this Mac by VMs** shows the memory that the VMs hold, against the memory of the Mac. Below it are the memory in use inside the VMs and the sum of the VM sizes. A warning shows when the VM sizes reach 50% and 80% of the memory of the Mac.
+- **Disk used by ContainerStack** shows an estimate of the space of images, containers, volumes and buildx builders, and the free space on the disk. The **Disk** section shows the space of stopped containers and unused volumes, and the largest volumes and containers.
+- **Running** has one row for each container, Compose stack, Kubernetes cluster, image builder and shared VM. The columns are CPU, Held on Mac, Memory used / VM size, Network and Disk I/O. You can sort and search the table. Expand a stack or a cluster to see its containers or nodes. Click a row to open the item in its section.
+- A network can have a DNS helper VM, which resolves container names and runs until you remove the network. The Dashboard shows each helper and the memory that it holds.
+- When no VM runs, the Dashboard shows a status line, then the **Disk** and **Stopped** sections.
+- The Dashboard starts measurements only while it is on screen. The values update every 5 seconds.
+
+### Changed
+
+- The **Welcome** window has a new **Dashboard** step. The window opens one time after the update.
+- The engine details are now in **Settings › Engine**: the Docker API version, the engine version, the architecture and the socket path. The count tiles and the list of recent containers of Overview are removed.
+- The app and `cstack doctor` show memory in binary units with the labels that macOS uses. For example, 1 GB is 1024 MB.
+- In **Stacks**, a `docker compose` read now has a time limit of 10 seconds. A read that reaches the limit fails for that stack only.
+
+### Known limitations
+
+- The memory in use inside a VM includes the file cache of the guest. The Dashboard labels the value "with file cache" and does not mark a VM that is near its memory limit.
+- The first CPU value needs two measurements and shows about 10 seconds after the Dashboard opens. The chart has a gap for the time when the Dashboard was not on screen.
+- For a DNS helper VM, the Dashboard shows held memory only. For a Kubernetes cluster and its nodes, the Network column shows "Not measured".
+- The disk total is an estimate. It can differ from the space that the files use on the Mac, and it is not the space that **Reclaim Space** frees. The disks of Kubernetes clusters, of the Apple image builder and of DNS helpers are not counted.
+- With a Docker bridge that ContainerStack did not start, the Dashboard shows no CPU and no memory in use for the VMs.
+- A row has no start or stop control. Open the item to control it.
+
 ## [0.15.0](https://github.com/bshk-app/ContainerStack/compare/v0.14.0...v0.15.0) (2026-12-30)
 
 This release has no visible changes. The app and the `cstack` command work the same as in 0.14.0.

@@ -56,6 +56,9 @@ final class DashboardMetricsModel {
     private(set) var host: DashboardHostMetrics?
     private(set) var hasCurrentHost = false
     private(set) var hasCurrentBuilders = false
+    private(set) var hasRetainedHost = false
+    private(set) var hasRetainedBuilders = false
+    private var scanOwners: Set<String> = []
     private(set) var builders: [DockerContainerSummary]?
     private(set) var capacity: DashboardDiskCapacity.Space?
     private(set) var round: DashboardRound?
@@ -115,6 +118,16 @@ final class DashboardMetricsModel {
         inventory.consumers(builders: builders, host: host, diskBytes: [:], guest: [:]).targets
     }
 
+    var displayHost: DashboardHostMetrics? {
+        guard let host else { return nil }
+        let vanishedOwners = scanOwners.subtracting(targets.map(\.target.requestName))
+        guard !vanishedOwners.isEmpty else { return host }
+        return .init(
+            root: host.root, held: host.held.filter { !vanishedOwners.contains($0.key) },
+            helpers: host.helpers, complete: host.complete,
+            missing: host.missing.filter { !vanishedOwners.contains($0) })
+    }
+
     @discardableResult
     private func reconcileTargets() -> Bool {
         let updated = DashboardVM.resolvingStartIdentities(in: observedTargets, previous: targets)
@@ -139,12 +152,15 @@ final class DashboardMetricsModel {
     func setHost(_ host: DashboardHostMetrics?) {
         self.host = host
         hasCurrentHost = host != nil
+        hasRetainedHost = hasCurrentHost && isResourceDashboardVisible
+        scanOwners = host == nil ? [] : Set(observedTargets.map(\.target.requestName))
         if reconcileTargets() { configureSampling() }
     }
 
     func setBuilders(_ builders: [DockerContainerSummary]?) {
         self.builders = builders
         hasCurrentBuilders = builders != nil
+        hasRetainedBuilders = hasCurrentBuilders && isResourceDashboardVisible
         if reconcileTargets() { configureSampling() }
     }
 
@@ -187,9 +203,12 @@ final class DashboardMetricsModel {
             builderDue = nil
             builders = nil
             hasCurrentBuilders = false
+            hasRetainedBuilders = false
             round = nil
             initialSampling = isResourceDashboardVisible ? .status : .ready
             hasCurrentHost = false
+            hasRetainedHost = false
+            scanOwners.removeAll()
             host = nil
             liveRoot = nil
             acceptedStatusStart = nil

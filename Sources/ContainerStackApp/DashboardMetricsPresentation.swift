@@ -4,7 +4,7 @@ import Foundation
 extension DashboardMetricsModel {
     func presentation(runtime: RuntimeState, inventoryError: String? = nil) -> ResourceDashboardState {
         let canReadStats = Runtime(state: runtime).canReadSocket
-        let localHost = !runtime.isHealthy || canReadStats || hasCurrentHost ? host : nil
+        let localHost = !runtime.isHealthy || canReadStats || hasCurrentHost ? displayHost : nil
         let diskInventory = runtime.isHealthy ? inventory.forDiskCoverage : DashboardMetricsInventory()
         let references = diskInventory.references(builders: runtime.isHealthy ? builders : nil, host: localHost)
         let accounting = disk.snapshot.map {
@@ -18,15 +18,18 @@ extension DashboardMetricsModel {
         let count = consumers.runningVMCount
         let helperCount = consumers.runningHelperCount
         let rootKnown = localHost != nil
+        let quietInventory =
+            runtime == .running && localHost?.complete == true && consumers.inventoryComplete
+            && inventory.failedLists.isEmpty
         let idleConfirmed =
-            runtime == .running && hasCurrentHost && hasCurrentBuilders
-            && host?.complete == true && consumers.inventoryComplete && inventory.failedLists.isEmpty
+            quietInventory && (hasCurrentHost || hasRetainedHost)
+            && (hasCurrentBuilders || hasRetainedBuilders)
         let layout: ResourceDashboardState.Layout
         if !runtime.isHealthy {
             layout = .offline
         } else if idleConfirmed && count == 0 {
             layout = .idle
-        } else if idleConfirmed && count == helperCount {
+        } else if quietInventory && hasCurrentHost && hasCurrentBuilders && count == helperCount {
             layout = .helpers
         } else {
             layout = .busy(budgets(consumers, rootKnown: rootKnown, canReadStats: canReadStats))
@@ -253,8 +256,9 @@ extension DashboardMetricsModel {
     private func otherVMs() -> [ResourceDashboardRow.OtherVM] {
         let represented = Set(targets.map(\.target.requestName)).union(
             (host?.helpers ?? []).filter(\.running).map(\.name))
-        return (host?.held ?? [:]).keys.filter { !represented.contains($0) }.sorted().map {
-            .init(id: $0, held: host?.held[$0]?.bytes.flatMap(Int64.init(exactly:)))
+        let held = displayHost?.held ?? [:]
+        return held.keys.filter { !represented.contains($0) }.sorted().map {
+            .init(id: $0, held: held[$0]?.bytes.flatMap(Int64.init(exactly:)))
         }
     }
 

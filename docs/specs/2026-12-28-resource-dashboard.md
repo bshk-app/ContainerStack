@@ -527,8 +527,11 @@ supply the measured values.
   promote VM sizes and state “Memory held on this Mac is not available”.
 - A container that stops between the 3 s container list reads can fail its stats request.
   Its row shows “No data” and affected totals say “at least” until the next list read removes
-  the row. If the VM process outlives the list entry, it appears under “Other VMs” until it exits.
-  Both states end with no user action. On alex-mac, “No data” lasted 3 s and “Other VMs” lasted 1 s.
+  the row. If that VM had an owner in the accepted host scan, omit its old held value from rows
+  and totals until a newer scan is accepted. If the newer scan still finds the process, show it
+  under “Other VMs” until it exits. On alex-mac, “No data” lasted 3 s.
+  A VM that a scan finds before its container list entry appears under “Other VMs” until the
+  next list read, at most 3 s later.
 - In 1e, an inspect timeout or transport failure leaves size unknown and schedules
   another single attempt on the 10, 20, 40 and capped 60 s stats backoff steps. Track the
   delay independently from stats for that target. Cache an HTTP answer for the matching
@@ -538,9 +541,13 @@ supply the measured values.
   Running table shows a helper, add one line below it explaining that it resolves container
   names and runs until its network is removed. Point to `docker compose down` for a stack's
   managed network. Say that the command also removes its containers. Add no stop button.
-- State 2a uses “No VMs are running” only when ready inventory and a complete current scan
-  confirm zero VMs. Show Disk next, then Stopped. If an unmatched VM exists, retain the
-  normal Running layout with Other VMs.
+- State 2a uses “No VMs are running” when ready inventory, a complete host scan and a builder
+  list confirm zero VMs. On return to Dashboard in the same runtime, use the retained host and
+  builder results and the current lists in the first frame. Use the same evidence when the
+  last row leaves. If a new scan or builder list finds a VM, return to the busy layout.
+  At launch and after a runtime change, wait for the first scan and builder list.
+  Show Disk next, then Stopped. If an unmatched VM exists, retain the normal Running layout
+  with Other VMs.
 - State 2b applies when a complete inventory and a current scan confirm that only DNS helpers
   run. Use the info strip “No containers are running. N DNS helper VMs still hold X on this
   Mac.” Add the detail “DNS helpers resolve container names and run until their network is

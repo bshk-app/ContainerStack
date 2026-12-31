@@ -9,20 +9,14 @@ struct DashboardScanOwnership {
     private var departedNetworks: [String: Int] = [:]
     private(set) var revision = 0
 
-    mutating func updateInventory(_ inventory: DashboardMetricsInventory, previous: DashboardMetricsInventory) {
-        if let containers = inventory.containers, !inventory.failedLists.contains(.containers),
-            knownTargets[.containers] == nil || containers != previous.containers
-        {
+    mutating func updateInventory(_ inventory: DashboardMetricsInventory) {
+        if let containers = inventory.containers {
             record(DashboardMetricsInventory(containers: containers), source: .containers)
         }
-        if let clusters = inventory.clusters, let nodes = inventory.nodes,
-            knownTargets[.nodes] == nil || clusters != previous.clusters || nodes != previous.nodes
-        {
+        if let clusters = inventory.clusters, let nodes = inventory.nodes {
             record(DashboardMetricsInventory(clusters: clusters, nodes: nodes), source: .nodes)
         }
-        if let networks = inventory.networks, !inventory.failedLists.contains(.networks),
-            knownNetworks == nil || networks != previous.networks
-        {
+        if let networks = inventory.networks {
             let ids = Set(networks.map(\.id))
             for id in (knownNetworks ?? []).subtracting(ids) {
                 revision += 1

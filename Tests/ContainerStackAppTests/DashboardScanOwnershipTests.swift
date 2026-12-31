@@ -7,6 +7,26 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardScanOwnershipTests {
+    @Test func successfulNetworkDepartureIsRecordedWhileANewerFailureStays() throws {
+        let helper = DashboardHelperBundle(
+            name: "socktainer-dns-short", metadata: .init(networkID: "full-network-id"),
+            running: true, heldBytes: 45)
+        let subject = Fixture(helpers: [helper])
+        let network = try JSONDecoder().decode(
+            DockerNetworkSummary.self, from: Data(#"{"Id":"full-network-id","Name":"frontend"}"#.utf8))
+        subject.model.setInventory(.init(containers: [], networks: [network], clusters: [], nodes: []))
+        subject.model.setBuilders([])
+        subject.model.setHost(subject.host(identity: "fixture"))
+        #expect(subject.state.running.contains { $0.target == .network(network.id) })
+
+        subject.model.setInventory(
+            .init(containers: [], networks: [], clusters: [], nodes: [], failedLists: [.networks]))
+        #expect(!subject.state.running.contains { $0.stop != nil })
+        subject.model.setInventory(.init(containers: [], networks: [], clusters: [], nodes: []))
+        #expect(!subject.state.running.contains { $0.stop != nil })
+        #expect(subject.model.displayHost?.helpers?.isEmpty == true)
+    }
+
     enum Source: CaseIterable {
         case containers, builders, nodes
     }

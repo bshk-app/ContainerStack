@@ -139,7 +139,7 @@ final class DashboardMetricsModel {
 
     func setInventory(_ inventory: DashboardMetricsInventory) {
         let hadContainerListOutcome = self.inventory.hasContainerListOutcome
-        scanOwnership.updateInventory(inventory, previous: self.inventory)
+        scanOwnership.updateInventory(inventory)
         self.inventory = inventory
         if reconcileTargets() || inventory.hasContainerListOutcome != hadContainerListOutcome { configureSampling() }
     }

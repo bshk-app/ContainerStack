@@ -134,10 +134,12 @@ struct DashboardIncarnationTests {
 
         await model.refreshContainers()
         await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        await awaitDashboardValue { metrics.sizes.count == 1 }
         let state = metrics.presentation(runtime: .running)
         let first = try #require(state.running.first)
         #expect(first.name == "worker")
         #expect(first.used != nil)
+        #expect(first.size == .known(2 * 1024 * 1024 * 1024))
         #expect(metrics.targets.first?.startIdentity == "A")
         #expect(state.running.count == 1)
         await clock.waitForSleeper(at: start + .seconds(5), count: 2)

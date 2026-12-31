@@ -22,6 +22,8 @@ struct WelcomeControls: View {
                     Circle().fill(model.isDockerContextActive ? .green : .orange).frame(width: 7, height: 7)
                     LabeledContent("Context in use", value: model.activeDockerContext ?? "Not checked yet")
                 }
+            case "dashboard":
+                WelcomeDashboardCard(readout: .init(model: model))
             case "resources":
                 resourceFields(resources)
                 Text(resources.memoryAllocationNote).font(.caption).foregroundStyle(.secondary)

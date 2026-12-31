@@ -126,12 +126,11 @@ and volume data. There are two exceptions to plan for before a stop:
 
 ## Row states and Doctor
 
-On a runtime that supports clusters, the **Clusters** tile on **Overview** shows the
-running count and the total count.
-Click it to open **Kubernetes**. When clusters exist, the **Kubernetes** card shows each
-cluster's state, version, node count, and API address. If the app cannot read the
-cluster list, the tile shows **–** and the card gives way to the same error shown
-in **Kubernetes**.
+On a runtime that supports clusters, **Dashboard** shows each running cluster as a row
+in **Running**. Expand the row to see its nodes. A stopped cluster is in **Stopped**.
+Click a row to open the cluster in **Kubernetes**, which shows each cluster's state,
+version, node count, and API address. If the app cannot read the cluster list,
+**Kubernetes** shows the error.
 
 | Row state | What to do |
 | --- | --- |

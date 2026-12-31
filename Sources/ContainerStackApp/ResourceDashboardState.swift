@@ -118,6 +118,32 @@ struct ResourceDashboardValue: Sendable {
     var shortPrefix: String { partial && bytes >= 0 ? "≥ " : "" }
 }
 
+struct ResourceDashboardNumber: Sendable {
+    var prefix: String?
+    let value: String
+    var suffix: String?
+
+    var text: String { [prefix, value, suffix].compactMap { $0 }.joined(separator: " ") }
+
+    static func hostMemory(_ value: ResourceDashboardValue?, hostBytes: Int64) -> ResourceDashboardNumber {
+        guard let value, value.bytes >= 0 else { return .init(value: "—") }
+        let host = ResourceDashboardFormat.memory(hostBytes)
+        let formatted = ResourceDashboardFormat.memory(value.bytes)
+        let amount = formatted.split(separator: " ", maxSplits: 1)
+        let unit = amount.dropFirst().first
+        let digits = String(amount.first ?? "—")
+        let headline = unit == "GB" && !digits.contains(".") ? digits + ".0" : digits
+        let sameUnit = unit != nil && unit == host.split(separator: " ").last
+        return ResourceDashboardNumber(
+            prefix: value.partial ? "at least" : nil,
+            value: hostBytes > 0 && sameUnit
+                ? headline
+                : [headline, unit.map(String.init)].compactMap { $0 }
+                    .joined(separator: " "),
+            suffix: hostBytes > 0 ? "of \(host) host memory" : nil)
+    }
+}
+
 struct ResourceDashboardBudgets: Sendable {
     struct ChartPoint: Identifiable, Sendable {
         var secondsAgo: Double
@@ -137,6 +163,15 @@ struct ResourceDashboardBudgets: Sendable {
             guard expectsStats else { return "Not measured" }
             return hasSample ? "No data" : DashboardCopy.measuring
         }
+        static let headlineTitle = "CPU used by VMs"
+
+        var headline: ResourceDashboardNumber {
+            .init(
+                prefix: missing.isEmpty || used == nil ? nil : "at least",
+                value: used.map { String(format: "%.1f", $0) } ?? statusText,
+                suffix: used == nil ? nil : "of \(hostCores) cores")
+        }
+
         var uncountedVMs: [String] { used == nil ? [] : missing }
     }
 
@@ -169,6 +204,14 @@ struct ResourceDashboardBudgets: Sendable {
             }
             if commitmentBand == .notMeasured { return DashboardCopy.sizeNotMeasured }
             return percent.map { "\($0) of host" } ?? "—"
+        }
+
+        var headlineTitle: String {
+            rootKnown ? "Memory held on this Mac by VMs" : "Memory configured for running VMs"
+        }
+
+        var headline: ResourceDashboardNumber {
+            .hostMemory(rootKnown ? coveredHeld : configured, hostBytes: host)
         }
 
         var coveredHeld: ResourceDashboardValue? {
@@ -217,6 +260,16 @@ struct ResourceDashboardDisk: Sendable {
     var hasCompleteTotal = true
     var canReclaim = false
     var coverage = "Cluster disks are not counted"
+
+    static let headlineTitle = "Disk used by ContainerStack"
+
+    var headline: ResourceDashboardNumber {
+        let parts = ResourceDashboardFormat.disk(total).split(separator: " ", maxSplits: 1)
+        return .init(
+            prefix: total.map { $0 >= 0 } == true ? (hasCompleteTotal ? "up to" : "reported") : nil,
+            value: parts.first.map(String.init) ?? "—",
+            suffix: parts.dropFirst().first.map(String.init))
+    }
 
     var breakdownTitle: String { showSummary ? "By kind" : "Not in use" }
 

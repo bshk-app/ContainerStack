@@ -9,6 +9,19 @@ struct WelcomeMigrationTests {
     private let suite = "WelcomeMigrationTests-\(UUID())"
     private let root = FileManager.default.temporaryDirectory.appending(path: "welcome-migration-\(UUID())")
 
+    @Test func earlierInstallWithoutAVersionSeesTheDashboardAndEarlierNewSteps() throws {
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = WelcomeSession(defaults: defaults, version: "0.16.0", earlierInstall: true)
+        #expect(session.policy.lastVersion == "0.10.0")
+        #expect(session.policy.mode == .update)
+        #expect(session.policy.newSteps.map(\.id) == ["dashboard", "cli", "shared"])
+        #expect(
+            session.policy.orderedSteps.map(\.id) == [
+                "dashboard", "cli", "shared", "socket", "resources", "builder", "stacks", "doctor",
+            ])
+    }
+
     @Test func windowClosedRecordsTheVersion() throws {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

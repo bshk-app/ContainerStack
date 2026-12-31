@@ -15,6 +15,7 @@ struct WelcomeDashboardReadoutTests {
         let readout = WelcomeDashboardReadout(state: busy, visible: true)
         #expect(readout.status == nil)
         #expect(readout.cpu == "at least 0.8 of 8 cores")
+        #expect(readout.memoryTitle == "Memory held on this Mac by VMs")
         #expect(readout.memory == "at least 1.0 of 16 GB host memory")
         #expect(readout.disk == "reported 2.5 GB")
         #expect(readout.diskMeasurement == "Measured at 9:41 · Stale")
@@ -71,6 +72,28 @@ struct WelcomeDashboardReadoutTests {
         #expect(readout.diskMeasurement == state.disk.measured)
     }
 
+    @Test(arguments: [
+        ResourceDashboardFixture.offline.state,
+        ResourceDashboardFixture.idle.state,
+        ResourceDashboardFixture.helpers.state,
+    ])
+    func visibleReadoutWithoutBudgetsOrDiskTotalShowsOnlyStrip(_ fixture: ResourceDashboardState) throws {
+        var state = fixture
+        let strip = try #require(state.strip)
+        state.disk.total = nil
+        state.disk.measured = "Disk sizes unavailable · Updating"
+        let readout = WelcomeDashboardReadout(state: state, visible: true)
+        #expect(readout.status == strip.title)
+        #expect(readout.disk == nil)
+        #expect(readout.diskMeasurement == nil)
+    }
+
+    @Test func visibleBusyReadoutOmitsStripTitle() throws {
+        var state = busy
+        state.strip = try #require(ResourceDashboardFixture.offline.state.strip)
+        #expect(WelcomeDashboardReadout(state: state, visible: true).status == nil)
+    }
+
     @Test func memoryReadoutUsesTheConfiguredHeadlineWithoutAKnownRoot() throws {
         var state = busy
         var budgets = try #require(state.budgets)
@@ -112,5 +135,16 @@ struct WelcomeDashboardReadoutTests {
         #expect(hidden.memory == nil)
         #expect(hidden.disk == nil)
         #expect(hidden.diskMeasurement == nil)
+    }
+
+    @Test func runtimeThatHasNotStartedShowsOnlyTheDashboardStripStatus() throws {
+        let model = RuntimeViewModel(startsRuntime: false)
+        let state = model.dashboardMetrics.presentation(
+            runtime: model.runtimeState, inventoryError: model.dashboardInventoryWarning)
+        let strip = try #require(state.strip)
+        let readout = WelcomeDashboardReadout(model: model)
+        #expect(readout.status == strip.title)
+        #expect(readout.cpu == nil)
+        #expect(readout.memory == nil)
     }
 }

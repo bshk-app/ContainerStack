@@ -78,7 +78,7 @@ extension DashboardMetricsModel {
     ) -> ResourceDashboardBudgets {
         let metrics = consumers.metrics
         let rows = consumers.running(sortedBy: .cpu)
-        let missing = rows.flatMap(Self.missingCPU)
+        let missing = rows.flatMap(missingCPU)
         let now = chartTime ?? sources.now()
         var pointsByAge: [Int: ResourceDashboardBudgets.ChartPoint] = [:]
         for point in round?.history ?? [] {
@@ -138,7 +138,8 @@ extension DashboardMetricsModel {
         }
     }
 
-    private static func missingCPU(_ row: DashboardConsumerRow) -> [String] {
+    private func missingCPU(_ row: DashboardConsumerRow) -> [String] {
+        if row.kind == .other { return otherVMs().map(\.id) }
         guard !row.children.isEmpty else {
             return row.runningVMCount > row.runningHelperCount && !row.metrics.cpuComplete ? [row.name] : []
         }

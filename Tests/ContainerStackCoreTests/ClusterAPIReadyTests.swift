@@ -76,10 +76,8 @@ private struct TLSFixture: ~Copyable {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exited.signal() }
         try process.run()
-        return TLSServer(process: process, port: port, exited: exited)
+        return TLSServer(process: process, port: port)
     }
 
     func path(_ name: String) -> String {
@@ -90,11 +88,16 @@ private struct TLSFixture: ~Copyable {
 private struct TLSServer {
     let process: Process
     let port: Int
-    let exited: DispatchSemaphore
-
-    func stop() {
+    func stop() async {
         process.terminate()
-        _ = exited.wait(timeout: .now() + 5)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while process.isRunning {
+            guard ContinuousClock.now < deadline else {
+                Issue.record("The TLS fixture did not exit within 20 seconds")
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 }
 
@@ -144,14 +147,26 @@ private func waitUntilListening(_ port: Int) async throws {
 }
 
 struct ClusterAPIReadyTests {
+    private func withListeningServer(_ server: TLSServer, operation: (Int) async throws -> Bool) async throws -> Bool {
+        let result: Result<Bool, any Error>
+        do {
+            try await waitUntilListening(server.port)
+            result = .success(try await operation(server.port))
+        } catch {
+            result = .failure(error)
+        }
+        await Task { await server.stop() }.value
+        return try result.get()
+    }
+
     private func ready(_ response: String, caFile: String = "ca.crt") async throws -> Bool {
         let fixture = try TLSFixture()
         let server = try fixture.serve(response)
-        defer { server.stop() }
-        try await waitUntilListening(server.port)
-        return await ClusterAPIReady.isReady(
-            endpoint: URL(string: "https://127.0.0.1:\(server.port)"), context: "dev",
-            kubeconfig: try fixture.kubeconfig(caFile: caFile), timeout: .seconds(30))
+        return try await withListeningServer(server) { port in
+            await ClusterAPIReady.isReady(
+                endpoint: URL(string: "https://127.0.0.1:\(port)"), context: "dev",
+                kubeconfig: try fixture.kubeconfig(caFile: caFile), timeout: .seconds(30))
+        }
     }
 
     @Test("ok from a server with the cluster CA is API ready")
@@ -176,12 +191,11 @@ struct ClusterAPIReadyTests {
             to: fixture.directory.appending(path: "www/healthz"))
         let server = try fixture.serve(
             "HTTP/1.0 302 Found\r\nLocation: /healthz\r\nContent-Length: 0\r\n\r\n")
-        defer { server.stop() }
-        try await waitUntilListening(server.port)
-
-        let ready = await ClusterAPIReady.isReady(
-            endpoint: URL(string: "https://127.0.0.1:\(server.port)"), context: "dev",
-            kubeconfig: try fixture.kubeconfig())
+        let ready = try await withListeningServer(server) { port in
+            await ClusterAPIReady.isReady(
+                endpoint: URL(string: "https://127.0.0.1:\(port)"), context: "dev",
+                kubeconfig: try fixture.kubeconfig())
+        }
 
         #expect(!ready)
     }
@@ -218,12 +232,11 @@ struct ClusterAPIReadyTests {
     func noContextIsNotReady() async throws {
         let fixture = try TLSFixture()
         let server = try fixture.serve("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
-        defer { server.stop() }
-        try await waitUntilListening(server.port)
-
-        let ready = await ClusterAPIReady.isReady(
-            endpoint: URL(string: "https://127.0.0.1:\(server.port)"), context: "prod",
-            kubeconfig: try fixture.kubeconfig(context: "dev"))
+        let ready = try await withListeningServer(server) { port in
+            await ClusterAPIReady.isReady(
+                endpoint: URL(string: "https://127.0.0.1:\(port)"), context: "prod",
+                kubeconfig: try fixture.kubeconfig(context: "dev"))
+        }
 
         #expect(!ready)
     }

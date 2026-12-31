@@ -5,9 +5,17 @@ import Testing
 @testable import ContainerStackApp
 
 @MainActor
+func nextOffscreenRenderTurn() async {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.main.async { continuation.resume() }
+    }
+}
+
+@MainActor
 func renderOffscreen(
     _ view: some View, scheme: ColorScheme, size: CGSize? = nil
-) throws -> NSBitmapImageRep {
+) async throws -> NSBitmapImageRep {
+    await nextOffscreenRenderTurn()
     _ = NSApplication.shared
     let theme = AppTheme.resolve(scheme)
     let host = NSHostingView(

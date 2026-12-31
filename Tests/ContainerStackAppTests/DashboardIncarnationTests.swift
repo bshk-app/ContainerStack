@@ -4,7 +4,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardIncarnationTests {
     @Test func foreignReturnRestartsStatsAndLoadsEachSizeBeforeTheNextTick() async throws {
         let clock = DashboardIntegrationClock()

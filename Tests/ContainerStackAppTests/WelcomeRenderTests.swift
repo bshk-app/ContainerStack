@@ -42,8 +42,7 @@ struct WelcomeRenderTests {
             if mode == "update" { defaults.set("0.10.0", forKey: WelcomeSession.lastVersionKey) }
             for scheme in [ColorScheme.light, .dark] {
                 for step in WelcomeCatalog.steps {
-                    // Give other MainActor tests a turn between renders.
-                    await Task.yield()
+                    await nextOffscreenRenderTurn()
                     let session = WelcomeSession(
                         defaults: defaults, version: "0.12.0")
                     session.select(step.id)

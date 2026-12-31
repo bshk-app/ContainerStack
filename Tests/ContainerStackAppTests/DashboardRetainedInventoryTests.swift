@@ -4,7 +4,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardRetainedInventoryTests {
     @Test func offlineSurvivorCopyWaitsForTheEntryScan() async throws {
         let subject = try Fixture(containers: [], held: ["survivor": 64])

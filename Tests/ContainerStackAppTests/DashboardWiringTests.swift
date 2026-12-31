@@ -256,7 +256,7 @@ struct DashboardWiringTests {
 
             for scheme in [ColorScheme.dark, .light] {
                 for width in [792, 890, 1192] {
-                    try capture(state, frame: frame, scheme: scheme, width: width)
+                    try await capture(state, frame: frame, scheme: scheme, width: width)
                 }
             }
         }
@@ -384,8 +384,8 @@ struct DashboardWiringTests {
 
     private func capture(
         _ state: ResourceDashboardState, frame: Frame, scheme: ColorScheme, width: Int
-    ) throws {
-        let bitmap = try renderOffscreen(
+    ) async throws {
+        let bitmap = try await renderOffscreen(
             ResourceDashboardView(
                 state: state, search: "", activate: { _ in }, reclaimSpace: {},
                 startRuntime: frame == .offline ? {} : nil, revealLog: frame == .offline ? {} : nil),

@@ -131,7 +131,12 @@ struct RuntimeHelperLifecycleTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        if let output { process.standardOutput = output }
+        if let output {
+            var environment = ProcessInfo.processInfo.environment
+            environment.removeValue(forKey: "NSUnbufferedIO")
+            process.environment = environment
+            process.standardOutput = output
+        }
         try process.run()
         return process
     }

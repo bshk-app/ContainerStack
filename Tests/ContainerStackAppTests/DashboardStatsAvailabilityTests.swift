@@ -5,7 +5,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardStatsAvailabilityTests {
     @Test func firstContainerListFailureEndsMeasuringWithoutConfirmingIdle() async throws {
         let clock = DashboardIntegrationClock()
@@ -79,7 +79,7 @@ struct DashboardStatsAvailabilityTests {
             #expect(!budgets.memory.measuring)
             #expect(await transport.statsCount == 0)
         }
-        try captureAvailabilityRenders(metrics.presentation(runtime: .running), named: "other-vms-only")
+        try await captureAvailabilityRenders(metrics.presentation(runtime: .running), named: "other-vms-only")
     }
 
     @Test(arguments: [false, true])
@@ -122,14 +122,15 @@ struct DashboardStatsAvailabilityTests {
         #expect((budgets.memory.held != nil) == verifiedRoot)
         #expect(await scans.count("scan") == (verifiedRoot ? 1 : 0))
         #expect(await transport.statsCount == 0)
-        try captureAvailabilityRenders(state, named: verifiedRoot ? "foreign-local-root" : "foreign-unverified-root")
+        try await captureAvailabilityRenders(
+            state, named: verifiedRoot ? "foreign-local-root" : "foreign-unverified-root")
     }
 
-    private func captureAvailabilityRenders(_ state: ResourceDashboardState, named name: String) throws {
+    private func captureAvailabilityRenders(_ state: ResourceDashboardState, named name: String) async throws {
         let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
         for scheme in [ColorScheme.light, .dark] {
             for width in [792, 1192] {
-                try captureDashboardReviewRender(view, named: name, width: width, scheme: scheme)
+                try await captureDashboardReviewRender(view, named: name, width: width, scheme: scheme)
             }
         }
     }

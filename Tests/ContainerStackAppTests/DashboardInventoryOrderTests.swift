@@ -112,10 +112,10 @@ struct DashboardInventoryOrderTests {
             client: DockerAPIClient(transport: transport, retryPolicy: .init(maxAttempts: 1, delay: .zero)))
         model.steps = FakeRuntime().steps()
         model.steps.ping = { true }
+        model.steps.bridgeOwner = { _ in nil }
         model.steps.readRoutingTable = { "192.168.66/24 link#1" }
         model.applyState(socketResponds: true)
         _ = await model.appRootAdvisory.fresh { nil }
-        _ = await model.bridgeOwnerAdvisory.fresh { nil }
         await gates.hold("old")
 
         let tick = Task { await model.probeRuntime() }

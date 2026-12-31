@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   test:
+    timeout-minutes: 20
     # ContainerStack targets .macOS(.v26); older images cannot resolve the manifest.
     runs-on: macos-26
     steps:
@@ -50,12 +51,15 @@ jobs:
       # No runtime, no daemon, no socket on a hosted runner: these suites cover
       # parsing, state rules and view models, which is what CI can honestly test.
       - name: Test
+        env:
+          NSUnbufferedIO: "YES"
         run: swift test
 
       - name: Test staged runtime entitlements
         run: ./scripts/test-staged-cluster-plugins.sh
 
   bundle:
+    timeout-minutes: 30
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     steps:
@@ -91,6 +95,7 @@ jobs:
           "$RUNNER_TEMP/ContainerStack.app/Contents/MacOS/cstack" --help
 
   lint:
+    timeout-minutes: 10
     # Style is machine-owned so review can spend itself on behaviour: swift-format
     # holds layout, SwiftLint holds size, complexity and naming. Leaving both on
     # their layout rules made them fight, so .swiftlint.yml delegates those.
@@ -149,6 +154,7 @@ jobs:
         run: ./scripts/hooks/test-comment-gate.sh
 
   scripts:
+    timeout-minutes: 10
     # The release path itself cannot run here, but its scripts are where this
     # repo has actually broken: a stale copy published to the wrong store, and a
     # retry that recomputed the build number. Parse and lint them every push.

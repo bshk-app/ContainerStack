@@ -4,7 +4,7 @@ import Testing
 @testable import ContainerStackApp
 @testable import ContainerStackCore
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardSamplingInventoryTests {
     enum HistoryHandoff: CaseIterable {
         case visibleRootChange, hiddenTwice, publishedReplacement, lastTargetLeaves

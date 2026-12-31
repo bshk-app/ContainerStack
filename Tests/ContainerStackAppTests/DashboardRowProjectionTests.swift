@@ -116,7 +116,7 @@ struct DashboardRowProjectionTests {
     }
 
     @Test(arguments: [ColorScheme.light, .dark])
-    func helperTableFromProductionShowsStackLoneAndUnresolvedNetwork(scheme: ColorScheme) throws {
+    func helperTableFromProductionShowsStackLoneAndUnresolvedNetwork(scheme: ColorScheme) async throws {
         let subject = try model(frame: .helpers, withUnresolvedNetwork: true)
         let state = subject.presentation(runtime: .running)
         #expect(
@@ -132,7 +132,7 @@ struct DashboardRowProjectionTests {
         #expect(state.running.first { $0.target == .network("proxy") }?.name == "proxy")
         #expect(state.running.first { $0.target == .network(missingNetwork) }?.subtitle == missingNetwork)
 
-        try captureDashboardReviewRender(
+        try await captureDashboardReviewRender(
             ResourceDashboardView(state: state, search: "", activate: { _ in }),
             named: "helpers-stack-lone-unresolved", width: 792, scheme: scheme)
     }
@@ -181,7 +181,7 @@ struct DashboardRowProjectionTests {
     }
 
     @Test(arguments: [false, true])
-    func imageSearchFindsAndOpensTheParentWithoutAddingASubtitle(node: Bool) throws {
+    func imageSearchFindsAndOpensTheParentWithoutAddingASubtitle(node: Bool) async throws {
         let subject = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
         let image = "search-image-tag:3.20"
         let worker = try container(
@@ -203,8 +203,8 @@ struct DashboardRowProjectionTests {
         let columns = ResourceDashboardColumns.running(held: true, width: 744)
         #expect(!child.help(columns: columns).contains(image))
         let table = ResourceDashboardTable(rows: filtered, columns: columns, searchActive: true, activate: { _ in })
-        let bitmap = try renderOffscreen(table.frame(width: 744), scheme: .light)
-        #expect(try !dashboardDrawsText(image, in: bitmap))
+        let bitmap = try await renderOffscreen(table.frame(width: 744), scheme: .light)
+        #expect(try await dashboardDrawsText(image, in: bitmap) == false)
     }
 
     @Test(arguments: [false, true])
@@ -227,7 +227,7 @@ struct DashboardRowProjectionTests {
     }
 
     @Test(arguments: [792, 1192])
-    func helperOnlyStripDrawsItsCompleteExplanation(width: Int) throws {
+    func helperOnlyStripDrawsItsCompleteExplanation(width: Int) async throws {
         let expected = DashboardCopy.helperExplanation + " Their CPU use is not reported."
         let states = try [ResourceDashboardFixture.helpers, .idle, .busy].map {
             try model(frame: $0).presentation(runtime: .running)
@@ -237,11 +237,11 @@ struct DashboardRowProjectionTests {
         #expect(helpers.strip?.detail == expected)
         #expect(states.dropFirst().allSatisfy { $0.strip?.detail?.contains(DashboardCopy.helperExplanation) != true })
         let view = ResourceDashboardView(state: helpers, search: "", activate: { _ in })
-        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: width, height: 680))
-        #expect(try dashboardDrawsText(DashboardCopy.helperExplanation, in: bitmap, fontSize: 13))
-        #expect(try dashboardDrawsText("Their CPU use is not reported.", in: bitmap, fontSize: 13))
+        let bitmap = try await renderOffscreen(view, scheme: .light, size: CGSize(width: width, height: 680))
+        #expect(try await dashboardDrawsText(DashboardCopy.helperExplanation, in: bitmap, fontSize: 13))
+        #expect(try await dashboardDrawsText("Their CPU use is not reported.", in: bitmap, fontSize: 13))
         for scheme in [ColorScheme.light, .dark] {
-            try captureDashboardReviewRender(view, named: "helper-explanation", width: width, scheme: scheme)
+            try await captureDashboardReviewRender(view, named: "helper-explanation", width: width, scheme: scheme)
         }
     }
 
@@ -493,9 +493,9 @@ struct DashboardRowProjectionTests {
 @MainActor
 func captureDashboardReviewRender(
     _ view: some View, named name: String, width: Int, scheme: ColorScheme = .light
-) throws {
+) async throws {
     guard let directory = ProcessInfo.processInfo.environment["WIRED_DASHBOARD_RENDER_DIR"] else { return }
-    let bitmap = try renderOffscreen(view, scheme: scheme, size: CGSize(width: width, height: 680))
+    let bitmap = try await renderOffscreen(view, scheme: scheme, size: CGSize(width: width, height: 680))
     let png = try #require(bitmap.representation(using: .png, properties: [:]))
     let folder = URL(filePath: directory, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

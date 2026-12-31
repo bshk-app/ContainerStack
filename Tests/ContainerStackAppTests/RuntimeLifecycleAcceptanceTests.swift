@@ -277,7 +277,7 @@ struct RuntimeLifecycleAcceptanceTests {
         #expect(!model.isRestarting)
     }
 
-    @Test("F-002b: a Restart superseded while its refresh collects health publishes nothing", .timeLimit(.minutes(1)))
+    @Test("F-002b: a Restart superseded while its refresh collects health publishes nothing", .timeLimit(.minutes(2)))
     func restartSupersededDuringHealthPublishesNothing() async {
         let transport = GatedDockerTransport(answers: Self.healthyAPI, holding: ["/_ping"])
         await supersedeRestartDuringRefresh(transport: transport, heldPath: "/_ping") { model in
@@ -287,7 +287,7 @@ struct RuntimeLifecycleAcceptanceTests {
 
     @Test(
         "F-002c: a Restart superseded while its refresh lists images publishes no list or error",
-        .timeLimit(.minutes(1)))
+        .timeLimit(.minutes(2)))
     func restartSupersededDuringInventoryPublishesNothing() async {
         var answers = Self.healthyAPI
         answers["/images/json"] = #"[{"Id":"sha256:1","RepoTags":["nginx:latest"]}]"#

@@ -7,24 +7,24 @@ import Testing
 
 @MainActor
 struct DashboardRenderedTextTests {
-    @Test func stoppedContentsKeepsLongImageOnOneLineWithFullHelp() throws {
+    @Test func stoppedContentsKeepsLongImageOnOneLineWithFullHelp() async throws {
         let image = "registry.example.com/analytics/postgresql-with-extensions:18"
         let short = ResourceDashboardRow(id: "database", name: "database", contents: "postgres:18")
         var long = short
         long.contents = image
-        let single = try renderOffscreen(table(short, columns: ResourceDashboardColumns.stopped), scheme: .light)
-        let measured = try renderOffscreen(table(long, columns: ResourceDashboardColumns.stopped), scheme: .light)
+        let single = try await renderOffscreen(table(short, columns: ResourceDashboardColumns.stopped), scheme: .light)
+        let measured = try await renderOffscreen(table(long, columns: ResourceDashboardColumns.stopped), scheme: .light)
         #expect(measured.size.height == single.size.height)
         #expect(long.help(columns: ResourceDashboardColumns.stopped).contains(image))
-        #expect(try dashboardDrawsText("registry", in: measured, fontSize: 13))
-        #expect(try dashboardDrawsText("extensions:18", in: measured, fontSize: 13))
+        #expect(try await dashboardDrawsText("registry", in: measured, fontSize: 13))
+        #expect(try await dashboardDrawsText("extensions:18", in: measured, fontSize: 13))
         let state = ResourceDashboardState(layout: .idle, stopped: [long], disk: .init())
-        try captureDashboardReviewRender(
+        try await captureDashboardReviewRender(
             ResourceDashboardView(state: state, search: "", activate: { _ in }),
             named: "long-stopped-contents", width: 792)
     }
 
-    @Test func subtitleDisappearsWhenItsAvailableWidthDropsBelow40Points() throws {
+    @Test func subtitleDisappearsWhenItsAvailableWidthDropsBelow40Points() async throws {
         let title = "buildx_buildkit_rd-l5-builder0"
         let subtitle = "held until it stops"
         let row = ResourceDashboardRow(id: "builder", name: title, subtitle: subtitle, icon: .package)
@@ -36,20 +36,20 @@ struct DashboardRenderedTextTests {
         let wide = table(row, columns: columns, width: width + 41)
         let noSubtitle = table(
             .init(id: row.id, name: row.name, icon: row.icon), columns: columns, width: width + 39)
-        let hidden = try renderOffscreen(narrow, scheme: .light)
-        let absent = try renderOffscreen(noSubtitle, scheme: .light)
+        let hidden = try await renderOffscreen(narrow, scheme: .light)
+        let absent = try await renderOffscreen(noSubtitle, scheme: .light)
         #expect(hidden.tiffRepresentation == absent.tiffRepresentation)
-        let visible = try renderOffscreen(wide, scheme: .light)
-        #expect(try dashboardDrawsText("held", in: visible))
+        let visible = try await renderOffscreen(wide, scheme: .light)
+        #expect(try await dashboardDrawsText("held", in: visible))
         #expect(row.help(columns: columns).contains(subtitle))
         let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8, used: 0.1), memory: .init(host: 8))
         let state = ResourceDashboardState(layout: .busy(budgets), running: [row], disk: .init())
-        try captureDashboardReviewRender(
+        try await captureDashboardReviewRender(
             ResourceDashboardView(state: state, search: "", activate: { _ in }),
             named: "subtitle-below-minimum", width: 792)
     }
 
-    @Test func shortSubtitleFitsInsideThirtyFivePoints() throws {
+    @Test func shortSubtitleFitsInsideThirtyFivePoints() async throws {
         let title = "buildx_buildkit_rd-l5-builder0"
         let subtitle = "nginx"
         let row = ResourceDashboardRow(id: "short", name: title, subtitle: subtitle, icon: .container)
@@ -57,11 +57,11 @@ struct DashboardRenderedTextTests {
         let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         let nameWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
         let width = columns.compactMap(\.width).reduce(0, +) + 2 * ResourceDashboardColumns.cellInset + 38 + nameWidth
-        let image = try renderOffscreen(table(row, columns: columns, width: width + 35), scheme: .light)
-        #expect(try dashboardDrawsText("nginx", in: image))
+        let image = try await renderOffscreen(table(row, columns: columns, width: width + 35), scheme: .light)
+        #expect(try await dashboardDrawsText("nginx", in: image))
     }
 
-    @Test func exactFractionalSubtitleWidthDoesNotHideTheSubtitle() throws {
+    @Test func exactFractionalSubtitleWidthDoesNotHideTheSubtitle() async throws {
         let nameWidth: CGFloat = 93.2
         let subtitleWidth: CGFloat = 17.3
         let bounds = nameWidth + 5 + subtitleWidth
@@ -72,7 +72,7 @@ struct DashboardRenderedTextTests {
         }
         .fixedSize()
         .clipped()
-        let bitmap = try renderOffscreen(row.frame(width: 130, height: 24), scheme: .light)
+        let bitmap = try await renderOffscreen(row.frame(width: 130, height: 24), scheme: .light)
         let blue = (0..<bitmap.pixelsWide).count { column in
             guard let color = bitmap.colorAt(x: column, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else {
                 return false
@@ -83,17 +83,17 @@ struct DashboardRenderedTextTests {
         #expect(CGFloat(blue) / scale >= 16)
     }
 
-    @Test func emptySearchDrawsItsMessageWithoutTableHeaders() throws {
+    @Test func emptySearchDrawsItsMessageWithoutTableHeaders() async throws {
         let columns = ResourceDashboardColumns.running(held: true, width: 744)
         let view = ResourceDashboardTable(
             rows: [], columns: columns, searchActive: true, searchText: "nomatch", activate: { _ in })
         #expect(view.emptySearchMessage == "Nothing matches “nomatch”.")
-        let bitmap = try renderOffscreen(view.frame(width: 744, height: 35), scheme: .light)
-        #expect(try dashboardDrawsText("Nothing matches “nomatch”.", in: bitmap))
-        #expect(try !dashboardDrawsText("Held on Mac", in: bitmap, fontSize: 11.5, weight: .medium))
+        let bitmap = try await renderOffscreen(view.frame(width: 744, height: 35), scheme: .light)
+        #expect(try await dashboardDrawsText("Nothing matches “nomatch”.", in: bitmap))
+        #expect(try await dashboardDrawsText("Held on Mac", in: bitmap, fontSize: 11.5, weight: .medium) == false)
     }
 
-    @Test func zeroMeasurementsWithAKnownRootDrawNotMeasuredVMSize() throws {
+    @Test func zeroMeasurementsWithAKnownRootDrawNotMeasuredVMSize() async throws {
         let root = URL(filePath: "/fixture/runtime")
         let model = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
         model.setHost(.init(root: root, held: ["other": .init(bytes: 100)], helpers: [], complete: true, missing: []))
@@ -101,41 +101,41 @@ struct DashboardRenderedTextTests {
         let budgets = try #require(state.budgets)
         #expect(budgets.memory.configuredLabel == "Not measured")
         let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
-        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: 792, height: 680))
-        #expect(try dashboardDrawsText("VM sizes", in: bitmap))
-        #expect(try dashboardDrawsText("Not measured", in: bitmap, monospaced: true))
+        let bitmap = try await renderOffscreen(view, scheme: .light, size: CGSize(width: 792, height: 680))
+        #expect(try await dashboardDrawsText("VM sizes", in: bitmap))
+        #expect(try await dashboardDrawsText("Not measured", in: bitmap, monospaced: true))
     }
 
-    @Test func singularLimitAndClusterWithoutVersionUseTheirFullCopy() throws {
+    @Test func singularLimitAndClusterWithoutVersionUseTheirFullCopy() async throws {
         let memory = ResourceDashboardBudgets.Memory(host: 8, withoutLimitNote: DashboardCopy.withoutLimit(1))
         let state = ResourceDashboardState(
             layout: .busy(.init(cpu: .init(hostCores: 8), memory: memory)), disk: .init())
         let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
-        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: 792, height: 680))
+        let bitmap = try await renderOffscreen(view, scheme: .light, size: CGSize(width: 792, height: 680))
         #expect(memory.withoutLimitNote == "1 VM without a limit is not counted")
-        #expect(try dashboardDrawsText("1 VM without a limit", in: bitmap))
+        #expect(try await dashboardDrawsText("1 VM without a limit", in: bitmap))
         #expect(DashboardCopy.clusterContents(nodes: 2, version: nil) == "2 nodes")
     }
 
-    @Test func namesAndImageSubtitlesPreserveBothEndsOfTheirText() throws {
+    @Test func namesAndImageSubtitlesPreserveBothEndsOfTheirText() async throws {
         let columns = ResourceDashboardColumns.running(held: true, width: 744)
         let long = "begin-" + String(repeating: "wide", count: 20) + "-ZZZZ"
         let name = ResourceDashboardRow(id: "name", name: long)
         let titled = ResourceDashboardRow(id: "image", name: "worker", subtitle: long, subtitleIsImage: true)
         let label = ResourceDashboardRow(id: "label", name: "worker", subtitle: long)
-        let nameImage = try renderOffscreen(table(name, columns: columns), scheme: .light)
-        let titledImage = try renderOffscreen(table(titled, columns: columns), scheme: .light)
-        let labelImage = try renderOffscreen(table(label, columns: columns), scheme: .light)
-        #expect(try dashboardDrawsText("begin", in: nameImage, fontSize: 13, weight: .semibold))
-        #expect(try dashboardDrawsText("ZZZZ", in: nameImage, fontSize: 13, weight: .semibold))
-        #expect(try dashboardDrawsText("begin", in: titledImage))
-        #expect(try dashboardDrawsText("ZZZZ", in: titledImage))
-        #expect(try !dashboardDrawsText("ZZZZ", in: labelImage))
+        let nameImage = try await renderOffscreen(table(name, columns: columns), scheme: .light)
+        let titledImage = try await renderOffscreen(table(titled, columns: columns), scheme: .light)
+        let labelImage = try await renderOffscreen(table(label, columns: columns), scheme: .light)
+        #expect(try await dashboardDrawsText("begin", in: nameImage, fontSize: 13, weight: .semibold))
+        #expect(try await dashboardDrawsText("ZZZZ", in: nameImage, fontSize: 13, weight: .semibold))
+        #expect(try await dashboardDrawsText("begin", in: titledImage))
+        #expect(try await dashboardDrawsText("ZZZZ", in: titledImage))
+        #expect(try await dashboardDrawsText("ZZZZ", in: labelImage) == false)
         #expect(name.help(columns: columns).contains(long))
         #expect(titled.help(columns: columns).contains(long))
     }
 
-    @Test func firstSampleDrawsMeasuringAndDashesInTheThreeRateCells() throws {
+    @Test func firstSampleDrawsMeasuringAndDashesInTheThreeRateCells() async throws {
         let row = ResourceDashboardRow(id: "worker", name: "worker", stats: .measured, used: .init(bytes: 100))
         let measuring = ResourceDashboardRow(id: "waiting", name: "waiting", stats: .measuring)
         #expect(row.cpuText == "Measuring")
@@ -143,15 +143,15 @@ struct DashboardRenderedTextTests {
             #expect(value.transferText(.network) == "—")
             #expect(value.transferText(.io) == "—")
         }
-        let cpu = try renderOffscreen(table(row, columns: [.cpu], width: 104), scheme: .light)
-        #expect(try dashboardDrawsText("Measuring", in: cpu, fontSize: 13))
+        let cpu = try await renderOffscreen(table(row, columns: [.cpu], width: 104), scheme: .light)
+        #expect(try await dashboardDrawsText("Measuring", in: cpu, fontSize: 13))
         for column in [ResourceDashboardColumns.network, .io] {
-            let bitmap = try renderOffscreen(table(row, columns: [column], width: 108), scheme: .light)
-            #expect(try dashboardDrawsText("—", in: bitmap, fontSize: 13))
+            let bitmap = try await renderOffscreen(table(row, columns: [column], width: 108), scheme: .light)
+            #expect(try await dashboardDrawsText("—", in: bitmap, fontSize: 13))
         }
         let budgets = ResourceDashboardBudgets(cpu: .init(hostCores: 8), memory: .init(host: 8))
         let state = ResourceDashboardState(layout: .busy(budgets), running: [row], disk: .init())
-        try captureDashboardReviewRender(
+        try await captureDashboardReviewRender(
             ResourceDashboardView(state: state, search: "", activate: { _ in }),
             named: "first-sample-rate-cells", width: 890)
     }
@@ -168,9 +168,9 @@ struct DashboardRenderedTextTests {
 func dashboardDrawsText(
     _ text: String, in bitmap: NSBitmapImageRep, fontSize: CGFloat = 12,
     weight: Font.Weight = .regular, monospaced: Bool = false
-) throws -> Bool {
+) async throws -> Bool {
     let label = Text(text).font(.system(size: fontSize, weight: weight))
-    let reference = try renderOffscreen(
+    let reference = try await renderOffscreen(
         (monospaced ? label.monospacedDigit() : label)
             .foregroundStyle(AppTheme.resolve(.light).textSecondary)
             .fixedSize().padding(3), scheme: .light)

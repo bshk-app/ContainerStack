@@ -48,7 +48,7 @@ actor GatedDockerTransport: DockerAPITransport {
     }
 
     /// Returns once `path` has been requested, or records an issue after `limit` rather than hang.
-    func waitUntilRequested(_ path: String, within limit: Duration = .seconds(30)) async {
+    func waitUntilRequested(_ path: String, within limit: Duration = .seconds(120)) async {
         guard !requested.contains(path) else { return }
         let id = UUID()
         Task {

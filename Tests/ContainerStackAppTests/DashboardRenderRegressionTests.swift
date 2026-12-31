@@ -7,29 +7,29 @@ import Testing
 @MainActor
 struct DashboardRenderRegressionTests {
     @Test(arguments: [358, 407])
-    func notesStayOnOneLineAndTheLargestDiskFillKeepsAtLeast24Points(width: Int) throws {
+    func notesStayOnOneLineAndTheLargestDiskFillKeepsAtLeast24Points(width: Int) async throws {
         let single = DashboardDiskItems(
             items: [.init(name: "Volumes", bytes: 42, note: "Unused unknown", target: nil)],
             nameWidth: 62, activate: { _ in })
         let long = DashboardDiskItems(
             items: [.init(name: "Volumes", bytes: 42, note: "≥ 123.4 MB unused · Incomplete", target: nil)],
             nameWidth: 62, activate: { _ in })
-        let shortImage = try renderOffscreen(single.frame(width: CGFloat(width)), scheme: .light)
-        let longImage = try renderOffscreen(long.frame(width: CGFloat(width)), scheme: .light)
+        let shortImage = try await renderOffscreen(single.frame(width: CGFloat(width)), scheme: .light)
+        let longImage = try await renderOffscreen(long.frame(width: CGFloat(width)), scheme: .light)
         #expect(longImage.size.height == shortImage.size.height)
-        let noteImage = try renderOffscreen(long.frame(width: CGFloat(width), height: 30), scheme: .light)
+        let noteImage = try await renderOffscreen(long.frame(width: CGFloat(width), height: 30), scheme: .light)
         let note = "≥ 123.4 MB unused · Incomplete"
         let expected = (note as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
         #expect(try abs(trailingDashboardInkWidth(noteImage, columns: ceil(expected)) - expected) < 3)
         #expect(dashboardBlueWidth(longImage) >= 24)
     }
 
-    @Test func diskMeterStaysAtLeastTwentyFourPointsWhenTheRowIsConstrained() throws {
+    @Test func diskMeterStaysAtLeastTwentyFourPointsWhenTheRowIsConstrained() async throws {
         let item = ResourceDashboardDisk.Item(
             name: "Volumes", bytes: 42, note: "≥ 123.4 MB unused · Incomplete", target: nil)
         let width = DashboardDiskItems.noteWidth(for: [item]) + 62 + 48 + 30 + 12
         let view = DashboardDiskItems(items: [item], nameWidth: 62, activate: { _ in })
-        let image = try renderOffscreen(view.frame(width: width), scheme: .light)
+        let image = try await renderOffscreen(view.frame(width: width), scheme: .light)
         #expect(dashboardBlueWidth(image) >= 24)
     }
 

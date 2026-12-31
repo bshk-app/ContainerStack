@@ -59,7 +59,7 @@ enum WelcomeCatalog {
             destination: .sidebar("Sidebar › Dashboard"),
             action: "Show in Sidebar",
             alternative:
-                "ContainerStack starts measurements only while the Dashboard is on screen. "
+                "The Dashboard starts measurements only while it is on screen. "
                 + "The first CPU value shows after about 10 seconds."),
         WelcomeStep(
             id: "resources",

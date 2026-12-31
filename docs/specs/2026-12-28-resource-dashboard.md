@@ -492,9 +492,18 @@ supply the measured values.
 - Chevron toggles children only. Other VMs opens its own popover. Search filters table rows
   by name, visible subtitle, container image even when it is hidden, contents and stop instruction.
   Keep matching parents. Search does not change budgets, VM totals or the disk measurement.
+- The Welcome window includes a `dashboard` step for release `0.16.0`. Its sidebar action opens
+  the Dashboard through `DashboardDestination.welcomeRoute(for:)`. The card reads
+  `presentation(runtime:inventoryError:)` and the Dashboard visibility. It starts no measurement
+  and does not change visibility. Show CPU, memory and disk headline text only while the Dashboard
+  is on screen. On screen with no budgets, show the strip title and show the disk row when a disk
+  total exists. When hidden, show “Open the Dashboard to see the values.”, or show the strip title
+  when the runtime is offline.
 - **Acceptance.** Assert the default is `.overview`. Seed hidden items with
   `overview,images` and verify Dashboard stays visible and the stored value becomes `images`.
   Test target selection and search.
+  Test the Welcome card for each layout with the Dashboard on screen and hidden, and the readout
+  from the model with both visibility values.
   L5 verifies navigation, toolbar and focus in the running app.
 
 ### RD-202 — Render the approved states and controls

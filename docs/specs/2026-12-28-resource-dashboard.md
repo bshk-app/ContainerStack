@@ -508,10 +508,12 @@ supply the measured values.
   Busy disk detail shows space for stopped containers, unused volumes and the largest items.
   Idle disk detail shows the breakdown by kind with unused and stopped values. Scale each
   breakdown's bars to its largest entry.
-- The first frame after a return with running targets shows the CPU chart points from before
-  the hide, aged against the current time. Show “Measuring” for current CPU until a new
-  measurement is available. A runtime transition while hidden preserves the prior chart
-  points. A gap separates them from new points.
+- Show CPU chart points only while the app can read stats. The first frame after a return
+  with running targets shows the CPU chart points from before the hide, aged against the
+  current time. Show “Measuring” for current CPU until a new measurement is available.
+  A runtime transition while hidden preserves the prior chart points. A gap separates them
+  from new points. A change to the runtime root or identity while Dashboard is visible keeps
+  the prior chart points with a gap before new points.
 - Use window background, subtle tracks, hairlines and `groupHeaderBackground`. Add only
   `chartFill` (#338CED dark, #257DE0 light), `warning` (#FFC861, #8A5300) and `warningFill`
   (#E0A030, #C27800). Use chart fill at 46% dark and 42% light for file cache, 12% for chart

@@ -87,7 +87,7 @@ struct BridgeAdoptionTests {
             )
             return true
         }
-        await gates.waitUntilEntered("probe ownership", within: .seconds(5))
+        await gates.waitUntilEntered("probe ownership")
 
         // The release cannot run on MainActor until Start enters the check below.
         let release = Task { @MainActor in await gates.release("probe ownership") }

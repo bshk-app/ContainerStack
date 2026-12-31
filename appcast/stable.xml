@@ -3,6 +3,42 @@
     <channel>
         <title>ContainerStack</title>
         <item>
+            <title>0.16.0</title>
+            <pubDate>Thu, 31 Dec 2026 20:39:20 +0000</pubDate>
+            <sparkle:version>845</sparkle:version>
+            <sparkle:shortVersionString>0.16.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<p><strong>Dashboard</strong> replaces <strong>Overview</strong> and opens when the app starts. It shows the CPU and the memory that the VMs of ContainerStack use, the disk space that ContainerStack uses, and which containers, stacks and clusters use them.</p>
+<h3>Dashboard</h3>
+<ul>
+<li><strong>CPU used by VMs</strong> shows the cores in use and a chart of the last 5 minutes.</li>
+<li><strong>Memory held on this Mac by VMs</strong> shows the memory that the VMs hold, against the memory of the Mac. Below it are the memory in use inside the VMs and the sum of the VM sizes. A warning shows when the VM sizes reach 50% and 80% of the memory of the Mac.</li>
+<li><strong>Disk used by ContainerStack</strong> shows an estimate of the space of images, containers, volumes and buildx builders, and the free space on the disk. The <strong>Disk</strong> section shows the space of stopped containers and unused volumes, and the largest volumes and containers.</li>
+<li><strong>Running</strong> has one row for each container, Compose stack, Kubernetes cluster, image builder and shared VM. The columns are CPU, Held on Mac, Memory used / VM size, Network and Disk I/O. You can sort and search the table. Expand a stack or a cluster to see its containers or nodes. Click a row to open the item in its section.</li>
+<li>A network can have a DNS helper VM, which resolves container names and runs until you remove the network. The Dashboard shows each helper and the memory that it holds.</li>
+<li>When no VM runs, the Dashboard shows a status line, then the <strong>Disk</strong> and <strong>Stopped</strong> sections.</li>
+<li>The Dashboard starts measurements only while it is on screen. The values update every 5 seconds.</li>
+</ul>
+<h3>Changed</h3>
+<ul>
+<li>The <strong>Welcome</strong> window has a new <strong>Dashboard</strong> step. The window opens one time after the update.</li>
+<li>The engine details are now in <strong>Settings › Engine</strong>: the Docker API version, the engine version, the architecture and the socket path. The count tiles and the list of recent containers of Overview are removed.</li>
+<li>The app and <code class="notranslate">cstack doctor</code> show memory in binary units with the labels that macOS uses. For example, 1 GB is 1024 MB.</li>
+<li>In <strong>Stacks</strong>, a <code class="notranslate">docker compose</code> read now has a time limit of 10 seconds. A read that reaches the limit fails for that stack only.</li>
+</ul>
+<h3>Known limitations</h3>
+<ul>
+<li>The memory in use inside a VM includes the file cache of the guest. The Dashboard labels the value "with file cache" and does not mark a VM that is near its memory limit.</li>
+<li>The first CPU value needs two measurements and shows about 10 seconds after the Dashboard opens. The chart has a gap for the time when the Dashboard was not on screen.</li>
+<li>For a DNS helper VM, the Dashboard shows held memory only. For a Kubernetes cluster and its nodes, the Network column shows "Not measured".</li>
+<li>The disk total is an estimate. It can differ from the space that the files use on the Mac, and it is not the space that <strong>Reclaim Space</strong> frees. The disks of Kubernetes clusters, of the Apple image builder and of DNS helpers are not counted.</li>
+<li>With a Docker bridge that ContainerStack did not start, the Dashboard shows no CPU and no memory in use for the VMs.</li>
+<li>A row has no start or stop control. Open the item to control it.</li>
+</ul>]]></description>
+            <enclosure url="https://github.com/bshk-app/ContainerStack/releases/download/v0.16.0/ContainerStack-0.16.0.dmg" length="192898217" type="application/octet-stream" sparkle:edSignature="F+ae5R4vQBEBNXEi2hXFFAy96Tgd05tyG19y/GYQcsG7Uo1Prtig93uTc1B15jb+3e3HnvW20Gttv9BqKr7jCg=="/>
+        </item>
+        <item>
             <title>0.15.0</title>
             <pubDate>Wed, 30 Dec 2026 13:53:03 +0000</pubDate>
             <sparkle:version>720</sparkle:version>
@@ -243,58 +279,6 @@ after the runtime was restored outside the app. Incomplete checks and timeouts k
 warning visible.</li>
 </ul>]]></description>
             <enclosure url="https://github.com/bshk-app/ContainerStack/releases/download/v0.8.1/ContainerStack-0.8.1.dmg" length="22779003" type="application/octet-stream" sparkle:edSignature="HUY5mya+FIgcggo69E36xRcwWVf01YxCk2XmyMml3SunMbjewH3XOKburriAJ8CDrTbWugiQE8E2vOksiBGPCQ=="/>
-        </item>
-        <item>
-            <title>0.8.0</title>
-            <pubDate>Mon, 26 Oct 2026 20:01:31 +0000</pubDate>
-            <sparkle:version>439</sparkle:version>
-            <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<p>ContainerStack now uses native macOS lists and a separate inspector column. You can move<br>
-through the lists with the keyboard. The runtime now runs Start, Stop and Restart one at a<br>
-time, in the order of your clicks.</p>
-<h3>Added</h3>
-<ul>
-<li>Native lists for the sidebar, Containers, Images, Volumes, Networks and Stacks, with the<br>
-system selection color and VoiceOver support. A click on a row gives that list keyboard<br>
-focus, and the arrow keys move the selection.</li>
-<li>The inspector is a column of its own, with a Hide Inspector button in the toolbar. The<br>
-toolbar buttons of a screen stay over its list.</li>
-<li>Run… in the toolbar opens the Run Container sheet with a picker of local images. Pull<br>
-stays in Images.</li>
-<li>Edit in the context menu of a stack row opens the stack editor, also when the inspector<br>
-is hidden.</li>
-</ul>
-<h3>Fixed</h3>
-<ul>
-<li>Start, Stop and Restart of the runtime run through one queue. The app does the last action<br>
-that you click. A Stop during a Restart now ends the restart. Before, the app lost that Stop.</li>
-<li>When the app stops the runtime helper, the helper also stops the <code class="notranslate">container system start</code><br>
-that it began. Before, that start could overlap the next Stop.</li>
-<li>Stop and Restart of a stack now have a 120-second deadline. Before, a runtime that did not<br>
-answer kept the stack busy and disabled every stack action.</li>
-<li>A status check on a busy Mac no longer loses the output of the command.</li>
-<li>In light mode, the inspector buttons and the status pills are readable.</li>
-<li>Start in the stack inspector is the prominent button only while a service is stopped.</li>
-<li>Image avatars take their initials from the repository name, not from <code class="notranslate">docker.io</code>. A<br>
-container keeps its avatar color across launches.</li>
-<li>The port column shows the first mapping and a count, for example <code class="notranslate">8080→80 +1</code>.</li>
-<li>A click anywhere on a group header expands or collapses the group.</li>
-<li>Return in the New Stack sheet creates the stack.</li>
-<li>Logs open at the newest line. A recent container in Overview opens in Containers.</li>
-<li>The sidebar says Overview, and the first inspector tab is Info. The menu bar Quit item has<br>
-Command-Q. The volume inspector no longer shows a Used by row that always read "—".</li>
-</ul>
-<h3>Known limitations</h3>
-<ul>
-<li>Images and volumes that you create outside the app show only after Refresh or a relaunch.</li>
-<li>Stop on a stack runs <code class="notranslate">docker compose down</code>. It removes the containers and the network of<br>
-the stack. A stack that the app found only from container labels then leaves the list.</li>
-<li>A second pull of an image whose layers are already on disk can stay at "Pulling…".</li>
-<li>The inspector has a fixed width of 404 pt. The search field stays over the inspector.</li>
-</ul>]]></description>
-            <enclosure url="https://github.com/bshk-app/ContainerStack/releases/download/v0.8.0/ContainerStack-0.8.0.dmg" length="22739377" type="application/octet-stream" sparkle:edSignature="WW2wP1nFbhwUZVaEzV40KSTmzV+rm6Ub92V1eoL5iX+y+b3VLtXylblIhNd6mWxTOQuLqTuiahDYedezW+bxDA=="/>
         </item>
     </channel>
 </rss>

@@ -6,6 +6,59 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardSamplingInventoryTests {
+    enum OccupiedHistoryReturn: CaseIterable {
+        case recent, expired, changedRuntime, changedRoot
+    }
+
+    @Test(arguments: OccupiedHistoryReturn.allCases)
+    func firstFrameWithTargetsRestoresOnlyRecentHistoryFromTheSameRuntime(scenario: OccupiedHistoryReturn) async throws
+    {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let scans = StepGates()
+        let model = DashboardAppHandoffTests().makeModel(clock: clock, transport: transport, gate: scans)
+        await transport.setContainerReplies([Self.worker])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer {
+            model.setResourceDashboardVisible(false)
+            Task { await scans.release("scan") }
+        }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        let previous = try #require(metrics.presentation(runtime: .running).budgets?.cpu)
+        let measured = try #require(previous.used)
+        #expect(previous.points.last?.cores == measured)
+
+        model.setResourceDashboardVisible(false)
+        await clock.advance(scenario == .expired ? 301 : 150)
+        if scenario == .changedRuntime {
+            model.clearInventoryForStop()
+            await transport.setContainerReplies([Self.worker])
+            await model.refreshContainers()
+        } else if scenario == .changedRoot {
+            model.steps.systemStatus = { _ in "status running\npaths.appRoot /fixture/replacement" }
+            _ = await model.systemStatusOutput()
+        }
+        await scans.hold("scan")
+        model.setResourceDashboardVisible(true)
+        let first = metrics.presentation(runtime: .running)
+        let cpu = try #require(first.budgets?.cpu)
+        #expect(first.running.first?.cpuText == "Measuring")
+        #expect(first.running.first?.used == nil)
+        #expect(cpu.statusText == "Measuring")
+        #expect(cpu.used == nil)
+        if scenario == .recent {
+            #expect(cpu.points.last?.cores == measured)
+            #expect(cpu.points.last?.secondsAgo == 150)
+        } else {
+            #expect(cpu.points.isEmpty)
+        }
+    }
+
     enum EarlyTarget: CaseIterable {
         case builder, node, builderWithFailedContainers
     }

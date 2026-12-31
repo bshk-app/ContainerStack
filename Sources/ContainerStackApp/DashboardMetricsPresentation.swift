@@ -82,7 +82,7 @@ extension DashboardMetricsModel {
         let missing = rows.flatMap(missingCPU)
         let now = chartTime ?? sources.now()
         var pointsByAge: [Int: ResourceDashboardBudgets.ChartPoint] = [:]
-        for point in round?.history ?? [] {
+        for point in chartHistory {
             let elapsed = now - point.time
             guard elapsed <= .seconds(300) else { continue }
             let age = Int(max(0, elapsed.components.seconds))

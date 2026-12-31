@@ -55,6 +55,18 @@ struct ComposeRunnerTests {
         try await assertTimedOutTreeIsTerminated(verb: "ps", directChildren: 20)
     }
 
+    @Test func composeFixtureLeafExitsWithItsMarkerStillPresent() async throws {
+        let fixture = try ComposeReadTree(directChildren: nil, leafLifetimeSeconds: 1)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let result = try await ProcessRunner.offCooperativePool {
+            try ProcessRunner.run(
+                executablePath: fixture.docker.path, arguments: ["leaf", "leaf"], timeout: .seconds(5))
+        }
+        #expect(result.status == 0)
+        #expect(fixture.pids().count == 1)
+        #expect(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "run").path))
+    }
+
     private func assertTimedOutTreeIsTerminated(verb: String, directChildren: Int?) async throws {
         let fixture = try ComposeReadTree(directChildren: directChildren)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
@@ -328,7 +340,7 @@ private struct ComposeReadTree: Sendable {
     private let marker: URL
     private let names: [String]
 
-    init(directChildren: Int?) throws {
+    init(directChildren: Int?, leafLifetimeSeconds: Int = 60) throws {
         directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         docker = directory.appending(path: "docker")
         marker = directory.appending(path: "run")
@@ -340,14 +352,15 @@ private struct ComposeReadTree: Sendable {
                 "for name in " + names.joined(separator: " ") + "; do \"$0\" leaf \"$name\" & done; wait"
             } ?? #""$0" plugin & wait"#
         let script = #"""
-            #!/bin/sh
+            #!/bin/bash
             trap '' TERM
             directory=${0%/*}
             [ -f "$directory/run" ] || exit
             case "$1" in
               leaf)
                 echo "$$" > "$directory/$2.pid"
-                while [ -f "$directory/run" ]; do /bin/sleep .1; done ;;
+                deadline=$((SECONDS + \#(leafLifetimeSeconds)))
+                while [ -f "$directory/run" ] && (( SECONDS < deadline )); do /bin/sleep .1; done ;;
               plugin) echo "$$" > "$directory/plugin.pid"; "$0" leaf leaf & wait ;;
               *) echo "$$" > "$directory/docker.pid"; \#(spawn) ;;
             esac

@@ -7,6 +7,31 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardStatsAvailabilityTests {
+    @Test func firstContainerListFailureEndsMeasuringWithoutConfirmingIdle() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(), held: [:])
+        await transport.setContainerReplies(["{}"])
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.hasCurrentHost && metrics.hasCurrentBuilders }
+        let pending = try #require(metrics.presentation(runtime: .running).budgets)
+        #expect(pending.cpu.statusText == "Measuring")
+        #expect(pending.memory.measuring)
+
+        await model.refreshContainers()
+        #expect(metrics.inventory.containers == nil)
+        #expect(metrics.inventory.failedLists.contains(.containers))
+        let state = metrics.presentation(runtime: .running)
+        let budgets = try #require(state.budgets)
+        #expect(state.running.isEmpty)
+        #expect(budgets.cpu.statusText == "Not measured")
+        #expect(!budgets.memory.measuring)
+        #expect(await transport.statsCount == 0)
+    }
+
     @Test func dashboardMeasuresUntilFirstContainerListOutcome() async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()

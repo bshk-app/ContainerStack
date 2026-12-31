@@ -6,6 +6,53 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardIncarnationTests {
+    @Test func foreignReturnRestartsStatsAndLoadsEachSizeBeforeTheNextTick() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(),
+            held: ["one": .init(bytes: 64, startIdentity: "A"), "two": .init(bytes: 32, startIdentity: "B")])
+        await transport.setReplyID("docker-id-1", for: "one")
+        await transport.setReplyID("docker-id-2", for: "two")
+        let containers = """
+            [{"Id":"docker-id-1","Names":["/one"],"State":"running"},
+             {"Id":"docker-id-2","Names":["/two"],"State":"running"}]
+            """
+        await transport.setContainerReplies([containers])
+        for name in ["one", "two"] {
+            let limit: Int64 = name == "one" ? 1024 : 2048
+            await transport.setInspectReplies([.limit(limit), .limit(2 * limit)], for: name)
+        }
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue {
+            metrics.round?.measurements.values.compactMap(\.stats).count == 2 && metrics.sizes.count == 2
+        }
+        #expect(await transport.statsCount == 2)
+        #expect(await transport.inspectCount == 2)
+
+        await clock.advance(1)
+        model.applyState(socketResponds: true, foreignBridge: .init(socketPath: "/fixture/dashboard.sock"))
+        await awaitDashboardValue { metrics.hasCurrentHost }
+        #expect(metrics.round == nil)
+        #expect(metrics.sizes.isEmpty)
+        let returnTime = clock.now
+        model.applyState(socketResponds: true)
+        await awaitDashboardValue {
+            metrics.round?.measurements.values.compactMap(\.stats).count == 2 && metrics.sizes.count == 2
+        }
+        let rows = metrics.presentation(runtime: .running).running
+        #expect(rows.count == 2)
+        #expect(rows.allSatisfy { $0.used != nil })
+        #expect(rows.first { $0.name == "one" }?.size == .known(2048))
+        #expect(rows.first { $0.name == "two" }?.size == .known(4096))
+        #expect(await transport.statsCount == 4)
+        #expect(await transport.inspectCount == 4)
+        #expect(clock.now == returnTime)
+    }
+
     enum IdentityChange: CaseIterable {
         case discovered, replaced, temporarilyMissing
     }

@@ -63,6 +63,65 @@ struct DashboardSamplerTests {
         )
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func inFlightStatsReplyFollowsTheDiscoveredIdentity() async throws {
+        let clock = DashboardTestClock()
+        let requests = DashboardTestRequests()
+        let old = Self.vm("worker")
+        let known = Self.vm("worker", start: "A")
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { target in
+                await requests.hold(target, untilCount: 1)
+                return Self.stats(target, at: 0)
+            })
+        await sampler.configure(runtime: "runtime", visible: true, targets: [old])
+        let pending = Task { await sampler.sample() }
+        let watchdog = DispatchWorkItem { Task { await requests.release() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(25), execute: watchdog)
+        defer { watchdog.cancel() }
+        await requests.waitForPending(1)
+        #expect(await requests.counts[old.target] == 1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: [known])
+        await requests.release()
+        let round = try #require(await pending.value)
+        #expect(round.measurements[old] == nil)
+        #expect(round.measurements[known]?.stats?.memoryUsage == 100)
+        #expect(await requests.counts[known.target] == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func backoffFollowsDiscoveryAndClearsOnReplacement(replaced: Bool) async throws {
+        let clock = DashboardTestClock()
+        let start = clock.now
+        let requests = DashboardTestRequests()
+        let old = Self.vm("worker", start: replaced ? "A" : nil)
+        let new = Self.vm("worker", start: replaced ? "B" : "A")
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { target in
+                await requests.record(target)
+                if clock.now == start { throw UnixSocketError.timedOut }
+                return Self.stats(target, at: (clock.now - start).secondsAsDouble)
+            })
+        await sampler.configure(runtime: "runtime", visible: true, targets: [old])
+        let first = try #require(await sampler.sample())
+        #expect(first.measurements[old]?.retryAt == start + .seconds(10))
+        clock.advance(1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: [new])
+        clock.advance(4)
+        let next = try #require(await sampler.sample())
+        let measurement = try #require(next.measurements[new])
+        #expect(measurement.retryAt == (replaced ? nil : start + .seconds(10)))
+        #expect(measurement.stats?.memoryUsage == (replaced ? 100 : nil))
+        #expect(await requests.counts[new.target] == (replaced ? 2 : 1))
+        if !replaced {
+            clock.advance(5)
+            #expect(await sampler.sample()?.measurements[new]?.stats?.memoryUsage == 100)
+            #expect(await requests.counts[new.target] == 2)
+        }
+    }
+
     @Test func firstTargetsDoNotInheritAnEmptyRoundDeadlineAndLaterJoinKeepsCadence() async throws {
         let clock = DashboardTestClock()
         let start = clock.now

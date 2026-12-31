@@ -6,6 +6,57 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardRetainedInventoryTests {
+    @Test func restartWhileHiddenDiscardsRetainedHostAndIdleEvidenceOnReturn() async throws {
+        let subject = try Fixture(containers: ["worker"], held: ["worker": 64])
+        subject.show()
+        await subject.ready()
+        #expect(subject.state.running.first?.held?.bytes == 64)
+        subject.hide()
+        subject.metrics.setInventory(try Fixture.inventory([]))
+        subject.metrics.setRuntime(.init(state: .running, epoch: 1, executable: "/fixture/container"))
+        await subject.clock.advance(1)
+        await subject.scans.hold("scan")
+        await subject.transport.gates.hold("list")
+        subject.show()
+        defer { subject.hide() }
+
+        let first = subject.state
+        #expect(first.budgets != nil)
+        #expect(first.budgets?.memory.held == nil)
+        #expect(!first.showsHeld)
+        #expect(first.running.isEmpty)
+        await subject.scans.release("scan")
+        await subject.transport.gates.release("list")
+    }
+
+    @Test func runtimeChangeWhileIdleRequiresBothFreshInventoryReads() async throws {
+        for scanFirst in [true, false] {
+            let subject = try Fixture(containers: [], held: [:])
+            subject.show()
+            defer { subject.hide() }
+            await subject.ready()
+            #expect(subject.state.strip?.title == "No VMs are running")
+            await subject.clock.advance(1)
+            await subject.scans.hold("scan")
+            await subject.transport.gates.hold("list")
+            subject.metrics.setRuntime(.init(state: .running, epoch: 1, executable: "/fixture/container"))
+            #expect(subject.state.budgets != nil)
+
+            if scanFirst {
+                await subject.scans.release("scan")
+                await awaitDashboardValue { subject.metrics.hasCurrentHost }
+            } else {
+                await subject.transport.gates.release("list")
+                await awaitDashboardValue { subject.metrics.hasCurrentBuilders }
+            }
+            #expect(subject.state.budgets != nil)
+            await subject.scans.release("scan")
+            await subject.transport.gates.release("list")
+            await subject.ready()
+            #expect(subject.state.strip?.title == "No VMs are running")
+        }
+    }
+
     @Test func removedOwnerIsSuppressedUntilTheNextScanSettles() async throws {
         let subject = try Fixture(containers: ["worker"], held: ["worker": 64])
         subject.show()

@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct DashboardViewBehaviorTests {
-    @Test func cpuChartReadoutUsesWholeSecondsForMarkAccessibilityAndHover() {
+    @Test func cpuChartReadoutUsesWholeSeconds() {
         let points: [ResourceDashboardBudgets.ChartPoint] = [
             .init(secondsAgo: 12.3456, cores: 1.67),
             .init(secondsAgo: 92.4, cores: nil),

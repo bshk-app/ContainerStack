@@ -33,11 +33,13 @@ struct RuntimeHelperTerminationTests {
         let helper = Process()
         helper.executableURL = Bundle(for: BundleMarker.self).bundleURL
             .deletingLastPathComponent().appending(path: "ContainerStackRuntime")
-        helper.environment = ProcessInfo.processInfo.environment.merging([
+        var environment = ProcessInfo.processInfo.environment.merging([
             "CONTAINERSTACK_CONTAINER_PATH": container.path,
             "CONTAINERSTACK_RUNTIME_GROUPS_FILE": groupsFile.path,
             "CONTAINERSTACK_RUNTIME_LOG": directory.appending(path: "runtime.log").path,
         ]) { $1 }
+        environment.removeValue(forKey: "NSUnbufferedIO")
+        helper.environment = environment
         try helper.run()
         defer { if helper.isRunning { kill(helper.processIdentifier, SIGKILL) } }
 

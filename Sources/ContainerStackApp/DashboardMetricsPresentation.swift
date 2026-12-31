@@ -4,7 +4,7 @@ import Foundation
 extension DashboardMetricsModel {
     func presentation(runtime: RuntimeState, inventoryError: String? = nil) -> ResourceDashboardState {
         let canReadStats = Runtime(state: runtime).canReadSocket
-        let localHost = !runtime.isHealthy || canReadStats || hasCurrentHost ? displayHost : nil
+        let localHost = !runtime.isHealthy || canReadStats || hasCurrentHost || hasRetainedHost ? displayHost : nil
         let diskInventory = runtime.isHealthy ? inventory.forDiskCoverage : DashboardMetricsInventory()
         let references = diskInventory.references(builders: runtime.isHealthy ? builders : nil, host: localHost)
         let accounting = disk.snapshot.map {
@@ -21,15 +21,15 @@ extension DashboardMetricsModel {
         let quietInventory =
             runtime == .running && localHost?.complete == true && consumers.inventoryComplete
             && inventory.failedLists.isEmpty
-        let idleConfirmed =
+        let quietConfirmed =
             quietInventory && (hasCurrentHost || hasRetainedHost)
             && (hasCurrentBuilders || hasRetainedBuilders)
         let layout: ResourceDashboardState.Layout
         if !runtime.isHealthy {
             layout = .offline
-        } else if idleConfirmed && count == 0 {
+        } else if quietConfirmed && count == 0 {
             layout = .idle
-        } else if quietInventory && hasCurrentHost && hasCurrentBuilders && count == helperCount {
+        } else if quietConfirmed && count == helperCount {
             layout = .helpers
         } else {
             layout = .busy(budgets(consumers, rootKnown: rootKnown, canReadStats: canReadStats))

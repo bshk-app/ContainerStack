@@ -92,6 +92,55 @@ struct DashboardRetainedInventoryTests {
         #expect(subject.state.budgets != nil)
     }
 
+    @Test func foreignReentryStartsWithVerifiedHeldValues() async throws {
+        let subject = try Fixture(containers: ["worker"], held: ["worker": 64])
+        let foreign = RuntimeState.foreignBridge(.init(socketPath: "/fixture/dashboard.sock"))
+        subject.metrics.setRuntime(.init(state: foreign, executable: "/fixture/container"))
+        subject.show()
+        await awaitDashboardValue { subject.metrics.hasCurrentHost }
+        subject.hide()
+        await subject.clock.advance(1)
+        await subject.scans.hold("scan")
+        await subject.transport.gates.hold("list")
+        subject.show()
+        defer { subject.hide() }
+
+        let first = subject.metrics.presentation(runtime: foreign)
+        #expect(first.showsHeld)
+        #expect(first.running.first?.held?.bytes == 64)
+        #expect(first.budgets?.memory.held?.bytes == 64)
+        await subject.scans.release("scan")
+        await subject.transport.gates.release("list")
+    }
+
+    @Test func helpersReentryStartsInHelpersLayoutUntilABuilderAppears() async throws {
+        let helper = DashboardHelperBundle(
+            name: "socktainer-dns-helper", metadata: .init(networkID: "frontend-id"), running: true, heldBytes: 64)
+        let subject = try Fixture(containers: [], held: [:], helpers: [helper])
+        let network = try JSONDecoder().decode(
+            DockerNetworkSummary.self, from: Data(#"{"Id":"frontend-id","Name":"frontend"}"#.utf8))
+        subject.metrics.setInventory(.init(containers: [], networks: [network], clusters: [], nodes: []))
+        subject.show()
+        await subject.ready()
+        #expect(subject.state.sections.contains(.helpers))
+        subject.hide()
+        await subject.clock.advance(1)
+        await subject.scans.hold("scan")
+        await subject.transport.gates.hold("list")
+        await subject.transport.setBuilderPresent()
+        subject.show()
+        defer { subject.hide() }
+
+        let first = subject.state
+        #expect(first.sections.contains(.helpers))
+        #expect(first.running.first?.target == .network("frontend-id"))
+        #expect(first.budgets == nil)
+        await subject.transport.gates.release("list")
+        await awaitDashboardValue { subject.state.running.contains { $0.target == .appleBuilder } }
+        #expect(subject.state.budgets != nil)
+        await subject.scans.release("scan")
+    }
+
     @Test func launchNeedsTheFirstScanAndBuilderListToConfirmIdle() async throws {
         let subject = try Fixture(containers: [], held: [:])
         await subject.scans.hold("scan")
@@ -117,7 +166,7 @@ private struct Fixture {
     let held: HeldFixture
     let metrics: DashboardMetricsModel
 
-    init(containers: [String], held bytes: [String: UInt64]) throws {
+    init(containers: [String], held bytes: [String: UInt64], helpers: [DashboardHelperBundle] = []) throws {
         held = HeldFixture(bytes)
         let held = held
         let scans = scans
@@ -128,7 +177,7 @@ private struct Fixture {
                 now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
                 scan: { root, _ in
                     await scans.pass("scan")
-                    return .init(root: root, held: await held.values, helpers: [], complete: true, missing: [])
+                    return .init(root: root, held: await held.values, helpers: helpers, complete: true, missing: [])
                 }, capacity: { _ in nil }))
         metrics.setRuntime(.init(state: .running, executable: "/fixture/container"))
         metrics.setInventory(try Self.inventory(containers))

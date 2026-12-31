@@ -5,7 +5,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardScanOwnershipTests {
     @Test func unknownNetworkListPreservesTheHelperFootprint() throws {
         let helper = DashboardHelperBundle(

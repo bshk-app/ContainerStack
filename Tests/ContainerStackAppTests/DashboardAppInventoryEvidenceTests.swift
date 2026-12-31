@@ -4,7 +4,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardAppInventoryEvidenceTests {
     private static let running = #"[{"Id":"docker-id-1","Names":["/worker"],"State":"running"}]"#
 

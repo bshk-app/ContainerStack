@@ -57,34 +57,35 @@ struct ResourceDashboardPresentationTests {
                 == "Memory held on this Mac is not available")
     }
 
-    @Test func builderAndSharedVMDetailsFitAtBothWidths() throws {
+    @Test func builderAndSharedVMDetailsFitAtBothWidths() async throws {
         let rows = ResourceDashboardFixture.first.state.running
         let builder = try #require(rows.first { $0.target == .container("buildx_buildkit_containerstack") })
         let shared = try #require(rows.first { $0.target == .container("mcp-catalog") })
         let subtitle = "held until it stops"
         for width: CGFloat in [744, 842, 1144] {
             let columns = ResourceDashboardColumns.running(held: true, width: width)
-            let bitmap = try renderRow(builder, width: width)
-            #expect(try dashboardDrawsText(builder.name, in: bitmap, fontSize: 13, weight: .semibold))
+            let bitmap = try await renderRow(builder, width: width)
+            #expect(try await dashboardDrawsText(builder.name, in: bitmap, fontSize: 13, weight: .semibold))
             #expect(builder.help(columns: columns).contains(subtitle))
             if width == 1144 {
-                #expect(try dashboardDrawsText(subtitle, in: bitmap))
+                #expect(try await dashboardDrawsText(subtitle, in: bitmap))
             } else {
                 var withoutSubtitle = builder
                 withoutSubtitle.subtitle = nil
-                #expect(try bitmap.tiffRepresentation == renderRow(withoutSubtitle, width: width).tiffRepresentation)
+                let comparison = try await renderRow(withoutSubtitle, width: width)
+                #expect(bitmap.tiffRepresentation == comparison.tiffRepresentation)
             }
         }
-        let sharedImage = try renderRow(shared, width: 744)
-        #expect(try dashboardDrawsText(shared.name, in: sharedImage, fontSize: 13, weight: .semibold))
-        #expect(try dashboardDrawsText("1 VM, 3 sessions", in: sharedImage))
+        let sharedImage = try await renderRow(shared, width: 744)
+        #expect(try await dashboardDrawsText(shared.name, in: sharedImage, fontSize: 13, weight: .semibold))
+        #expect(try await dashboardDrawsText("1 VM, 3 sessions", in: sharedImage))
     }
 
-    private func renderRow(_ row: ResourceDashboardRow, width: CGFloat) throws -> NSBitmapImageRep {
+    private func renderRow(_ row: ResourceDashboardRow, width: CGFloat) async throws -> NSBitmapImageRep {
         let table = ResourceDashboardTable(
             rows: [row], columns: ResourceDashboardColumns.running(held: true, width: width), searchActive: false,
             activate: { _ in })
-        return try renderOffscreen(table.frame(width: width), scheme: .light)
+        return try await renderOffscreen(table.frame(width: width), scheme: .light)
     }
 
     @Test func helperAndRuntimeCopy() throws {
@@ -115,21 +116,32 @@ struct ResourceDashboardPresentationTests {
         #expect(rows.first?.children.first?.target == .container("postgres"))
     }
 
-    @Test func smokeRenderEveryFixture() throws {
+    @Test func smokeRenderEveryFixture() async throws {
         _ = NSApplication.shared
         for fixture in ResourceDashboardFixture.allCases {
             for scheme in [ColorScheme.dark, .light] {
-                try capture(fixture, scheme: scheme, minimum: false)
-                try capture(fixture, scheme: scheme, minimum: true)
+                try await capture(fixture, scheme: scheme, minimum: false)
+                try await capture(fixture, scheme: scheme, minimum: true)
             }
         }
+    }
+
+    @Test func anotherMainActorTaskRunsBetweenDashboardCaptures() async throws {
+        _ = NSApplication.shared
+        try await capture(.idle, scheme: .light, minimum: false)
+        var peerRan = false
+        let peer = Task { @MainActor in peerRan = true }
+        try await capture(.idle, scheme: .light, minimum: true)
+        #expect(peerRan)
+        await peer.value
     }
 
     private func api(_ fixture: ResourceDashboardFixture) throws -> ResourceDashboardRow {
         try #require(fixture.state.running.flatMap(\.children).first { $0.name == "api" })
     }
 
-    private func capture(_ fixture: ResourceDashboardFixture, scheme: ColorScheme, minimum: Bool) throws {
+    private func capture(_ fixture: ResourceDashboardFixture, scheme: ColorScheme, minimum: Bool) async throws {
+        await nextOffscreenRenderTurn()
         let width: CGFloat = minimum ? 1040 : 1100
         let height: CGFloat = minimum ? 680 : 800
         let sidebar: CGFloat = minimum ? 248 : 210

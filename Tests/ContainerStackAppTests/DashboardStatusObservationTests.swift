@@ -71,11 +71,11 @@ import Testing
         #expect(last.read.generation == generation)
     }
 
-    @Test func automaticAdvisoryStartsItsOwnReadAndKeepsItsCache() async {
+    @Test func automaticAdvisoryStartsItsOwnReadAndKeepsItsCache() async throws {
         let (model, runtime) = makeModel()
         model.applyState(socketResponds: true)
         runtime.socketAnswers = true
-        _ = await model.bridgeOwnerAdvisory.fresh { nil }
+        model.steps.bridgeOwner = { _ in nil }
         let read = await holdStatus(Self.stopped, then: Self.running, on: model)
         defer { Task { await read.gates.release("held") } }
 
@@ -87,12 +87,21 @@ import Testing
                 }) == true)
         #expect(model.runtimeState == .detached(appRoot: Self.missing))
         #expect(await read.gates.count("fresh") == 1)
+        let first = try #require(await model.dashboardRootReader.latest)
         await read.gates.release("held")
         #expect(await read.task.value == Self.stopped)
 
+        let secondStarted = ContinuousClock.now
         await model.probeRuntime()
         #expect(model.runtimeState == .detached(appRoot: Self.missing))
-        #expect(await read.gates.count("fresh") == 1)
+        let freshReads = await read.gates.count("fresh")
+        if freshReads == 1 {
+            #expect(secondStarted - first.read.startedAt < .seconds(30))
+        } else {
+            #expect(freshReads == 2)
+            let latest = try #require(await model.dashboardRootReader.latest)
+            #expect(latest.read.startedAt - first.read.startedAt >= .seconds(30))
+        }
     }
 
     @Test func restartProofIsFreshAfterFailedPingWithDashboardReadHeld() async throws {

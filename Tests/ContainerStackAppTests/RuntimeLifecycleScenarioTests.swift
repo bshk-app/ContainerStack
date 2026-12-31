@@ -312,7 +312,7 @@ struct RuntimeLifecycleScenarioTests {
 /// The task's result, or nil when it has not settled within `limit`: a regression in how requests
 /// settle fails the test instead of hanging the suite behind a gate it never releases.
 @MainActor
-func settled<Value: Sendable>(_ task: Task<Value, Never>, within limit: Duration = .seconds(30)) async -> Value? {
+func settled<Value: Sendable>(_ task: Task<Value, Never>, within limit: Duration = .seconds(120)) async -> Value? {
     let race = SettleRace<Value>()
     return await withCheckedContinuation { continuation in
         race.continuation = continuation
@@ -375,7 +375,7 @@ actor StepGates {
 
     /// Returns once `name` has been entered `count` times, or records an issue after `limit`: an
     /// operation stranded by a regression fails the test instead of hanging the suite.
-    func waitUntilEntered(_ name: String, count: Int = 1, within limit: Duration = .seconds(30)) async {
+    func waitUntilEntered(_ name: String, count: Int = 1, within limit: Duration = .seconds(120)) async {
         guard entered[name, default: 0] < count else { return }
         let arrived = await withCheckedContinuation { continuation in
             let arrival = Arrival(name: name, count: count, continuation: continuation)

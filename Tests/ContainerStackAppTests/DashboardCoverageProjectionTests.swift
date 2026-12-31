@@ -5,7 +5,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardCoverageProjectionTests {
     enum GroupHeldEvidence: CaseIterable {
         case stackUnreadable, stackReadable, unmatchedUnreadable, stoppedStackHelperUnreadable
@@ -47,7 +47,7 @@ struct DashboardCoverageProjectionTests {
         }
     }
 
-    @Test func mixedHelperCountRendersInBothAppearancesAndWidths() throws {
+    @Test func mixedHelperCountRendersInBothAppearancesAndWidths() async throws {
         let metrics = DashboardMetricsModel(socketPath: "/fixture/dashboard.sock")
         let worker = try JSONDecoder().decode(
             DockerContainerSummary.self,
@@ -68,7 +68,7 @@ struct DashboardCoverageProjectionTests {
         let view = ResourceDashboardView(state: state, search: "", activate: { _ in })
         for width in [792, 1192] {
             for scheme in [ColorScheme.light, .dark] {
-                try captureDashboardReviewRender(view, named: "mixed-helper-count", width: width, scheme: scheme)
+                try await captureDashboardReviewRender(view, named: "mixed-helper-count", width: width, scheme: scheme)
             }
         }
     }

@@ -62,12 +62,12 @@ struct KubernetesPresentationTests {
         doctor.appeared()
         await doctor.inFlight?.value
 
-        try capture(OverviewView(model: runtime, activate: { _ in }), to: root.appending(path: "overview.png"))
-        try capture(DoctorView(doctor: doctor), to: root.appending(path: "doctor.png"))
+        try await capture(OverviewView(model: runtime, activate: { _ in }), to: root.appending(path: "overview.png"))
+        try await capture(DoctorView(doctor: doctor), to: root.appending(path: "doctor.png"))
     }
 
-    private func capture(_ view: some View, to output: URL) throws {
-        let bitmap = try renderOffscreen(view, scheme: .light, size: CGSize(width: 830, height: 720))
+    private func capture(_ view: some View, to output: URL) async throws {
+        let bitmap = try await renderOffscreen(view, scheme: .light, size: CGSize(width: 830, height: 720))
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         #expect(bitmap.pixelsWide >= 830)
         #expect(bitmap.pixelsHigh >= 720)
@@ -75,13 +75,14 @@ struct KubernetesPresentationTests {
         try png.write(to: output)
     }
 
-    @Test func restartResultDoesNotResizeSplitViewFooter() {
+    @Test func restartResultDoesNotResizeSplitViewFooter() async {
         let model = RuntimeViewModel(startsRuntime: false)
         let footer = SidebarRuntimePanel(model: model)
         func height() -> CGFloat {
             NSHostingView(rootView: footer.frame(width: 210)).fittingSize.height
         }
         let before = height()
+        await nextOffscreenRenderTurn()
         model.clusterRestartResult = ["cs-proof-alpha: stopped in order", "cs-proof-beta: stopped in order"]
         #expect(height() == before)
     }

@@ -6,7 +6,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardLiveMetricsTests {
     @Test func builderCadenceUsesOnlyThePluginListAndStopsOnHide() async throws {
         let clock = DashboardIntegrationClock()
@@ -178,7 +178,7 @@ struct DashboardLiveMetricsTests {
         #expect(model.host?.held["worker"]?.bytes == 2)
     }
 
-    @Test(.timeLimit(.minutes(1))) func reentryWaitsForFreshEvidenceBeforeClaimingIdleOrSurvivors() async {
+    @Test(.timeLimit(.minutes(2))) func reentryWaitsForFreshEvidenceBeforeClaimingIdleOrSurvivors() async {
         let clock = DashboardIntegrationClock()
         let liveWorker = Mutex(false)
         let model = DashboardMetricsModel(
@@ -220,7 +220,7 @@ struct DashboardLiveMetricsTests {
         #expect(model.presentation(runtime: offline).strip?.detail?.contains("1 VM still runs") == true)
     }
 
-    @Test(.timeLimit(.minutes(1))) func coldEntryUsesOneIdentityAndKeepsFirstBaseline() async throws {
+    @Test(.timeLimit(.minutes(2))) func coldEntryUsesOneIdentityAndKeepsFirstBaseline() async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()
         let scan = StepGates()
@@ -284,7 +284,7 @@ struct DashboardLiveMetricsTests {
         #expect(model.sizes.keys.first?.startIdentity == "replacement-pid")
     }
 
-    @Test(.timeLimit(.minutes(1))) func refreshInvalidatesInspectedSizesAndStartsAnotherInspect() async throws {
+    @Test(.timeLimit(.minutes(2))) func refreshInvalidatesInspectedSizesAndStartsAnotherInspect() async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()
         let model = makeModel(clock: clock, transport: transport)

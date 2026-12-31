@@ -7,7 +7,7 @@ import Testing
 @MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardSamplingInventoryTests {
     enum HistoryHandoff: CaseIterable {
-        case visibleRootChange, hiddenTwice, publishedReplacement
+        case visibleRootChange, hiddenTwice, publishedReplacement, lastTargetLeaves
     }
 
     @Test(arguments: HistoryHandoff.allCases)
@@ -68,6 +68,13 @@ struct DashboardSamplingInventoryTests {
             let points = try #require(metrics.presentation(runtime: .running).budgets?.cpu.points)
             #expect(points.map(\.cores) == [2])
             #expect(points.map(\.secondsAgo) == [0])
+        case .lastTargetLeaves:
+            model.supersedeInventoryReads()
+            #expect(metrics.targets.isEmpty)
+            #expect(metrics.round == nil)
+            let points = try #require(metrics.presentation(runtime: .running).budgets?.cpu.points)
+            #expect(points.last?.cores == measured)
+            #expect(points.last?.secondsAgo == 1)
         }
     }
 

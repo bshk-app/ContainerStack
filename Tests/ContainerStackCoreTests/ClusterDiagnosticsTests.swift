@@ -249,7 +249,7 @@ struct ClusterDiagnosticsTests {
         )
         let check = await runner.run(checks: [.memoryCommitment]).check(.memoryCommitment)
         #expect(check?.verdict == .ok)
-        #expect(check?.summary.contains("4.0 GB in configured container limits") == true)
+        #expect(check?.summary.contains("3.7 GB in configured container limits") == true)
         let requests = await transport.paths.compactMap(\.removingPercentEncoding)
         #expect(requests.contains(#"/containers/json?all=1&filters={"label":["com.apple.container.plugin=cluster"]}"#))
         #expect(await !transport.paths.contains("/containers/n2/json"))

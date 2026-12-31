@@ -95,7 +95,7 @@ struct SidebarRuntimePanel: View {
     private var runtimeMenu: some View {
         Menu {
             Button("Refresh Now") {
-                Task { await model.refresh() }
+                Task { await model.refreshFromRuntimeControls() }
             }
             Button("Restart Runtime") {
                 Task { await model.restartRuntime(replacingSibling: true) }

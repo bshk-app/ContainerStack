@@ -249,7 +249,7 @@ gates 1e. No view uses the reader in 1c.
   missing-root advisory's `CachedAdvisory` behavior and leave Doctor and other independent
   probes alone. Table 1 covers their call sites. Test the Dashboard reader in isolation.
 - `Sources/ContainerStackApp/DashboardMetricsModel.swift` in 1e owns the join. Keep its scan
-  and held values during a routine read. Invalidate at a generation or socket transition,
+  and held values during a routine read. Invalidate at a socket transition,
   or when a settled read fails, has no path or reports a new root. Schedule the fresh scan
   when the accepted read settles and guard publication against a stale root.
 

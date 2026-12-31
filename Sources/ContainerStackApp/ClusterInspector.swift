@@ -5,6 +5,9 @@ import SwiftUI
 struct ClusterInspector: View {
     let model: ClusterSectionModel
     let name: String?
+    var focusedNode: String?
+    var consumeFocus: ([String]) -> String?
+    @FocusState private var nodeFocus: String?
     @State private var addsContext = false
     @Environment(\.appTheme) private var theme
 
@@ -12,34 +15,45 @@ struct ClusterInspector: View {
         if let name, model.availability == .capable, model.inventoryError == nil,
             let row = model.rows.first(where: { $0.id == name })
         {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    InspectorHeader(
-                        title: row.id, subtitle: row.cluster.apiEndpoint?.absoluteString ?? "No API endpoint"
-                    ) {}
-                    sectionTitle("Nodes")
-                    ForEach(row.cluster.nodes, id: \.name) { node in
-                        let status = row.cluster.nodeStatuses.first { $0.name == node.name }
-                        ClusterNodeView(
-                            node: node, status: status, missing: row.missing.contains(node.name), model: model)
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        InspectorHeader(
+                            title: row.id, subtitle: row.cluster.apiEndpoint?.absoluteString ?? "No API endpoint"
+                        ) {}
+                        sectionTitle("Nodes")
+                        ForEach(row.cluster.nodes, id: \.name) { node in
+                            let status = row.cluster.nodeStatuses.first { $0.name == node.name }
+                            ClusterNodeView(
+                                node: node, status: status, missing: row.missing.contains(node.name), model: model
+                            )
+                            .id(node.name)
+                            .focusable()
+                            .focused($nodeFocus, equals: node.name)
+                        }
+                        Text("Reach a NodePort Service at http://<node IP>:<node port>")
+                            .font(.caption)
+                            .foregroundStyle(theme.textSecondary)
+                            .padding(.vertical, 10)
+                        Hairline()
+                        sectionTitle("Kubeconfig")
+                        ForEach(ClusterKubeconfig.copyLines(name: name), id: \.self) { line in
+                            ClusterCopyLine(line: line)
+                        }
+                        InspectorAction(title: "Add to ~/.kube/config…") {
+                            addsContext = model.preflightAdd(name: name)
+                        }
+                        .disabled(!model.canWrite(name: name))
+                        .padding(.top, 10)
                     }
-                    Text("Reach a NodePort Service at http://<node IP>:<node port>")
-                        .font(.caption)
-                        .foregroundStyle(theme.textSecondary)
-                        .padding(.vertical, 10)
-                    Hairline()
-                    sectionTitle("Kubeconfig")
-                    ForEach(ClusterKubeconfig.copyLines(name: name), id: \.self) { line in
-                        ClusterCopyLine(line: line)
-                    }
-                    InspectorAction(title: "Add to ~/.kube/config…") {
-                        addsContext = model.preflightAdd(name: name)
-                    }
-                    .disabled(!model.canWrite(name: name))
-                    .padding(.top, 10)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 14)
+                .onChange(of: focusedNode, initial: true) {
+                    guard let node = consumeFocus(row.cluster.nodes.map(\.name)) else { return }
+                    reader.scrollTo(node, anchor: .center)
+                    nodeFocus = node
+                }
             }
             .background(theme.windowBackground)
             .alert("Add context \(name)?", isPresented: $addsContext) {

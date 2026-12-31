@@ -25,6 +25,12 @@ final class RuntimeViewModel {
     var runtimeLogHandle: FileHandle?
     @ObservationIgnored var monitorTask: Task<Void, Never>?
     let dashboardRootReader = DashboardRootReader()
+    let dashboardMetrics: DashboardMetricsModel
+    @ObservationIgnored var dashboardInventoryEpochs: [DashboardList: Int] = [:]
+    @ObservationIgnored var listRequestSequence = 0
+    var dashboardListFailures: [DashboardList: (epoch: Int, started: Int, message: String?)] = [:]
+    @ObservationIgnored var publishedListStarts: [DashboardList: Int] = [:]
+    @ObservationIgnored var dashboardHealthyEpoch = 0
     @ObservationIgnored var inventoryPollCadence = DiagnosticCadence(interval: .seconds(60))
     /// Both cost far more than a socket read -- `container system status` is a CLI spawn plus an
     /// XPC round trip, and answering "who holds the socket" is an `lsof` and a `ps` -- so the 3s
@@ -66,13 +72,17 @@ final class RuntimeViewModel {
     internal(set) var containers: [DockerContainerSummary] = []
     internal(set) var volumes: [DockerVolumeSummary] = []
     internal(set) var networks: [DockerNetworkSummary] = []
-    internal(set) var diskUsage: DockerDiskUsage?
     /// Bumped whenever the inventory is cleared, so a read in flight can tell it was superseded.
     private(set) var inventoryEpoch = 0
     internal(set) var logs: String?
     internal(set) var logsContainerName: String?
     internal(set) var busyResource: String?
-    internal(set) var resourceMessage: String?
+    var resourceMessage: String? {
+        didSet {
+            actionMessageWriteSequence += 1
+            resourceMessageWriteSequence = actionMessageWriteSequence
+        }
+    }
     internal(set) var volumesErrorMessage: String?
     internal(set) var networksErrorMessage: String?
     private(set) var isLoading = false
@@ -104,7 +114,16 @@ final class RuntimeViewModel {
     /// deadline look unchanged. Production always uses `Date.init`.
     var clock: () -> Date = Date.init
 
-    internal(set) var containerMessage: String?
+    var containerMessage: String? {
+        didSet {
+            actionMessageWriteSequence += 1
+            containerMessageWriteSequence = actionMessageWriteSequence
+        }
+    }
+    private var actionMessageWriteSequence = 0
+    private var resourceMessageWriteSequence = 0
+    private(set) var containerMessageWriteSequence = 0
+    var runResultWriteSequence: Int?
     internal(set) var containerOutput: String?
     internal(set) var runtimeMessage: String?
     internal(set) var runtimeLogPath: String?
@@ -129,12 +148,20 @@ final class RuntimeViewModel {
     func isDiscovered(_ stack: ComposeStack) -> Bool {
         !stacks.contains { $0.id == stack.id }
     }
+    var stackRefreshRevision = 0
+    @ObservationIgnored var stackReloadSequence = 0
+    @ObservationIgnored var publishedStackReloadSequence = 0
+    @ObservationIgnored var stackReloadReaders: StackReloadReaders?
+    @ObservationIgnored var stackReloadTask: Task<Void, Never>?
+    @ObservationIgnored var stackReloadRequested = false
     internal(set) var stackStatuses: [UUID: [ComposeServiceStatus]] = [:]
     internal(set) var stackModels: [UUID: ComposeProjectModel] = [:]
     internal(set) var busyStackID: UUID?
     internal(set) var stackMessage: String?
     internal(set) var stacksErrorMessage: String?
-    @ObservationIgnored lazy var clusters = makeClusterSection()
+    @ObservationIgnored lazy var clusters = bindClusterDashboard(makeClusterSection()) {
+        didSet { bindClusterDashboard(clusters) }
+    }
     let socketPath: String
 
     init(
@@ -144,7 +171,8 @@ final class RuntimeViewModel {
         // may change. The app passes the user's; tests get an isolated one (#102).
         dockerContextStore: DockerContextStore,
         dockerContextTakeoverPreference: DockerContextTakeoverPreference,
-        client: DockerAPIClient? = nil
+        client: DockerAPIClient? = nil,
+        dashboardMetrics: DashboardMetricsModel? = nil
     ) {
         self.socketPath = socketPath
         self.dockerContextStore = dockerContextStore
@@ -155,6 +183,7 @@ final class RuntimeViewModel {
                 socketPath: socketPath,
                 retryPolicy: DockerRetryPolicy(maxAttempts: 3, delay: .milliseconds(250))
             )
+        self.dashboardMetrics = dashboardMetrics ?? DashboardMetricsModel(socketPath: socketPath)
         steps = .live(client: self.client)
         guard startsRuntime else { return }
         isStarting = true
@@ -163,6 +192,26 @@ final class RuntimeViewModel {
         Task { [weak self] in
             _ = await self?.run(.start, origin: .launch, observed: observed)
         }
+    }
+
+    var overviewActionResult: OverviewActionResult? {
+        let resource = resourceMessage ?? ""
+        if let containerMessage, !containerMessage.isEmpty,
+            resource.isEmpty || containerMessageWriteSequence > resourceMessageWriteSequence
+        {
+            let output = runResultWriteSequence == containerMessageWriteSequence ? containerOutput : nil
+            return OverviewActionResult(message: containerMessage, output: output?.isEmpty == false ? output : nil)
+        }
+        if !resource.isEmpty {
+            return OverviewActionResult(message: resource, output: nil)
+        }
+        return nil
+    }
+
+    func dismissOverviewActionResult() {
+        if containerMessage != Self.checkingRuntimeMessage { containerMessage = nil }
+        if resourceMessage != Self.checkingRuntimeMessage { resourceMessage = nil }
+        containerOutput = nil
     }
 
     var isHealthy: Bool {
@@ -305,7 +354,6 @@ final class RuntimeViewModel {
             // `wasHealthy` predate those awaits too, so the same epoch check applies (#70).
             guard hasGoneQuiet, inventoryEpochIsCurrent(epoch) else { return }
             applyState(socketResponds: false)
-            clearInventory()
         } else if responds {
             // Steady state still has to look: the Stacks list is built from container labels and the
             // route check from the networks containers sit on, so polling only the socket left a
@@ -363,7 +411,6 @@ final class RuntimeViewModel {
         containers = []
         volumes = []
         networks = []
-        diskUsage = nil
         // Derived from containers, so it goes with them: leaving it behind kept running-project rows
         // on the Stacks screen after the runtime stopped, pointing at containers that are gone.
         discoveredProjects = []
@@ -371,6 +418,7 @@ final class RuntimeViewModel {
         // gone, so the Stacks screen would keep showing Running for a runtime that is not there.
         // `stackModels` stays — it is read from compose files, not from the runtime.
         stackStatuses.removeAll()
+        dashboardMetrics.setInventory(dashboardInventory)
     }
 
     /// Whether an inventory read started under `epoch` may still be published.
@@ -386,6 +434,7 @@ final class RuntimeViewModel {
     /// A read in flight for an operation that has just been superseded must publish nothing (#102).
     func supersedeInventoryReads() {
         inventoryEpoch &+= 1
+        dashboardMetrics.setInventory(dashboardInventory)
     }
 
     private func socketResponds() async -> Bool {
@@ -398,6 +447,7 @@ final class RuntimeViewModel {
         missingAppRoot: String? = nil,
         foreignBridge: ForeignBridge? = nil
     ) {
+        let previouslyHealthy = runtimeState.isHealthy
         runtimeState = RuntimeState.resolve(
             socketResponds: socketResponds,
             helperRunning: runtimeProcess?.isRunning == true,
@@ -408,6 +458,10 @@ final class RuntimeViewModel {
             foreignBridge: socketResponds ? foreignBridge : nil
         )
 
+        if previouslyHealthy, !runtimeState.isHealthy, dashboardHealthyEpoch == inventoryEpoch {
+            clearInventory()
+        }
+        syncDashboardRuntime()
         if socketResponds {
             runtimeFailure = nil
             errorMessage = nil
@@ -475,7 +529,6 @@ final class RuntimeViewModel {
             await refreshContainers(epoch: epoch)
             await refreshVolumes(epoch: epoch)
             await refreshNetworks(epoch: epoch)
-            await refreshDiskUsage(epoch: epoch)
         } catch is CancellationError {
             return
         } catch {
@@ -500,5 +553,14 @@ final class RuntimeViewModel {
             guard inventoryEpochIsCurrent(epochAfterClear) else { return }
             applyState(socketResponds: false, missingAppRoot: missingAppRoot)
         }
+    }
+}
+
+struct OverviewActionResult {
+    let message: String
+    let output: String?
+
+    @MainActor var canDismiss: Bool {
+        message != RuntimeViewModel.checkingRuntimeMessage
     }
 }

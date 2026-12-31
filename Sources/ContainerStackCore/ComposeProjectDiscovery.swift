@@ -45,19 +45,16 @@ public enum ComposeProjectDiscovery {
 
         return order.compactMap { project in
             guard let members = byProject[project] else { return nil }
-            // Compose writes the same project labels on every container it creates, but a container
-            // can be recreated by an older Compose or edited by hand, so take the first member that
-            // actually carries each value rather than assuming the first container has them all.
-            let configFiles =
-                members
-                .compactMap { $0.labels?[configFilesLabel] }
-                .first
-                .map(parseConfigFiles) ?? []
-            let workingDir =
-                members
-                .compactMap { $0.labels?[workingDirLabel] }
-                .first
-                .map { URL(fileURLWithPath: $0) }
+            let metadata = members.compactMap { member -> (files: String, directory: String)? in
+                guard let files = member.labels?[configFilesLabel], let first = parseConfigFiles(files).first else {
+                    return nil
+                }
+                let directory = member.labels?[workingDirLabel]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard first.hasPrefix("/") || !directory.isEmpty else { return nil }
+                return (files.trimmingCharacters(in: .whitespacesAndNewlines), directory)
+            }.min { ($0.files, $0.directory) < ($1.files, $1.directory) }
+            let configFiles = metadata.map { parseConfigFiles($0.files) } ?? []
+            let workingDir = metadata.flatMap { $0.directory.isEmpty ? nil : URL(fileURLWithPath: $0.directory) }
 
             let services =
                 members

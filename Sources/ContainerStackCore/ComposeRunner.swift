@@ -35,15 +35,19 @@ public struct ComposeRunner: Sendable {
     /// For the verbs that stop containers: a stop is the call measured hanging when the runtime
     /// has lost its XPC service, and an unbounded wait kept the stack busy for good (#101).
     let stopTimeout: Duration
+    let readTimeout: Duration
+    var beforeReadDeadline: (@Sendable () -> Void)?
 
     public init(
         socketPath: String,
         executablePath: String? = nil,
-        stopTimeout: Duration = ProcessRunner.lifecycleTimeout
+        stopTimeout: Duration = ProcessRunner.lifecycleTimeout,
+        readTimeout: Duration = ProcessRunner.diagnosticTimeout
     ) {
         self.socketPath = socketPath
         self.executablePath = executablePath
         self.stopTimeout = stopTimeout
+        self.readTimeout = readTimeout
     }
 
     // MARK: - Commands
@@ -53,12 +57,13 @@ public struct ComposeRunner: Sendable {
     /// are captured separately to keep the JSON clean; a non-zero exit carries stderr verbatim.
     public func config(stack: ComposeStack) async throws -> ComposeProjectModel {
         let arguments = Self.composeArguments(for: stack, verb: "config", extra: ["--format", "json"])
-        let result = try await runSeparate(arguments)
+        let result = try await runWithDeadline(
+            arguments, output: .captureSeparately, timeout: readTimeout, terminateDescendants: true)
         guard result.status == 0 else {
-            throw RunnerError.invalidComposeFile(result.stderr)
+            throw RunnerError.invalidComposeFile(result.errorOutput)
         }
         return try ComposeProjectModel.parse(
-            configJSON: Data(result.stdout.utf8),
+            configJSON: Data(result.output.utf8),
             fallbackName: stack.name
         )
     }
@@ -67,7 +72,8 @@ public struct ComposeRunner: Sendable {
     /// versions a single array; both are accepted.
     public func status(stack: ComposeStack) async throws -> [ComposeServiceStatus] {
         let arguments = Self.composeArguments(for: stack, verb: "ps", extra: ["--format", "json", "--all"])
-        let result = try await run(arguments)
+        let result = try await runWithDeadline(
+            arguments, output: .capture(includingStandardError: true), timeout: readTimeout, terminateDescendants: true)
         guard result.status == 0 else {
             throw RunnerError.commandFailed(result.output)
         }
@@ -256,44 +262,27 @@ public struct ComposeRunner: Sendable {
         }.value
     }
 
-    /// The same, for the verbs that stop containers: a child that outlives `stopTimeout` is ended
-    /// and `ProcessRunnerError.timedOut` thrown, which the app takes as a lost runtime.
-    private func runBounded(_ arguments: [String]) async throws -> (status: Int32, output: String) {
+    private func runWithDeadline(
+        _ arguments: [String], output: ProcessRunner.OutputMode, timeout: Duration,
+        terminateDescendants: Bool = false
+    ) async throws -> ProcessRunner.Result {
         let (executablePath, plan) = try plan(arguments)
-        let timeout = stopTimeout
-        return try await Task.detached(priority: .userInitiated) {
-            let result = try ProcessRunner.run(
-                executablePath: executablePath,
-                arguments: plan.arguments,
-                output: .capture(includingStandardError: true),
-                environment: plan.environment,
-                timeout: timeout
-            )
-            return (status: result.status, output: result.output)
-        }.value
+        return try await ProcessRunner.offCooperativePool {
+            if terminateDescendants {
+                return try ProcessRunner.runTerminatingDescendants(
+                    executablePath: executablePath, arguments: plan.arguments, output: output,
+                    environment: plan.environment, timeout: timeout, beforeTimeoutWait: beforeReadDeadline)
+            }
+            return try ProcessRunner.run(
+                executablePath: executablePath, arguments: plan.arguments, output: output,
+                environment: plan.environment, timeout: timeout)
+        }
     }
 
-    /// Runs a command keeping stdout and stderr apart. `config --format json` writes the JSON to
-    /// stdout and deprecation warnings (a `version:` key) to stderr; the split keeps the JSON clean
-    /// and surfaces the real error on failure. Config output is small (one merged document), so
-    /// draining stdout fully before stderr cannot deadlock on the pipe buffer.
-    private func runSeparate(_ arguments: [String]) async throws -> (status: Int32, stdout: String, stderr: String) {
-        let process = try makeProcess(arguments)
-        return try await Task.detached(priority: .userInitiated) {
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = errPipe
-            try process.run()
-            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return (
-                status: process.terminationStatus,
-                stdout: String(decoding: outData, as: UTF8.self),
-                stderr: String(decoding: errData, as: UTF8.self)
-            )
-        }.value
+    private func runBounded(_ arguments: [String]) async throws -> (status: Int32, output: String) {
+        let result = try await runWithDeadline(
+            arguments, output: .capture(includingStandardError: true), timeout: stopTimeout)
+        return (result.status, result.output)
     }
 
     private func runReturningOutput(_ arguments: [String], bounded: Bool = false) async throws -> String {

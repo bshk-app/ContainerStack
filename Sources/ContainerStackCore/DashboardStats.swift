@@ -18,6 +18,26 @@ public struct DashboardVM: Hashable, Sendable {
         self.target = target
         self.startIdentity = startIdentity
     }
+
+    public static func resolvingStartIdentities(in observed: Set<Self>, previous: Set<Self>) -> Set<Self> {
+        let known = Dictionary(grouping: previous.filter { $0.startIdentity != nil }, by: \.target)
+        return Set(
+            observed.map { vm in
+                guard vm.startIdentity == nil, let matches = known[vm.target], matches.count == 1 else { return vm }
+                return matches[0]
+            })
+    }
+
+    public static func retainedValues<Value>(_ values: [Self: Value], for inventory: Set<Self>) -> [Self: Value] {
+        let byTarget = Dictionary(grouping: inventory, by: \.target)
+        return Dictionary(
+            uniqueKeysWithValues: inventory.compactMap { vm in
+                if let value = values[vm] { return (vm, value) }
+                guard byTarget[vm.target]?.count == 1, let value = values[Self(target: vm.target)] else { return nil }
+                return (vm, value)
+            })
+    }
+
 }
 
 struct DockerCumulativeCPU: Decodable, Sendable {

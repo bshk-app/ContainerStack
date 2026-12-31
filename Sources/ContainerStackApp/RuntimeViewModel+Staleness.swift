@@ -172,7 +172,10 @@ extension RuntimeViewModel {
     /// neither can "is our binary running", since the bridge takes a `--socket`
     /// argument and ours may be serving a different path.
     func currentForeignBridge() async -> ForeignBridge? {
-        let socketPath = socketPath
+        await steps.bridgeOwner(socketPath)
+    }
+
+    static func readForeignBridge(socketPath: String) async -> ForeignBridge? {
         let bridgePath = RuntimeLaunchPlan(appBundleURL: Bundle.main.bundleURL).bridgePath
         return await ProcessRunner.offCooperativePool {
             guard FileManager.default.fileExists(atPath: socketPath) else {

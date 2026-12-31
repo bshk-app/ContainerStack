@@ -9,9 +9,16 @@ struct ResourceSelection: Equatable {
     var networkID: String?
     var stackID: UUID?
     var clusterName: String?
+    var clusterNodeName: String?
     /// The inspector's Run sets it, and Images shows the sheet.
     var runImage: RunImage?
     var isInspectorShown = true
+
+    mutating func takeClusterNode(among names: [String]) -> String? {
+        guard let clusterNodeName, names.contains(clusterNodeName) else { return nil }
+        self.clusterNodeName = nil
+        return clusterNodeName
+    }
 
     mutating func showContainerLogs() {
         containerTab = .logs
@@ -63,7 +70,9 @@ struct ResourceInspector: View {
             let stack = model.allStacks.first { $0.id == selection.stackID }
             StackInspector(stack: stack, model: model) { openedStackID = stack?.id }
         case .kubernetes:
-            ClusterInspector(model: model.clusters, name: selection.clusterName)
+            ClusterInspector(
+                model: model.clusters, name: selection.clusterName, focusedNode: selection.clusterNodeName,
+                consumeFocus: { selection.takeClusterNode(among: $0) })
         case .overview, .doctor:
             EmptyInspector()
         }

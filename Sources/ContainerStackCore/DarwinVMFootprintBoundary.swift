@@ -56,15 +56,21 @@ struct DarwinVMFootprintBoundary: VMFootprintReader.Boundary {
         return descriptors.filter { $0.proc_fdtype == PROX_FDTYPE_VNODE }.map(\.proc_fd)
     }
 
-    func vnodePath(_ pid: Int32, descriptor: Int32) -> VnodePath? {
+    func vnodePath(_ pid: Int32, descriptor: Int32) throws(Failure) -> VnodePath? {
         var info = vnode_fdinfowithpath()
         let size = Int32(MemoryLayout.size(ofValue: info))
-        guard proc_pidfdinfo(pid, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size) == size else { return nil }
+        errno = 0
+        guard proc_pidfdinfo(pid, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size) == size else {
+            let code = errno
+            if code == EBADF { return nil }
+            throw processFailure("PROC_PIDFDVNODEPATHINFO", code: code)
+        }
 
         let decoded = withUnsafeBytes(of: &info.pvip.vip_path) { buffer in
             decodePath(buffer.bindMemory(to: CChar.self))
         }
-        guard let path = try? decoded.get(), path.hasPrefix("/") else { return nil }
+        let path = try decoded.get()
+        guard path.hasPrefix("/") else { throw .invalidPath(path) }
 
         let openFile = info.pvip.vip_vi.vi_stat
         return VnodePath(

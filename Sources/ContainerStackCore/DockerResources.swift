@@ -5,6 +5,7 @@ public struct DockerVolumeSummary: Codable, Equatable, Sendable, Identifiable {
     public let driver: String?
     public let mountpoint: String?
     public let createdAt: String?
+    public private(set) var usageData: DockerVolumeUsage?
 
     public var id: String { name }
 
@@ -13,6 +14,45 @@ public struct DockerVolumeSummary: Codable, Equatable, Sendable, Identifiable {
         case driver = "Driver"
         case mountpoint = "Mountpoint"
         case createdAt = "CreatedAt"
+        case usageData = "UsageData"
+    }
+}
+
+public struct DockerVolumeUsage: Codable, Equatable, Sendable {
+    public let size: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case size = "Size"
+    }
+}
+
+public struct DockerNamedMount: Codable, Equatable, Sendable {
+    public let type: String?
+    public let name: String?
+
+    enum CodingKeys: String, CodingKey {
+        case type = "Type"
+        case name = "Name"
+    }
+}
+
+public struct DockerImageSummary: Codable, Equatable, Sendable {
+    public let id: String
+    public let repositoryTags: [String]?
+    public private(set) var repositoryDigests: [String]?
+    public let size: Int64?
+    public let created: Int64?
+    public let architecture: String?
+    public let operatingSystem: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id = "Id"
+        case repositoryTags = "RepoTags"
+        case repositoryDigests = "RepoDigests"
+        case size = "Size"
+        case created = "Created"
+        case architecture = "Architecture"
+        case operatingSystem = "Os"
     }
 }
 
@@ -42,6 +82,7 @@ public struct DockerNetworkSummary: Codable, Equatable, Sendable, Identifiable {
     public let declaredSubnet: String?
     public let declaredGateway: String?
     public let ipam: DockerIPAM?
+    public private(set) var labels: [String: String]?
 
     public var subnet: String? {
         declaredSubnet ?? ipam?.config?.first?.subnet
@@ -59,6 +100,7 @@ public struct DockerNetworkSummary: Codable, Equatable, Sendable, Identifiable {
         case declaredSubnet = "Subnet"
         case declaredGateway = "Gateway"
         case ipam = "IPAM"
+        case labels = "Labels"
     }
 }
 

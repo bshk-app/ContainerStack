@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 
@@ -43,6 +44,56 @@ struct ComposeRunnerTests {
             }
         }
         #expect(started.duration(to: .now) < .seconds(10))
+    }
+
+    @Test(arguments: ["config", "ps"])
+    func reloadReadOutlivingItsDeadlineIsTerminated(verb: String) async throws {
+        try await assertTimedOutTreeIsTerminated(verb: verb, directChildren: nil)
+    }
+
+    @Test func composeDeadlineTerminatesMoreChildrenThanTheFirstPIDBuffer() async throws {
+        try await assertTimedOutTreeIsTerminated(verb: "ps", directChildren: 20)
+    }
+
+    @Test func composeFixtureLeafExitsWithItsMarkerStillPresent() async throws {
+        let fixture = try ComposeReadTree(directChildren: nil, leafLifetimeSeconds: 1)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let result = try await ProcessRunner.offCooperativePool {
+            try ProcessRunner.run(
+                executablePath: fixture.docker.path, arguments: ["leaf", "leaf"], timeout: .seconds(30))
+        }
+        #expect(result.status == 0)
+        #expect(fixture.pids().count == 1)
+        #expect(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "run").path))
+    }
+
+    private func assertTimedOutTreeIsTerminated(verb: String, directChildren: Int?) async throws {
+        let fixture = try ComposeReadTree(directChildren: directChildren)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let watchdog = Task {
+            try? await Task.sleep(for: .seconds(45))
+            if !Task.isCancelled { fixture.release() }
+        }
+        defer {
+            watchdog.cancel()
+            fixture.release()
+        }
+        var runner = ComposeRunner(
+            socketPath: "/fixture/socket", executablePath: fixture.docker.path, readTimeout: .milliseconds(750))
+        runner.beforeReadDeadline = { fixture.waitUntilReady() }
+
+        await #expect(throws: ProcessRunnerError.timedOut(executablePath: fixture.docker.path, seconds: 0.75)) {
+            if verb == "config" {
+                _ = try await runner.config(stack: stack)
+            } else {
+                _ = try await runner.status(stack: stack)
+            }
+        }
+        let pids = fixture.pids()
+        #expect(pids.count == fixture.expectedCount)
+        #expect(await fixture.waitForExit(of: pids))
+        fixture.release()
+        #expect(await fixture.waitForExit(of: pids))
     }
 
     /// `up` pulls images, which can legitimately take minutes; the stop deadline is not its.
@@ -279,5 +330,78 @@ struct ComposeRunnerTests {
     @Test
     func validationTempNameLengthDoesNotDependOnTheProjectName() {
         #expect(ComposeRunner.validationTempName().utf8.count < 255)
+    }
+}
+
+private struct ComposeReadTree: Sendable {
+    let directory: URL
+    let docker: URL
+    let expectedCount: Int
+    private let marker: URL
+    private let names: [String]
+
+    init(directChildren: Int?, leafLifetimeSeconds: Int = 60) throws {
+        directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        docker = directory.appending(path: "docker")
+        marker = directory.appending(path: "run")
+        let children = directChildren.map { (1...$0).map { "leaf-\($0)" } }
+        names = ["docker"] + (children ?? ["plugin", "leaf"])
+        expectedCount = names.count
+        let spawn =
+            children.map { names in
+                "for name in " + names.joined(separator: " ") + "; do \"$0\" leaf \"$name\" & done; wait"
+            } ?? #""$0" plugin & wait"#
+        let script = #"""
+            #!/bin/bash
+            trap '' TERM
+            directory=${0%/*}
+            [ -f "$directory/run" ] || exit
+            case "$1" in
+              leaf)
+                echo "$$" > "$directory/$2.pid"
+                deadline=$((SECONDS + \#(leafLifetimeSeconds)))
+                while [ -f "$directory/run" ] && (( SECONDS < deadline )); do /bin/sleep .1; done ;;
+              plugin) echo "$$" > "$directory/plugin.pid"; "$0" leaf leaf & wait ;;
+              *) echo "$$" > "$directory/docker.pid"; \#(spawn) ;;
+            esac
+            """#
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            try Data().write(to: marker)
+            try script.write(to: docker, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: docker.path)
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    func pids() -> Set<Int32> {
+        Set(
+            names.compactMap { name in
+                let value = try? String(contentsOf: directory.appending(path: "\(name).pid"), encoding: .utf8)
+                guard let value, let pid = Int32(value.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 else {
+                    return nil
+                }
+                return pid
+            })
+    }
+
+    func waitUntilReady() {
+        while pids().count < expectedCount && FileManager.default.fileExists(atPath: marker.path) {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
+    func release() {
+        try? FileManager.default.removeItem(at: marker)
+    }
+
+    func waitForExit(of pids: Set<Int32>) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while pids.contains(where: { kill($0, 0) == 0 }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return pids.allSatisfy { kill($0, 0) == -1 && errno == ESRCH }
     }
 }

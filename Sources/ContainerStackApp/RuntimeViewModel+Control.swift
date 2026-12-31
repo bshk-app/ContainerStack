@@ -124,7 +124,7 @@ extension RuntimeViewModel {
         let candidates = NetworkRouteHealth.publishingNetworks(containers: containers, networks: networks)
         guard !candidates.isEmpty else { return [] }
 
-        let routes = await ProcessRunner.offCooperativePool { RuntimeShell.routingTable() }
+        let routes = await steps.readRoutingTable()
         guard NetworkRouteHealth.canJudgeRoutes(routes) else { return [] }
         return NetworkRouteHealth.unroutableNetworks(candidates, routes: routes)
     }
@@ -144,12 +144,14 @@ extension RuntimeViewModel {
 
     func systemStatusOutput(executable: String) async -> String {
         let generation = lifecycle.generation
-        let startedAt = ContinuousClock.now
+        let startedAt = dashboardMetrics.sources.now()
         let output = await steps.systemStatus(executable)
         let read = DashboardStatusRead(
             output: output, startedAt: startedAt, executable: executable, generation: generation)
-        let reader = dashboardRootReader
-        Task { await reader.accept(read) }
+        await dashboardRootReader.accept(read)
+        if let observation = await dashboardRootReader.latest, observation.read == read {
+            dashboardMetrics.receiveStatus(observation)
+        }
         return output
     }
 

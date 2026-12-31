@@ -107,7 +107,7 @@ these totals. When no VM runs, a short status line and the disk section take the
   Each request pays for admission to the pre-start slot and one native get on a successful
   lookup. A native get that returns not found can still cause the bridge's full-list fallback.
   A rebuild holding the slot can time out the whole round. Each target backs off on its own.
-  Affected rows show “No data” and their retry time. Keep held memory and cached sizes and
+  Affected rows show “No data”. Keep held memory and cached sizes and
   show missing guest totals and a CPU chart gap.
   Empty inventory costs zero stats requests. DNS helpers and Other VMs without an addressable
   target use host-held measurement only. RD-103, RD-104 and RD-105 set separate request
@@ -116,7 +116,7 @@ these totals. When no VM runs, a short status line and the disk section take the
   60 s. Schedule the next eligible round from the previous request start. A good response
   restores 5 s. Retain the current delay after a non-timeout failure. Clear backoff when the
   VM incarnation or runtime changes. A hidden interval never triggers a retry. While waiting,
-  show “No data” and when the next retry is due. Keep held memory and size. Group and CPU totals
+  show “No data”. Keep held memory and size. Group and CPU totals
   remain partial, and the chart has a gap. The next good sample starts a new rate baseline.
 - Decode each response independently. Treat timeout, HTTP error, empty body, malformed payload,
   or mismatched identity as a failed sample. A missing optional metric leaves only that metric
@@ -128,7 +128,8 @@ these totals. When no VM runs, a short status line and the disk section take the
   CPU cores = delta ns / elapsed ns. Network = sum of RX and TX byte deltas per second. Use only
   Read and Write byte counters for I/O under L3. Ignore Docker synthetic CPU fields and
   `precpu_stats` for Dashboard rates. Discard a CPU rate above `hw.ncpu` and clear its baseline.
-- The first accepted sample is a baseline. Show guest use immediately and “—” for rates. On a
+- The first accepted sample is a baseline. Show guest use immediately, “Measuring” for CPU,
+  and “—” for Network and Disk I/O. On a
   failed or missed round, removal, observed restart, regressing counter or invalid interval,
   discard the affected baseline. Use the next good sample to seed it again. A new VM has no rate.
   Treat a missing CPU total or `total_usage == 0` as absent. It is never a rate endpoint or
@@ -136,14 +137,14 @@ these totals. When no VM runs, a short status line and the disk section take the
   CPU totals yield a zero rate. For RX, TX, block read and block write, key presence decides
   availability. A present zero is a valid baseline and endpoint. Require both deltas for
   a combined rate. A VM with no network activity or attachments and two zero RX/TX samples
-  shows 0 B/s. A VM with no block activity and two zero read/write samples shows 0 B/s if
+  shows “0”. A VM with no block activity and two zero read/write samples shows “0” if
   the column ships. Both add zero to group and header sums without a partial mark. When
   only one direction moves, the other contributes its zero delta. If a pair is absent,
   show “—” and mark the affected aggregate incomplete.
   Reset on a changed Docker ID or known start identity even if all counters increased.
-- Keep up to 60 CPU points within a rolling 300 s window. Keep gaps at missing or incomplete CPU
-  rounds, changes to the measured VM set, hidden intervals and runtime transitions. Restart the
-  baseline on return. Age old points out on return. A complete CPU zero remains a real point.
+- Keep measured CPU points from the last 300 s and one gap point for each run of gaps. Gaps
+  mark missing or incomplete CPU rounds, changes to the measured VM set, hidden intervals and
+  runtime transitions. Restart the baseline on return. A complete CPU zero remains a real point.
 - Stop stats when the socket is unavailable, starting, or unverified. For degraded and detached
   states with a responding socket, keep reads and show the state. For a foreign bridge, show the
   runtime strip and keep host budgets unavailable until the app verifies they describe the local
@@ -174,9 +175,11 @@ these totals. When no VM runs, a short status line and the disk section take the
   caller receives no Dashboard result.
 - A socket transition is a change in published socket health (`runtimeState.isHealthy`)
   after the liveness filter. One failed ping does not count. A change to another published
-  health case requests a fresh read without clearing Dashboard held values at its start.
-  Clear the usable root and held snapshot immediately on a lifecycle generation or socket
-  transition. Otherwise retain them during a status read. Failure or no path clears them
+  health case requests a fresh read. A lifecycle generation change also requests a fresh read
+  and retains the usable root and held snapshot. Clear them immediately on a socket transition
+  or entry to the foreign bridge state.
+  On return from a foreign bridge, retain the verified local root and held snapshot during
+  the new status read. Retain them during other same-root status reads as well. Failure or no path clears them
   when the accepted read settles. A different root discards the old snapshot and any scan
   using the old path. Scan on accepted settlement with a usable root. Keep the previous
   same-root held values until that scan publishes.
@@ -194,8 +197,9 @@ these totals. When no VM runs, a short status line and the disk section take the
   Verify process identity across reads so an exit or PID reuse cannot assign another VM's bytes.
 - Count each PID once. Apply L1's verified shared-VM mapping and RD-105 DNS identity before
   attribution. Put an in-root VM with no row or no unique owner in “Other VMs” in the same
-  round, except for a DNS helper candidate pending the metadata retry in RD-105. Show its verified names
-  and held values in the popover. Exclude processes confirmed outside the root. When a race or
+  round. Hide a target that left a known list while the scan ran for that round. A DNS helper
+  candidate awaiting its metadata retry follows RD-105. Show verified names and held values
+  in the popover. Exclude processes confirmed outside the root. When a race or
   access failure prevents attribution, mark the scan incomplete. Use an identified name when
   available. Give no bytes or count to an unverified in-root process.
 - An unreadable footprint stays unknown on the identified VM. A known subtotal with unknown
@@ -389,7 +393,9 @@ supply the measured values.
   `isResourceDashboardVisible`. Cancel the poll when this signal clears and retain its
   existing cancellation guards. Leave the Kubernetes case unchanged. Dashboard starts
   no additional cluster or node list. Keep the publisher's
-  request-start token and mark node coverage unknown if its inventory fails.
+  request-start token and mark node coverage unknown if its inventory fails. After the app
+  clears inventory, both lists are unknown until a cluster refresh started in the new epoch
+  publishes them.
 - Budget the Dashboard cluster poll at up to 12 rounds per uninterrupted visible minute
   while reachable.
   With cached capability and a responsive runtime, each round starts `system status`,
@@ -430,8 +436,9 @@ supply the measured values.
   For other sorts it follows rows with values. If the ID is missing from `/networks`, show
   “DNS helper” with the full verified network ID. It remains a known kind. An unmatched unknown kind goes to
   Other VMs. A helper row opens Networks with its network selected when the network is present.
-- Count each helper once in Running and in the held total. Show “N VMs, M of them DNS helpers”
-  when both kinds run. Helpers contribute only held bytes, including to the owning stack's
+- Count each helper once in Running and in the held total. When both kinds run, show
+  “N VMs, 1 of them a DNS helper” for one helper and “N VMs, M of them DNS helpers” for two or more.
+  Helpers contribute only held bytes, including to the owning stack's
   subtotal. Show “— not reported” for guest memory and size and “—” for CPU and transfer rates.
   Their excluded guest metrics do not make totals partial. Apply held incompleteness only if
   a footprint is missing. In the memory block, put “DNS helpers: held memory only” in gray
@@ -483,7 +490,8 @@ supply the measured values.
   for explicit Dashboard links to a hidden section. If the item disappeared, open the owning
   section, clear the item selection and report it unavailable.
 - Chevron toggles children only. Other VMs opens its own popover. Search filters table rows
-  and keeps matching parents. It does not change budgets, VM totals or the disk measurement.
+  by name, visible subtitle, container image even when it is hidden, contents and stop instruction.
+  Keep matching parents. Search does not change budgets, VM totals or the disk measurement.
 - **Acceptance.** Assert the default is `.overview`. Seed hidden items with
   `overview,images` and verify Dashboard stays visible and the stored value becomes `images`.
   Test target selection and search.
@@ -500,6 +508,12 @@ supply the measured values.
   Busy disk detail shows space for stopped containers, unused volumes and the largest items.
   Idle disk detail shows the breakdown by kind with unused and stopped values. Scale each
   breakdown's bars to its largest entry.
+- Show CPU chart points only while the app can read stats. The first frame after a return
+  with running targets shows the CPU chart points from before the hide, aged against the
+  current time. Show “Measuring” for current CPU until a new measurement is available.
+  A runtime transition while hidden preserves the prior chart points. A gap separates them
+  from new points. A change to the runtime root or identity while Dashboard is visible keeps
+  the prior chart points with a gap before new points.
 - Use window background, subtle tracks, hairlines and `groupHeaderBackground`. Add only
   `chartFill` (#338CED dark, #257DE0 light), `warning` (#FFC861, #8A5300) and `warningFill`
   (#E0A030, #C27800). Use chart fill at 46% dark and 42% light for file cache, 12% for chart
@@ -507,11 +521,36 @@ supply the measured values.
 - At 1040 × 680 with the widest sidebar, keep the three blocks side by side and allow vertical
   scrolling. Below 800 pt of content width, move validated I/O to accessible row help. Keep
   Held on Mac when available. Use truncation and help for names. Keep keyboard focus visible.
-- Table states follow the measurements. Before a reply use “Measuring”. After one reply show
-  memory and leave rates blank. Failed rows say “No data” for stats and retain held and size.
+- Table states follow the measurements. Before a reply use “Measuring” in the CPU cell.
+  After one reply show memory, keep “Measuring” in CPU and show “—” in Network and Disk I/O
+  until rates are available. A row with no running VM shows “—” in CPU with no bar.
+  While stats are allowed and the first container list outcome is pending, the CPU header and
+  guest memory show “Measuring”. After that outcome, if there is no stats target, the CPU header
+  shows “Not measured” and guest memory does not show “Measuring”. With a foreign bridge,
+  VM rows show “—” for CPU and guest use, with no CPU bar. The runtime strip stays.
+  Failed rows say “No data” for stats and retain held and size.
+  A start identity that becomes known or temporarily unavailable does not restart measurement
+  for the same Docker target. A change between two known start identities starts a new measurement.
+  Cluster and node rows show “Not measured” in Network after the first CPU value until node
+  network rates are proven.
   Mark partial subtotals and name missing CPU contributors. Show CPU chart gaps. For unreadable
   held values show “—” and name missing owners. With an unknown root, hide Held on Mac,
   promote VM sizes and state “Memory held on this Mac is not available”.
+- A container that stops between the 3 s container list reads can fail its stats request.
+  Its row shows “No data” and affected totals say “at least” until the next list read removes
+  the row. A target leaves when a known list no longer shows it running. The same name with a
+  different Docker ID is a different target. Exclude the departed target’s footprint from rows,
+  totals, missing names and start identities until a scan started after its departure is accepted.
+  The entry stays hidden if the name returns before then. The returned row shows “—” in
+  Held on Mac. Name the returned row under the total and say “at least” beside any measured
+  subtotal. If the newer scan still finds the departed process without an owner, show it
+  under “Other VMs”. An unavailable list does not
+  prove departure. If it leaves a footprint without an owner row, count the footprint under
+  “Other VMs”. Hide a DNS helper when its owning network leaves a known list until a newer
+  scan is accepted. If the newer scan still finds the helper, show its “DNS helper” row with
+  the network ID and “Network unavailable”. A helper whose network was never listed keeps that row.
+  A VM that a scan finds before its container list entry appears under “Other VMs” until the
+  next list read, at most 3 s later.
 - In 1e, an inspect timeout or transport failure leaves size unknown and schedules
   another single attempt on the 10, 20, 40 and capped 60 s stats backoff steps. Track the
   delay independently from stats for that target. Cache an HTTP answer for the matching
@@ -521,12 +560,19 @@ supply the measured values.
   Running table shows a helper, add one line below it explaining that it resolves container
   names and runs until its network is removed. Point to `docker compose down` for a stack's
   managed network. Say that the command also removes its containers. Add no stop button.
-- State 2a uses “No VMs are running” only when ready inventory and a complete current scan
-  confirm zero VMs. Show Disk next, then Stopped. If an unmatched VM exists, retain the
-  normal Running layout with Other VMs.
-- State 2b applies when a complete inventory and a current scan confirm that only DNS helpers
-  run. Use the info strip “No containers are running. N DNS helper VMs still hold X on this
-  Mac.” Qualify missing held bytes per RD-102. Say “N VMs, all DNS helpers” above a compact
+- State 2a uses “No VMs are running” when ready inventory, a complete host scan and a builder
+  list confirm zero VMs. On return to Dashboard in the same runtime, use the retained host and
+  builder results and the current lists in the first frame. Use the same evidence when the
+  last row leaves. If a new scan or builder list finds a VM, return to the busy layout.
+  At launch and after a runtime change, wait for the first scan and builder list.
+  Show Disk next, then Stopped. If an unmatched VM exists, retain the normal Running layout
+  with Other VMs.
+- State 2b applies when a complete inventory and a host scan confirm that only DNS helpers
+  run. The retained scan is sufficient for the first frame after return in the same runtime.
+  Use the info strip “No containers are running. N DNS helper VMs still hold X on this
+  Mac.” Add the detail “DNS helpers resolve container names and run until their network is
+  removed. Their CPU use is not reported.” Qualify missing held bytes per RD-102.
+  Say “N VMs, all DNS helpers” above a compact
   Running table with Name, To stop it and Held on Mac. Under To stop it, a stack helper shows
   `docker compose down` and “also removes its containers”. For an unowned network show
   “Remove the network”. If the network cannot be listed, show the full verified ID and explain that
@@ -535,9 +581,9 @@ supply the measured values.
 - For stopped, starting, unknown, degraded, missing storage and foreign bridge, show a strip
   using `RuntimeState.title` and `.detail`. Offline shows “N VMs still run and hold X” only
   while the current successful status result supplies a root and a current scan finds VMs.
-  Qualify an incomplete held sum. Keep the sentence during a routine status read. Omit it
-  after a lifecycle or socket transition until a new root and scan are accepted, or when
-  the read fails or supplies no root. Starting and offline show the last
+  Qualify an incomplete held sum. Keep the sentence during a routine status read or a
+  lifecycle generation change. Omit it after a socket transition until a new root and scan
+  are accepted, or when the read fails or supplies no root. Starting and offline show the last
   disk snapshot with time or an unavailable size on first launch. Keep free space live per RD-104.
 - Run… opens the existing `RunContainerSheet` and calls `model.run`. More › Reclaim Space
   and the idle Disk button share the existing prune confirmation and `model.pruneSystem`.

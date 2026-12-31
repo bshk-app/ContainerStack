@@ -151,7 +151,7 @@ struct DoctorTextRendererTests {
                 Runtime storage: \(root.path)
                 Container routes: no running container publishes ports
                 Shared runtimes: off
-                Container memory limits: 4.0 GB in configured container limits vs 16.0 GB host memory
+                Container memory limits: 3.7 GB in configured container limits vs 14.9 GB host memory
                 """
         )
     }
@@ -200,7 +200,7 @@ struct DoctorTextRendererTests {
                 Published ports accept connections and then hang.
                 Restarting the containers does not fix it. Run: cstack runtime restart
                 Shared runtimes: off
-                Container memory limits: 4.0 GB in configured container limits vs 16.0 GB host memory
+                Container memory limits: 3.7 GB in configured container limits vs 14.9 GB host memory
                 """
         )
     }
@@ -399,7 +399,7 @@ struct DoctorTextRendererTests {
                 Container routes: reachable (compose_default (192.168.64.0/24))
                 Container routes: cannot check legacy_default — no subnet reported
                 Shared runtimes: off
-                Container memory limits: 4.0 GB in configured container limits vs 16.0 GB host memory
+                Container memory limits: 3.7 GB in configured container limits vs 14.9 GB host memory
                 """
         )
     }
@@ -481,7 +481,7 @@ struct DoctorTextRendererTests {
                 Images: 0
                 Container routes: no running container publishes ports
                 Shared runtimes: off
-                Container memory limits: HIGH — 14.0 GB in configured container limits vs 16.0 GB host memory
+                Container memory limits: HIGH — 13 GB in configured container limits vs 14.9 GB host memory
                 Guests do not reserve every byte immediately, but host use can grow toward these limits.
                 \(advice)
                 1 running container(s) could not be inspected, so the total is incomplete.

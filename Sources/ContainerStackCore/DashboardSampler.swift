@@ -29,6 +29,12 @@ public struct DashboardRound: Sendable {
     public let measurements: [DashboardVM: DashboardMeasurement]
     public let history: [DashboardCPUPoint]
 
+    public func retainingMeasurements(for targets: Set<DashboardVM>) -> Self {
+        .init(
+            id: id, runtime: runtime, measurements: DashboardVM.retainedValues(measurements, for: targets),
+            history: history)
+    }
+
     public var network: DashboardTransferTotal {
         DashboardTransferTotal(measurements.values.map(\.rates.networkBytesPerSecond))
     }
@@ -51,7 +57,6 @@ public actor DashboardSampler {
     public typealias Request = @Sendable (DashboardTarget) async throws -> DashboardStats
 
     private struct Reply: Sendable {
-        let vm: DashboardVM
         let incarnation: UUID
         let outcome: Result<DashboardStats, any Error>
         let completed: ContinuousClock.Instant
@@ -103,7 +108,9 @@ public actor DashboardSampler {
         let visibilityChanged = self.visible != visible
         let socketChanged = self.socketAvailable != socketAvailable
         let lifecycleChanged = runtimeChanged || visibilityChanged || socketChanged
-        let inventoryChanged = Set(targets.keys) != inventory
+        let previous = Set(targets.keys)
+        let retained = DashboardVM.retainedValues(targets, for: inventory)
+        let inventoryChanged = retained.count != targets.count || retained.count != inventory.count
         self.runtime = runtime
         self.visible = visible
         self.socketAvailable = socketAvailable
@@ -114,12 +121,10 @@ public actor DashboardSampler {
             settling?.cancel()
             if runtimeChanged { targets.removeAll() } else { clearBaselines() }
         }
-        if inventoryChanged || runtimeChanged {
-            inventoryRevision += 1
-            targets = targets.filter { inventory.contains($0.key) }
-            for vm in inventory where targets[vm] == nil {
-                targets[vm] = TargetState()
-            }
+        if inventoryChanged || runtimeChanged { inventoryRevision += 1 }
+        if inventory != previous || runtimeChanged {
+            targets = DashboardVM.retainedValues(targets, for: inventory)
+            for vm in inventory where targets[vm] == nil { targets[vm] = TargetState() }
         }
         if lifecycleChanged || inventoryChanged {
             lastRoundID = nil
@@ -127,11 +132,13 @@ public actor DashboardSampler {
             ageHistory(at: time)
             if !history.isEmpty { appendPoint(at: time, cores: nil) }
         }
-        if lifecycleChanged {
+        if lifecycleChanged || targets.isEmpty {
             ticker?.cancel()
             ticker = nil
-            startTicker()
         }
+        if targets.isEmpty { nextTick = nil }
+        if lifecycleChanged || inventoryChanged { publishHistoryWithoutTargets() }
+        startTicker()
     }
 
     public func rounds() -> AsyncStream<DashboardRound> {
@@ -145,8 +152,18 @@ public actor DashboardSampler {
         continuation.onTermination = { [weak self] _ in
             Task { await self?.removeObserver(id) }
         }
+        publishHistoryWithoutTargets()
         startTicker()
         return stream
+    }
+
+    private func publishHistoryWithoutTargets() {
+        guard targets.isEmpty, visible, socketAvailable, let runtime, let observer else { return }
+        ageHistory(at: now())
+        guard !history.isEmpty else { return }
+        let id = UUID()
+        lastRoundID = id
+        observer.yield(.init(id: id, runtime: runtime, measurements: [:], history: history))
     }
 
     public func isCurrent(_ round: DashboardRound) -> Bool {
@@ -155,7 +172,7 @@ public actor DashboardSampler {
 
     func sample() async -> DashboardRound? {
         let started = now()
-        guard visible, socketAvailable, let runtime, settling == nil, !Task.isCancelled,
+        guard visible, socketAvailable, let runtime, !targets.isEmpty, settling == nil, !Task.isCancelled,
             nextTick.map({ started >= $0 }) ?? true
         else { return nil }
 
@@ -187,7 +204,9 @@ public actor DashboardSampler {
     }
 
     private func startTicker() {
-        guard visible, socketAvailable, runtime != nil, observerID != nil else { return }
+        guard ticker == nil, visible, socketAvailable, runtime != nil, observerID != nil, !targets.isEmpty else {
+            return
+        }
         ticker = Task { [weak self, sleepUntil] in
             while !Task.isCancelled, let wake = await self?.tickAndPublish() {
                 do { try await sleepUntil(wake) } catch { return }
@@ -232,7 +251,7 @@ public actor DashboardSampler {
                     } catch {
                         outcome = .failure(error)
                     }
-                    return Reply(vm: vm, incarnation: state.incarnation, outcome: outcome, completed: now())
+                    return Reply(incarnation: state.incarnation, outcome: outcome, completed: now())
                 }
             }
             var replies: [Reply] = []
@@ -245,10 +264,11 @@ public actor DashboardSampler {
         _ replies: [Reply], runtime: String, started: ContinuousClock.Instant, inventoryChanged: Bool
     ) -> DashboardRound {
         var measurements = targets.mapValues { DashboardMeasurement(stats: nil, rates: .init(), retryAt: $0.retryAt) }
+        let byIncarnation = Dictionary(uniqueKeysWithValues: targets.map { ($0.value.incarnation, $0.key) })
         for reply in replies {
-            guard var state = targets[reply.vm], state.incarnation == reply.incarnation else { continue }
-            measurements[reply.vm] = update(&state, with: reply, started: started)
-            targets[reply.vm] = state
+            guard let vm = byIncarnation[reply.incarnation], var state = targets[vm] else { continue }
+            measurements[vm] = update(&state, with: reply, started: started)
+            targets[vm] = state
         }
         let finished = now()
         let missedTick = nextTick.map { finished >= $0 } ?? false
@@ -291,17 +311,17 @@ public actor DashboardSampler {
     }
 
     private func appendPoint(at time: ContinuousClock.Instant, cores: Double?) {
+        ageHistory(at: time)
+        if cores == nil, let last = history.last, last.cores == nil { return }
         if let last = history.last, last.time >= time {
-            if cores == nil, last.cores != nil { history.append(.init(time: last.time, cores: nil)) }
+            if cores == nil { history.append(.init(time: last.time, cores: nil)) }
         } else {
             history.append(.init(time: time, cores: cores))
         }
-        ageHistory(at: time)
-        if history.count > 60 { history.removeFirst(history.count - 60) }
     }
 
     private func ageHistory(at time: ContinuousClock.Instant) {
-        history.removeAll { $0.time < time - .seconds(300) }
+        history.removeAll { $0.time <= time - .seconds(300) }
     }
 
     private static func tick(after now: ContinuousClock.Instant, from origin: ContinuousClock.Instant)

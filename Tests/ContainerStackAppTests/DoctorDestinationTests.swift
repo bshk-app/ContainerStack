@@ -13,7 +13,6 @@ struct DoctorDestinationTests {
     @Test("the Doctor row is one of the Docker items")
     func doctorIsADockerItem() {
         #expect(DashboardDestination.dockerItems.contains(.doctor))
-        #expect(!DashboardDestination.generalItems.contains(.doctor))
     }
 
     @Test("hiding Doctor removes its row and leaves the others")

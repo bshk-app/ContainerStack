@@ -50,6 +50,7 @@ extension RuntimeViewModel {
         }
         if origin == .user { manualLifecycleRevision &+= 1 }
         isStopping = lifecycle.latest.isStop
+        syncDashboardRuntime()
         return turn
     }
 
@@ -70,17 +71,27 @@ extension RuntimeViewModel {
 
         // A request superseded before its task got here never begins: its first writes would land
         // over the request that superseded it.
+        let priorStackRefresh = stackRefreshRevision
+        let priorContainerPublication = publishedListStarts[.containers, default: 0]
         let succeeded =
             lifecycle.isCurrent(token)
             ? await perform(operation, token: token, clusterPreflight: clusterPreflight) : false
 
         let outcome: RuntimeOperationOutcome = lifecycle.isCurrent(token) ? .completed(succeeded) : .superseded
+        if outcome != .superseded, !lifecycle.latest.isStop, runtimeState.isHealthy,
+            stackRefreshRevision == priorStackRefresh,
+            dashboardInventoryEpochs[.containers] == inventoryEpoch,
+            publishedListStarts[.containers, default: 0] > priorContainerPublication
+        {
+            stackRefreshRevision &+= 1
+        }
         if let next = lifecycle.finish(token) {
             lifecycleTickets.removeValue(forKey: next)?.settle(runs: true)
         } else {
             settle()
         }
         isStopping = lifecycle.latest.isStop
+        syncDashboardRuntime()
         return outcome
     }
 
@@ -374,6 +385,10 @@ extension RuntimeViewModel {
             // `container system stop` itself is not interrupted: this is where a superseded
             // restart ends.
             guard lifecycle.isCurrent(token) else { return false }
+            if !bridgeOnly, case .run(_, let arguments) = step, arguments == ["system", "stop"] {
+                clearInventoryForStop()
+                applyState(socketResponds: false)
+            }
         }
 
         // Only the LaunchAgent's restart launches nothing itself, so only it waits here.

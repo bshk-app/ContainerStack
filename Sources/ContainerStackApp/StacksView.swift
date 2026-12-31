@@ -84,7 +84,8 @@ struct StacksView: View {
                 newStackDirectory = nil
             }
         }
-        .task {
+        .task(id: model.stackRefreshRevision) {
+            guard model.isHealthy, model.dashboardInventoryEpochs[.containers] == model.inventoryEpoch else { return }
             await model.refreshStacks()
         }
     }

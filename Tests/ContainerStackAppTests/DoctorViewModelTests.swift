@@ -203,10 +203,7 @@ struct DoctorViewModelWiringTests {
             processTable: .output("")
         )
         let runner = DiagnosticRunner(
-            client: DockerAPIClient(
-                socketPath: "/nonexistent/containerstack-doctor.sock",
-                retryPolicy: DockerRetryPolicy(maxAttempts: 1)
-            ),
+            client: DockerAPIClient(transport: GatedDockerTransport(answers: [:])),
             probe: probe,
             socketPath: "/nonexistent/containerstack-doctor.sock",
             bridgePath: "/nonexistent/socktainer",
@@ -218,7 +215,10 @@ struct DoctorViewModelWiringTests {
         model.appeared()
         await model.inFlight?.value
 
-        #expect(model.report?.checks.map(\.id) == CheckID.allCases.filter(CheckID.uiSet.contains))
+        let expected: [CheckID] = [
+            .foreignBridge, .appRoot, .socket, .versions, .routes, .dockerContext, .sharedRuntimes, .clusters,
+        ]
+        #expect(model.report?.checks.map(\.id) == expected)
     }
 
     // T-018: without these the context row is amber on every run; the runner cannot spawn for

@@ -37,6 +37,56 @@ struct ComposeProjectDiscoveryTests {
         )
     }
 
+    @Test(arguments: [false, true])
+    func relativeProjectKeepsTheMemberWithAWorkingDirectory(reverse: Bool) throws {
+        let data = Data(
+            #"""
+            [{"Id":"1","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"compose.yaml","com.docker.compose.project.working_dir":"/b"}},
+             {"Id":"2","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"compose.yaml"}}]
+            """#.utf8)
+        let members = try JSONDecoder().decode([DockerContainerSummary].self, from: data)
+        let project = try #require(
+            ComposeProjectDiscovery.discover(from: reverse ? Array(members.reversed()) : members).first)
+        #expect(ComposeProjectDiscovery.stack(for: project)?.fileURL.path == "/b/compose.yaml")
+    }
+
+    @Test(arguments: [false, true])
+    func discoveredConfigKeepsLabelsFromOneMember(containsEmptyLabel: Bool) throws {
+        let second = containsEmptyLabel ? "   " : "y.yaml"
+        let data = Data(
+            #"""
+            [{"Id":"1","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"x.yaml","com.docker.compose.project.working_dir":"/b"}},
+             {"Id":"2","Labels":{"com.docker.compose.project":"demo",
+              "com.docker.compose.project.config_files":"\#(second)","com.docker.compose.project.working_dir":"/a"}}]
+            """#.utf8)
+        let containers = try JSONDecoder().decode([DockerContainerSummary].self, from: data)
+        let project = try #require(ComposeProjectDiscovery.discover(from: containers).first)
+        let stack = try #require(ComposeProjectDiscovery.stack(for: project))
+        #expect(stack.fileURL.path == "/b/x.yaml")
+    }
+
+    @Test func conflictingConfigLabelsKeepTheStackIDWhenMembersAreRecreated() throws {
+        func stack(front: String, back: String) throws -> ComposeStack {
+            let payload = #"""
+                [{"Id":"\#(front)","Names":["/front"],"Labels":{
+                  "com.docker.compose.project":"demo","com.docker.compose.project.config_files":"/fixture/front.yaml"}},
+                 {"Id":"\#(back)","Names":["/back"],"Labels":{
+                  "com.docker.compose.project":"demo","com.docker.compose.project.config_files":"/fixture/back.yaml"}}]
+                """#
+            let containers = try JSONDecoder().decode([DockerContainerSummary].self, from: Data(payload.utf8))
+            let project = try #require(ComposeProjectDiscovery.discover(from: containers).first)
+            return try #require(ComposeProjectDiscovery.stack(for: project))
+        }
+        let before = try stack(front: "a1", back: "z1")
+        let recreated = try stack(front: "z2", back: "a2")
+        #expect(before.id == recreated.id)
+        #expect(before.fileURL.lastPathComponent == "back.yaml")
+        #expect(recreated.fileURL.lastPathComponent == "back.yaml")
+    }
+
     @Test("containers of one project become one project, with its services and paths")
     func groupsByProject() {
         let projects = ComposeProjectDiscovery.discover(from: [

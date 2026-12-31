@@ -63,6 +63,166 @@ struct DashboardSamplerTests {
         )
     }
 
+    @Test func hiddenTargetChurnKeepsRecentMeasuredCPUHistoryAndOneGap() async throws {
+        let clock = DashboardTestClock()
+        let start = clock.now
+        let vm = Self.vm("worker")
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { Self.stats($0, at: (clock.now - start).secondsAsDouble) })
+        await sampler.configure(runtime: "runtime", visible: true, targets: [vm])
+        _ = try #require(await sampler.sample())
+        for _ in 1...4 {
+            clock.advance(5)
+            _ = try #require(await sampler.sample())
+        }
+        let measured = await sampler.history.filter { $0.cores != nil }
+        #expect(measured.count == 4)
+        clock.advance(1)
+        await sampler.configure(runtime: "runtime", visible: false, targets: [vm])
+        for index in 0..<100 {
+            clock.advance(index % 5 < 2 ? 3 : 2)
+            await sampler.configure(runtime: "runtime", visible: false, targets: [Self.vm("worker-\(index)")])
+        }
+        await sampler.configure(runtime: "runtime", visible: true, targets: [vm])
+        let history = await sampler.history
+        #expect(history.filter { $0.cores != nil } == measured)
+        #expect(history.filter { $0.time > measured.last?.time ?? start }.map(\.cores) == [nil])
+    }
+
+    @Test func visibleTargetChurnKeepsTheFirstMeasurementAt295Seconds() async throws {
+        let clock = DashboardTestClock()
+        let start = clock.now
+        let vms = (0...60).map { Self.vm("worker-\($0)") }
+        var targets = Set(vms)
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { Self.stats($0, at: (clock.now - start).secondsAsDouble) })
+        await sampler.configure(runtime: "runtime", visible: true, targets: targets)
+        _ = try #require(await sampler.sample())
+        clock.advance(5)
+        let first = try #require(await sampler.sample())
+        let firstMeasured = try #require(first.history.last)
+        #expect(firstMeasured.cores != nil)
+        for vm in vms.dropLast(2) {
+            clock.advance(1)
+            targets.remove(vm)
+            await sampler.configure(runtime: "runtime", visible: true, targets: targets)
+            clock.advance(4)
+            _ = try #require(await sampler.sample())
+        }
+        #expect(clock.now - firstMeasured.time == .seconds(295))
+        let history = await sampler.history
+        #expect(history.contains(firstMeasured))
+        #expect(history.filter { $0.cores != nil }.count == 60)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func inFlightStatsReplyFollowsTheDiscoveredIdentity() async throws {
+        let clock = DashboardTestClock()
+        let requests = DashboardTestRequests()
+        let old = Self.vm("worker")
+        let known = Self.vm("worker", start: "A")
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { target in
+                await requests.hold(target, untilCount: 1)
+                return Self.stats(target, at: 0)
+            })
+        await sampler.configure(runtime: "runtime", visible: true, targets: [old])
+        let pending = Task { await sampler.sample() }
+        let watchdog = DispatchWorkItem { Task { await requests.release() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(25), execute: watchdog)
+        defer { watchdog.cancel() }
+        await requests.waitForPending(1)
+        #expect(await requests.counts[old.target] == 1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: [known])
+        await requests.release()
+        let round = try #require(await pending.value)
+        #expect(round.measurements[old] == nil)
+        #expect(round.measurements[known]?.stats?.memoryUsage == 100)
+        #expect(await requests.counts[known.target] == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func backoffFollowsDiscoveryAndClearsOnReplacement(replaced: Bool) async throws {
+        let clock = DashboardTestClock()
+        let start = clock.now
+        let requests = DashboardTestRequests()
+        let old = Self.vm("worker", start: replaced ? "A" : nil)
+        let new = Self.vm("worker", start: replaced ? "B" : "A")
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { target in
+                await requests.record(target)
+                if clock.now == start { throw UnixSocketError.timedOut }
+                return Self.stats(target, at: (clock.now - start).secondsAsDouble)
+            })
+        await sampler.configure(runtime: "runtime", visible: true, targets: [old])
+        let first = try #require(await sampler.sample())
+        #expect(first.measurements[old]?.retryAt == start + .seconds(10))
+        clock.advance(1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: [new])
+        clock.advance(4)
+        let next = try #require(await sampler.sample())
+        let measurement = try #require(next.measurements[new])
+        #expect(measurement.retryAt == (replaced ? nil : start + .seconds(10)))
+        #expect(measurement.stats?.memoryUsage == (replaced ? 100 : nil))
+        #expect(await requests.counts[new.target] == (replaced ? 2 : 1))
+        if !replaced {
+            clock.advance(5)
+            #expect(await sampler.sample()?.measurements[new]?.stats?.memoryUsage == 100)
+            #expect(await requests.counts[new.target] == 2)
+        }
+    }
+
+    @Test func firstTargetsDoNotInheritAnEmptyRoundDeadlineAndLaterJoinKeepsCadence() async throws {
+        let clock = DashboardTestClock()
+        let start = clock.now
+        let requests = DashboardTestRequests()
+        let vms = Set((1...6).map { Self.vm("worker-\($0)") })
+        let newcomer = Self.vm("new-worker")
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8,
+            request: { target in
+                await requests.record(target)
+                let elapsed = Int((clock.now - start).components.seconds)
+                return Self.stats(target, at: Double(elapsed), cpu: UInt64(elapsed) * 100_000_000)
+            })
+        await sampler.configure(runtime: "runtime", visible: true, targets: [])
+        #expect(await sampler.sample() == nil)
+        clock.advance(1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: vms)
+        let first = try #require(await sampler.sample())
+        #expect(first.measurements.count == 6)
+        #expect(first.measurements.values.allSatisfy { $0.stats != nil && $0.rates.cpuCores == nil })
+
+        clock.advance(2)
+        await sampler.configure(runtime: "runtime", visible: true, targets: vms.union([newcomer]))
+        #expect(await sampler.sample() == nil)
+        #expect(await requests.counts[newcomer.target] == nil)
+        clock.advance(3)
+        let next = try #require(await sampler.sample())
+        for vm in vms { #expect(next.measurements[vm]?.rates.cpuCores == 0.1) }
+        #expect(next.measurements[newcomer]?.stats != nil)
+        #expect(next.measurements[newcomer]?.rates.cpuCores == nil)
+    }
+
+    @Test func firstTargetAfterEmptySamplesBeforeTheOldDeadline() async throws {
+        let clock = DashboardTestClock()
+        let sampler = DashboardSampler(
+            now: { clock.now }, hostCPUCount: 8, request: { Self.stats($0, at: 0) })
+        let first = Self.vm("first")
+        await sampler.configure(runtime: "runtime", visible: true, targets: [first])
+        _ = try #require(await sampler.sample())
+        clock.advance(1)
+        await sampler.configure(runtime: "runtime", visible: true, targets: [])
+        let second = Self.vm("second")
+        await sampler.configure(runtime: "runtime", visible: true, targets: [second])
+        let round = try #require(await sampler.sample())
+        #expect(round.measurements[second]?.stats != nil)
+    }
+
     @Test
     func allTargetsTimeOutAndRecoverIndependentlyWithoutRetryStorm() async throws {
         let clock = DashboardTestClock()
@@ -257,7 +417,7 @@ struct DashboardSamplerTests {
     func visibilityRuntimeAndInventoryChangesDiscardStaleRepliesAndAgeHistory() async throws {
         let clock = DashboardTestClock()
         let requests = DashboardTestRequests()
-        let vm = Self.vm("churn")
+        let vm = Self.vm("churn", start: "original")
         let start = clock.now
         let sampler = DashboardSampler(
             now: { clock.now }, hostCPUCount: 8,
@@ -294,10 +454,8 @@ struct DashboardSamplerTests {
         clock.advance(301)
         #expect(await sampler.sample() == nil)
         await sampler.configure(runtime: "second", visible: true, targets: [])
-        let empty = try #require(await sampler.sample())
-        #expect(empty.measurements.isEmpty)
-        #expect(empty.history.count == 1)
-        #expect(empty.history.last?.cores == nil)
+        #expect(await sampler.sample() == nil)
+        #expect(await sampler.history.isEmpty)
         #expect(await requests.counts[vm.target] == 65)
     }
 }

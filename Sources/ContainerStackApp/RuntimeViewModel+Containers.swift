@@ -22,6 +22,7 @@ extension RuntimeViewModel {
             )
             containerOutput = result.output
             containerMessage = "\(image) exited with status \(result.exitCode)."
+            runResultWriteSequence = containerMessageWriteSequence
             await refreshContainers()
         } catch {
             containerMessage = "Container failed: \(error)"
@@ -67,38 +68,73 @@ extension RuntimeViewModel {
     /// `epoch` is the refresh's when a refresh calls this; called on its own, the fetch takes its own.
     func refreshImages(epoch: Int? = nil) async {
         let epoch = epoch ?? inventoryEpoch
+        let started = beginListRequest()
         do {
             let fetched = try await client.listImages()
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListSuccess(.images, epoch: epoch, started: started) else { return }
             images = fetched.filter { !$0.isRuntimeImage }
             imagesErrorMessage = nil
+            dashboardListCompleted(.images, epoch: epoch, ids: Set(images.map(\.id)), started: started)
         } catch {
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListFailure(.images, epoch: epoch, started: started) else { return }
             imagesErrorMessage = "Images could not be listed: \(error)"
+            dashboardListCompleted(
+                .images, epoch: epoch, ids: nil, started: started, failureMessage: imagesErrorMessage)
         }
     }
 
     func refreshContainers(epoch: Int? = nil) async {
         let epoch = epoch ?? inventoryEpoch
+        let started = beginListRequest()
         do {
             let fetched = try await client.listContainers(all: true)
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListSuccess(.containers, epoch: epoch, started: started) else { return }
+            let previousCompose = Self.composeContainerStates(containers)
             containers = fetched
             // The Stacks list is built from these: Compose labels every container it creates with its
             // project, working directory and config files, so a project started outside the app is
             // discoverable without a registry entry.
 
+            let firstListInEpoch = dashboardInventoryEpochs[.containers] != epoch
+            let previousProjects = discoveredProjects
             discoveredProjects = ComposeProjectDiscovery.discover(from: containers)
             containersErrorMessage = nil
+            dashboardListCompleted(.containers, epoch: epoch, ids: Set(containers.map(\.id)), started: started)
+            if runtimeState.isHealthy,
+                firstListInEpoch || discoveredStackIDs(previousProjects) != discoveredStackIDs(discoveredProjects)
+                    || previousCompose != Self.composeContainerStates(fetched)
+            {
+                stackRefreshRevision &+= 1
+            }
             if let selectedContainerID,
                 !containers.contains(where: { $0.id == selectedContainerID })
             {
                 self.selectedContainerID = nil
             }
         } catch {
-            guard inventoryEpochIsCurrent(epoch) else { return }
+            guard acceptListFailure(.containers, epoch: epoch, started: started) else { return }
             containersErrorMessage = "Containers could not be listed: \(error)"
+            dashboardListCompleted(
+                .containers, epoch: epoch, ids: nil, started: started, failureMessage: containersErrorMessage)
         }
+    }
+
+    private struct ComposeContainerState: Hashable {
+        let project: String
+        let id: String
+        let state: String?
+    }
+
+    private static func composeContainerStates(_ containers: [DockerContainerSummary]) -> Set<ComposeContainerState> {
+        Set(
+            containers.compactMap { container in
+                guard let project = container.composeProject, !project.isEmpty else { return nil }
+                return ComposeContainerState(project: project, id: container.id, state: container.state)
+            })
+    }
+
+    private func discoveredStackIDs(_ projects: [DiscoveredComposeProject]) -> Set<UUID> {
+        Set(ComposeProjectDiscovery.merge(registered: stacks, discovered: projects).map(\.id))
     }
 }
 

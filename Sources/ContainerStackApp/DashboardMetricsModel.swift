@@ -64,7 +64,6 @@ final class DashboardMetricsModel {
     private(set) var round: DashboardRound?
     private(set) var chartTime: ContinuousClock.Instant?
     private var retainedChartHistory: [DashboardCPUPoint] = []
-    private var chartHistoryCutoff: ContinuousClock.Instant?
     private(set) var sizes: [DashboardVM: DashboardMemory.Size] = [:]
     private var liveRoot: URL?
     private var requiredStatusStart: ContinuousClock.Instant?
@@ -116,11 +115,7 @@ final class DashboardMetricsModel {
 
     private(set) var targets: Set<DashboardVM> = []
 
-    var chartHistory: [DashboardCPUPoint] {
-        let history = round?.history ?? retainedChartHistory
-        guard let chartHistoryCutoff else { return history }
-        return history.filter { $0.time > chartHistoryCutoff }
-    }
+    var chartHistory: [DashboardCPUPoint] { round?.history ?? retainedChartHistory }
 
     var observedTargets: Set<DashboardVM> {
         inventory.consumers(builders: builders, host: displayHost, diskBytes: [:], guest: [:]).targets
@@ -201,7 +196,6 @@ final class DashboardMetricsModel {
         let changedSocket = previous.state.isHealthy != next.state.isHealthy
         let enteredForeignBridge = previous.canReadSocket && !next.canReadSocket && next.state.isHealthy
         if changedIdentity || changedSocket || enteredForeignBridge {
-            if changedIdentity && !isResourceDashboardVisible { discardChartHistory() }
             generation += 1
             hostTask?.cancel()
             hostTask = nil
@@ -210,7 +204,6 @@ final class DashboardMetricsModel {
             hasCurrentBuilders = false
             hasRetainedBuilders = false
             round = nil
-            retainedChartHistory = []
             initialSampling = isResourceDashboardVisible ? .status : .ready
             hasCurrentHost = false
             hasRetainedHost = false
@@ -262,19 +255,14 @@ final class DashboardMetricsModel {
 
     func receiveStatus(_ observation: DashboardRootReader.Observation) {
         let read = observation.read
-        guard read.executable == runtime.executable, read.generation == runtime.generation,
+        guard isResourceDashboardVisible, read.executable == runtime.executable, read.generation == runtime.generation,
             acceptedStatusStart.map({ read.startedAt > $0 }) ?? true,
             requiredStatusStart.map({ read.startedAt >= $0 }) ?? true
         else { return }
-        let root = observation.root.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        guard isResourceDashboardVisible else {
-            if root != liveRoot { discardChartHistory() }
-            return
-        }
         acceptedStatusStart = read.startedAt
         requiredStatusStart = nil
+        let root = observation.root.map { URL(fileURLWithPath: $0, isDirectory: true) }
         if root != liveRoot {
-            if initialSampling == .status && !retainedChartHistory.isEmpty { discardChartHistory() }
             let resetSampling = liveRoot != nil || initialSampling == .ready
             liveRoot = root
             if resetSampling {
@@ -540,11 +528,6 @@ final class DashboardMetricsModel {
         retainedChartHistory = chartHistory
         round = nil
         chartTime = nil
-    }
-
-    private func discardChartHistory() {
-        if !chartHistory.isEmpty { chartHistoryCutoff = sources.now() }
-        retainedChartHistory = []
     }
 }
 

@@ -11,8 +11,7 @@ struct DashboardSamplingInventoryTests {
     }
 
     @Test(arguments: OccupiedHistoryReturn.allCases)
-    func firstFrameWithTargetsRestoresOnlyRecentHistoryFromTheSameRuntime(scenario: OccupiedHistoryReturn) async throws
-    {
+    func returningDashboardPreservesRecentHistoryAcrossRuntimeChanges(scenario: OccupiedHistoryReturn) async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()
         let scans = StepGates()
@@ -33,8 +32,9 @@ struct DashboardSamplingInventoryTests {
         let measured = try #require(previous.used)
         #expect(previous.points.last?.cores == measured)
 
+        await clock.advance(1)
         model.setResourceDashboardVisible(false)
-        await clock.advance(scenario == .expired ? 301 : 150)
+        await clock.advance(scenario == .expired ? 301 : 149)
         if scenario == .changedRuntime {
             model.clearInventoryForStop()
             await transport.setContainerReplies([Self.worker])
@@ -51,11 +51,17 @@ struct DashboardSamplingInventoryTests {
         #expect(first.running.first?.used == nil)
         #expect(cpu.statusText == "Measuring")
         #expect(cpu.used == nil)
-        if scenario == .recent {
+        if scenario == .expired {
+            #expect(cpu.points.isEmpty)
+        } else {
             #expect(cpu.points.last?.cores == measured)
             #expect(cpu.points.last?.secondsAgo == 150)
-        } else {
-            #expect(cpu.points.isEmpty)
+        }
+        if scenario == .changedRuntime {
+            await scans.release("scan")
+            await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+            let points = try #require(metrics.presentation(runtime: .running).budgets?.cpu.points)
+            #expect(points.suffix(2).map(\.cores) == [measured, nil])
         }
     }
 

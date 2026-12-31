@@ -510,8 +510,8 @@ supply the measured values.
   breakdown's bars to its largest entry.
 - The first frame after a return with running targets shows the CPU chart points from before
   the hide, aged against the current time. Show “Measuring” for current CPU until a new
-  measurement is available. If the runtime identity or verified root changed while hidden,
-  clear the prior chart history.
+  measurement is available. A runtime transition while hidden preserves the prior chart
+  points. A gap separates them from new points.
 - Use window background, subtle tracks, hairlines and `groupHeaderBackground`. Add only
   `chartFill` (#338CED dark, #257DE0 light), `warning` (#FFC861, #8A5300) and `warningFill`
   (#E0A030, #C27800). Use chart fill at 46% dark and 42% light for file cache, 12% for chart

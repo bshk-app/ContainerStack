@@ -441,7 +441,16 @@ final class FakeRuntime {
             },
             endHelper: { process, _ in
                 process.terminate()
-                while process.isRunning { try? await Task.sleep(for: .milliseconds(10)) }
+                await Task {
+                    let deadline = ContinuousClock.now + .seconds(20)
+                    while process.isRunning {
+                        guard ContinuousClock.now < deadline else {
+                            Issue.record("The fixture helper did not exit within 20 seconds")
+                            return
+                        }
+                        try? await Task.sleep(for: .milliseconds(10))
+                    }
+                }.value
             },
             socketWaitTick: .milliseconds(1),
             agentRegistered: {

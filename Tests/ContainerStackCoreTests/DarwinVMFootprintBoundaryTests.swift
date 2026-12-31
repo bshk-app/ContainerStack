@@ -63,11 +63,12 @@ import Testing
         do {
             try await waitForExitWithoutReaping(pid)
         } catch {
-            await ProcessRunner.offCooperativePool {
-                if waitForChild(pid, options: WNOHANG) == 0 {
-                    _ = kill(pid, SIGKILL)
-                    _ = waitForChild(pid, options: 0)
-                }
+            if reapExitedChild(pid) == 0 {
+                _ = kill(pid, SIGKILL)
+                await Task {
+                    try? await waitForExitWithoutReaping(pid)
+                    #expect(reapExitedChild(pid) == pid)
+                }.value
             }
             throw error
         }
@@ -75,7 +76,7 @@ import Testing
         #expect(throws: VMFootprintReader.Failure.processGone) { try boundary.identity(pid) }
         #expect(throws: VMFootprintReader.Failure.processGone) { try boundary.executable(pid) }
         #expect(throws: VMFootprintReader.Failure.processGone) { try boundary.vnodeDescriptors(pid) }
-        let reaped = await ProcessRunner.offCooperativePool { waitForChild(pid, options: 0) }
+        let reaped = reapExitedChild(pid)
         try #require(reaped == pid)
         #expect(throws: VMFootprintReader.Failure.processGone) { try boundary.physicalFootprint(pid) }
         #expect(throws: VMFootprintReader.Failure.processGone) { try boundary.vnodePath(pid, descriptor: 0) }
@@ -106,10 +107,10 @@ import Testing
         throw POSIXError(.ETIMEDOUT)
     }
 
-    private func waitForChild(_ pid: pid_t, options: Int32) -> pid_t {
+    private func reapExitedChild(_ pid: pid_t) -> pid_t {
         var result: pid_t
         repeat {
-            result = waitpid(pid, nil, options)
+            result = waitpid(pid, nil, WNOHANG)
         } while result == -1 && errno == EINTR
         return result
     }

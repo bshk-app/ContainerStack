@@ -75,7 +75,11 @@ struct ClusterFileLockTests {
         await #expect(throws: CancellationError.self) { try await waiter.value }
         try gate.fileHandleForWriting.close()
         try await commands.writeConfig(name: "second")
-        await ProcessRunner.offCooperativePool { child.waitUntilExit() }
+        let exitDeadline = ContinuousClock.now + .seconds(20)
+        while child.isRunning {
+            try #require(ContinuousClock.now < exitDeadline, "The fixture child did not exit within 20 seconds")
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(child.terminationStatus == 0)
         #expect(try String(contentsOf: managed, encoding: .utf8) == "contexts:\n- name: first\n- name: second\n")
     }

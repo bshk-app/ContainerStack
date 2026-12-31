@@ -179,11 +179,12 @@ public enum ProcessRunner {
 
     static func runTerminatingDescendants(
         executablePath: String, arguments: [String], output: OutputMode,
-        environment: [String: String], timeout: Duration
+        environment: [String: String], timeout: Duration, beforeTimeoutWait: (@Sendable () -> Void)? = nil
     ) throws -> Result {
         try run(
             executablePath: executablePath, arguments: arguments, output: output, environment: environment,
-            timeout: timeout, registry: boundedChildren, terminateDescendantsOnTimeout: true)
+            timeout: timeout, registry: boundedChildren, terminateDescendantsOnTimeout: true,
+            beforeTimeoutWait: beforeTimeoutWait)
     }
 
     static func run(
@@ -196,6 +197,7 @@ public enum ProcessRunner {
         registry: BoundedChildren,
         deadline: Deadline? = nil,
         terminateDescendantsOnTimeout: Bool = false,
+        beforeTimeoutWait: (@Sendable () -> Void)? = nil,
         startDrain: (Drain, @escaping @Sendable () -> Void) -> Void = { startOnOwnThread($1) }
     ) throws -> Result {
         let process = Process()
@@ -271,6 +273,7 @@ public enum ProcessRunner {
         let ownedRoot =
             terminateDescendantsOnTimeout
             ? OwnedProcess(pid: process.processIdentifier, parent: getpid()) : nil
+        beforeTimeoutWait?()
         let timedOut = waitForExit(
             process, exited: exited, timeout: timeout, gracePeriod: gracePeriod, deadline: deadline,
             ownedRoot: ownedRoot)

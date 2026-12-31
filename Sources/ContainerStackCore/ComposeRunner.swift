@@ -36,6 +36,7 @@ public struct ComposeRunner: Sendable {
     /// has lost its XPC service, and an unbounded wait kept the stack busy for good (#101).
     let stopTimeout: Duration
     let readTimeout: Duration
+    var beforeReadDeadline: (@Sendable () -> Void)?
 
     public init(
         socketPath: String,
@@ -270,7 +271,7 @@ public struct ComposeRunner: Sendable {
             if terminateDescendants {
                 return try ProcessRunner.runTerminatingDescendants(
                     executablePath: executablePath, arguments: plan.arguments, output: output,
-                    environment: plan.environment, timeout: timeout)
+                    environment: plan.environment, timeout: timeout, beforeTimeoutWait: beforeReadDeadline)
             }
             return try ProcessRunner.run(
                 executablePath: executablePath, arguments: plan.arguments, output: output,

@@ -5,7 +5,7 @@ import Testing
 
 @testable import ContainerStackApp
 
-@MainActor
+@MainActor @Suite(.timeLimit(.minutes(1)))
 struct DashboardStatsAvailabilityTests {
     @Test func dashboardMeasuresUntilFirstContainerListOutcome() async throws {
         let clock = DashboardIntegrationClock()

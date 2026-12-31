@@ -109,9 +109,8 @@ public actor DashboardSampler {
         let socketChanged = self.socketAvailable != socketAvailable
         let lifecycleChanged = runtimeChanged || visibilityChanged || socketChanged
         let previous = Set(targets.keys)
-        let updated = DashboardVM.resolvingStartIdentities(in: inventory, previous: runtimeChanged ? [] : previous)
-        let retained = DashboardVM.retainedValues(targets, for: updated)
-        let inventoryChanged = retained.count != targets.count || retained.count != updated.count
+        let retained = DashboardVM.retainedValues(targets, for: inventory)
+        let inventoryChanged = retained.count != targets.count || retained.count != inventory.count
         self.runtime = runtime
         self.visible = visible
         self.socketAvailable = socketAvailable
@@ -123,9 +122,9 @@ public actor DashboardSampler {
             if runtimeChanged { targets.removeAll() } else { clearBaselines() }
         }
         if inventoryChanged || runtimeChanged { inventoryRevision += 1 }
-        if updated != previous || runtimeChanged {
-            targets = DashboardVM.retainedValues(targets, for: updated)
-            for vm in updated where targets[vm] == nil { targets[vm] = TargetState() }
+        if inventory != previous || runtimeChanged {
+            targets = DashboardVM.retainedValues(targets, for: inventory)
+            for vm in inventory where targets[vm] == nil { targets[vm] = TargetState() }
         }
         if lifecycleChanged || inventoryChanged {
             lastRoundID = nil

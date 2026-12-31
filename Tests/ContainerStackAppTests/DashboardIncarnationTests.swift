@@ -100,6 +100,51 @@ struct DashboardIncarnationTests {
         #expect(await transport.statsCount == 2)
     }
 
+    @Test(arguments: [false, true])
+    func rootlessRecoveryKeepsEachPublishedSampleAfterIdentityReset(fromForeign: Bool) async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(),
+            held: ["worker": .init(bytes: 64, startIdentity: "A")])
+        let worker = #"[{"Id":"docker-id-1","Names":["/worker"],"State":"running"}]"#
+        await transport.setReplyID("docker-id-1", for: "worker")
+        await transport.setContainerReplies([worker, worker])
+        await model.refreshContainers()
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue { metrics.round?.measurements.values.first?.stats != nil }
+        #expect(metrics.targets.first?.startIdentity == "A")
+
+        await clock.advance(1)
+        model.steps.systemStatus = { _ in "status stopped" }
+        if fromForeign {
+            model.applyState(socketResponds: true, foreignBridge: .init(socketPath: "/fixture/dashboard.sock"))
+        } else {
+            model.applyState(socketResponds: false)
+        }
+        _ = await model.systemStatusOutput()
+        #expect(metrics.host == nil)
+        model.applyState(socketResponds: true)
+        if fromForeign {
+            await awaitDashboardValue { metrics.round != nil }
+        } else {
+            await model.refreshContainers()
+            await awaitDashboardValue { metrics.round?.measurements.count == 1 }
+        }
+        let first = try #require(metrics.round)
+        #expect(metrics.targets.first?.startIdentity == nil)
+        #expect(first.measurements.values.first?.stats != nil)
+        #expect(metrics.presentation(runtime: .running).running.first?.used != nil)
+        let next = clock.now + .seconds(5)
+        await clock.waitForSleeper(at: next)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.id != first.id }
+        #expect(metrics.round?.cpuIsComplete == true)
+        #expect(metrics.presentation(runtime: .running).running.first?.displayedCPU != nil)
+    }
+
     private func host(_ root: URL, identity: String) -> DashboardHostMetrics {
         .init(
             root: root, held: ["worker": .init(bytes: 64, startIdentity: identity)],

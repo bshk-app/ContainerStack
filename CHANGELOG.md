@@ -12,6 +12,26 @@ PR. Those lines are commit subjects; rewrite them in the PR into what a user
 should read in an update panel. Notes jotted under `## [Unreleased]` between
 releases belong in that section — move them there while reviewing.
 
+## [0.17.0](https://github.com/bshk-app/ContainerStack/compare/v0.16.0...v0.17.0) (2027-01-01)
+
+The **Welcome** window has a new design, and the **Dashboard** keeps its panels when no VM runs.
+
+### Welcome
+
+- Each step has a figure with the controls below it, a note, and the location in the app.
+- **Doctor** uses all eight checks. Each check that does not pass has its own row with its repair or its cause.
+- **Docker context** shows which context `docker` uses.
+- To open the window, select **Help › Welcome to ContainerStack**. It does not open by itself after an update from 0.16.0.
+
+### Dashboard
+
+- When no VM runs, the CPU and memory panels show zero, and the disk panel shows the measured value. Before, a status line replaced the three panels.
+
+### Fixed
+
+- In the **Stacks** step of the Welcome window, **Up**, **Down** and **Restart** always apply to the stack that the step names. Before, the buttons could change to a different project after **Down**.
+- The top of the Welcome window does not change color when the pointer is on it.
+
 ## [0.16.0](https://github.com/bshk-app/ContainerStack/compare/v0.15.0...v0.16.0) (2026-12-31)
 
 **Dashboard** replaces **Overview** and opens when the app starts. It shows the CPU and the memory that the VMs of ContainerStack use, the disk space that ContainerStack uses, and which containers, stacks and clusters use them.

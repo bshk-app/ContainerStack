@@ -5,6 +5,7 @@ struct WelcomeView<Controls: View>: View {
     @ViewBuilder let controls: (WelcomeStep) -> Controls
     let openLocation: (WelcomeStep) -> Void
     let close: () -> Void
+    var scrollOverflow: ((CGFloat) -> Void)?
     @Environment(\.colorScheme) private var scheme
 
     private var theme: AppTheme { .resolve(scheme) }
@@ -38,7 +39,7 @@ struct WelcomeView<Controls: View>: View {
                 .font(.system(size: 14, weight: .semibold))
             }
             .accessibilityElement(children: .combine)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.top, 30)
             VStack(spacing: 2) {
                 ForEach(Array(session.policy.orderedSteps.enumerated()), id: \.element.id) { index, step in
@@ -48,7 +49,7 @@ struct WelcomeView<Controls: View>: View {
             Spacer(minLength: 12)
             Text("Open this again from Help › Welcome to ContainerStack.")
                 .font(.system(size: 11)).foregroundStyle(theme.textTertiary)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 22)
@@ -116,6 +117,11 @@ struct WelcomeView<Controls: View>: View {
                 .padding(.bottom, 10)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.height - geometry.containerSize.height
+            } action: { _, overflow in
+                scrollOverflow?(overflow)
+            }
             .id(step.id)
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -156,7 +162,7 @@ struct WelcomeView<Controls: View>: View {
             }
             .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
-        .controlSize(.small).padding(.horizontal, 22)
+        .controlSize(.small).padding(.horizontal, 20)
     }
 
     private func finish() {

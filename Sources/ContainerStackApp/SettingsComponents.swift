@@ -3,12 +3,13 @@ import SwiftUI
 /// Palette 1c: controls and notes share one surface, separated by one-point lines.
 struct SettingsRow<Content: View>: View {
     @Environment(\.appTheme) private var theme
+    var verticalPadding: CGFloat = 12
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12)
+            .padding(.vertical, verticalPadding)
             .overlay(alignment: .bottom) { theme.hairline.frame(height: 1) }
     }
 }

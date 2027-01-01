@@ -437,12 +437,10 @@ struct OverviewView: View {
     var body: some View {
         let state = model.dashboardMetrics.presentation(
             runtime: model.runtimeState, inventoryError: model.dashboardInventoryWarning)
-        let start: (() -> Void)? =
-            model.isHealthy || model.isStarting || model.isRestarting ? nil : { model.startRuntime() }
         ResourceDashboardView(
             state: state, search: search, activate: activate,
             reclaimSpace: model.busyResource == nil ? reclaimSpace : nil,
-            startRuntime: start, revealLog: { model.revealRuntimeLog() }, actionStrip: actionStrip
+            startRuntime: model.dashboardStartRuntime, revealLog: { model.revealRuntimeLog() }, actionStrip: actionStrip
         )
         .sheet(item: $presentedOutput) { output in
             OutputSheet(title: "Run Output", text: output.text) { presentedOutput = nil }
@@ -498,5 +496,11 @@ struct OverviewActionStrip: View {
                 .strokeBorder(theme.hairline)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+extension RuntimeViewModel {
+    var dashboardStartRuntime: (() -> Void)? {
+        isHealthy || isStarting || isRestarting ? nil : { self.startRuntime() }
     }
 }

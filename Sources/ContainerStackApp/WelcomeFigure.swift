@@ -27,6 +27,7 @@ enum WelcomeDockerContextDisplay: Equatable {
 
 struct WelcomeFigure: View {
     let step: WelcomeStep
+    let resources: ContainerResourceSettings
     var context = WelcomeDockerContextDisplay.unchecked
     var idleMinutes = BuilderIdleStop.defaultMinutes
     @Environment(\.appTheme) private var theme
@@ -38,13 +39,12 @@ struct WelcomeFigure: View {
             case "resources": resourceFigure
             case "builder": builderFigure
             case "stacks": stackFigure
-            case "doctor": doctorFigure
             case "cli": commandFigure
             default: sharedFigure
             }
         }
         .font(.system(size: 12))
-        .frame(maxWidth: .infinity, minHeight: 116)
+        .frame(maxWidth: .infinity, minHeight: step.id == "shared" ? 76 : 116)
         .padding(14)
         .background(theme.windowBackground)
         .accessibilityHidden(true)
@@ -52,26 +52,60 @@ struct WelcomeFigure: View {
     }
 
     private var socket: some View {
-        HStack(spacing: 8) {
-            tile("docker", detail: "docker compose", icon: .container)
-            connector(active: context != .unchecked)
-            tile("Docker context", detail: context.name, icon: .network)
-            connector(active: context.usesContainerStack)
-            VStack(spacing: 6) {
-                endpoint("ContainerStack", active: context.usesContainerStack)
-                endpoint(
-                    "Other context",
+        HStack(spacing: 0) {
+            socketTile("docker", detail: "docker compose", active: true, command: true)
+            Rectangle().fill(context == .unchecked ? theme.textTertiary : theme.chartFill)
+                .frame(width: 30, height: 2)
+            socketTile("Docker context", detail: context.name, active: context != .unchecked)
+            contextBranches
+            VStack(spacing: 18) {
+                socketTile(
+                    "ContainerStack", detail: contextDetail(for: .containerStack), active: context.usesContainerStack)
+                socketTile(
+                    "Other Docker context", detail: contextDetail(for: context, other: true),
                     active: context != .unchecked && !context.usesContainerStack)
             }
         }
     }
 
-    private func endpoint(_ title: String, active: Bool) -> some View {
-        Text(title)
-            .foregroundStyle(active ? theme.textPrimary : theme.textSecondary)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity)
-            .background(active ? theme.chartFill.opacity(0.14) : theme.cardBackground, in: .rect(cornerRadius: 7))
+    private func contextDetail(for selection: WelcomeDockerContextDisplay, other: Bool = false) -> String {
+        if context == .unchecked { return "Not checked yet" }
+        let current = other ? !context.usesContainerStack : context == selection
+        return current ? "Selected" : "Not selected"
+    }
+
+    private var contextBranches: some View {
+        Canvas { canvas, size in
+            for top in [true, false] {
+                let active = context != .unchecked && top == context.usesContainerStack
+                let start = size.height / 2 + (top ? -7 : 7)
+                let end = top ? 22.0 : size.height - 22
+                let path = Path { line in
+                    line.move(to: CGPoint(x: 0, y: start))
+                    line.addCurve(
+                        to: CGPoint(x: size.width, y: end),
+                        control1: CGPoint(x: size.width / 2, y: start),
+                        control2: CGPoint(x: size.width / 2, y: end))
+                }
+                canvas.stroke(
+                    path, with: .color(active ? theme.chartFill : theme.textTertiary),
+                    style: StrokeStyle(lineWidth: active ? 2 : 1.5, dash: active ? [] : [3, 4]))
+            }
+        }
+        .frame(width: 40, height: 106)
+    }
+
+    private func socketTile(_ title: String, detail: String, active: Bool, command: Bool = false) -> some View {
+        VStack(spacing: 4) {
+            Text(title).font(.system(size: 12, design: command ? .monospaced : .default)).fontWeight(.medium)
+            Text(detail).font(.system(size: 11, design: command ? .monospaced : .default))
+                .foregroundStyle(theme.textSecondary)
+        }
+        .foregroundStyle(active ? theme.textPrimary : theme.textSecondary)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(theme.cardBackground, in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.hairline) }
     }
 
     private func connector(active: Bool = true) -> some View {
@@ -82,10 +116,24 @@ struct WelcomeFigure: View {
 
     private var resourceFigure: some View {
         HStack(spacing: 10) {
-            tile("web", detail: "Default size", icon: .container)
-            tile("api", detail: "Default size", icon: .container)
-            tile("db · -m 1g", detail: "Own memory limit", icon: .container)
+            resourceTile("web", memory: "\(resources.memoryDescription), default")
+            resourceTile("api", memory: "\(resources.memoryDescription), default")
+            resourceTile("db  -m 1g", memory: "1 GiB, its own limit")
         }
+    }
+
+    private func resourceTile(_ name: String, memory: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("VM").foregroundStyle(theme.textSecondary)
+            Text(name).monospaced()
+                .frame(maxWidth: .infinity).padding(.vertical, 5)
+                .background(theme.chartFill.opacity(0.16), in: .rect(cornerRadius: 6))
+            Text("\(resources.cpus) CPUs")
+            Text(memory)
+        }
+        .padding(10)
+        .background(theme.cardBackground, in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.hairline) }
     }
 
     private var builderFigure: some View {
@@ -94,7 +142,7 @@ struct WelcomeFigure: View {
             GeometryReader { geometry in
                 let width = geometry.size.width
                 let height = geometry.size.height
-                Path { path in
+                let line = Path { path in
                     path.move(to: CGPoint(x: 0, y: height))
                     path.addQuadCurve(
                         to: CGPoint(x: width * 0.3, y: 8),
@@ -110,7 +158,21 @@ struct WelcomeFigure: View {
                         path.addLine(to: CGPoint(x: width, y: 8))
                     }
                 }
-                .stroke(theme.chartFill, lineWidth: 2)
+                Path { fill in
+                    fill.addPath(line)
+                    fill.addLine(to: CGPoint(x: width, y: height))
+                    fill.closeSubpath()
+                }
+                .fill(theme.chartFill.opacity(0.13))
+                Path { borders in
+                    for fraction in idleMinutes > 0 ? [0.3, 0.65, 0.79] : [0.3] {
+                        let position = width * fraction
+                        borders.move(to: CGPoint(x: position, y: 1))
+                        borders.addLine(to: CGPoint(x: position, y: height))
+                    }
+                }
+                .stroke(theme.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                line.stroke(theme.chartFill, lineWidth: 2)
             }
             .frame(height: 60)
             Hairline()
@@ -131,37 +193,50 @@ struct WelcomeFigure: View {
 
     private var stackFigure: some View {
         HStack(spacing: 12) {
-            tile("compose.yaml", detail: "services: web, api, db", icon: .scrollText)
+            terminalTile("compose.yaml", lines: ["services:", "  web:", "    ports: [\"8080:80\"]", "  api:", "  db:"])
             connector()
             VStack(spacing: 6) {
                 ForEach(["web", "api", "db"], id: \.self) { name in
                     HStack {
-                        LucideIcon(.container).frame(width: 13, height: 13)
+                        Circle().fill(theme.success).frame(width: 7, height: 7)
                         Text(name).monospaced()
                         Spacer()
+                        if name == "web" { Text("8080 → 80").foregroundStyle(theme.textSecondary) }
                     }
                     .padding(7)
                     .background(theme.cardBackground, in: .rect(cornerRadius: 6))
+                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(theme.hairline) }
                 }
             }
             .frame(maxWidth: .infinity)
         }
     }
 
-    private var doctorFigure: some View {
-        HStack(spacing: 8) {
-            tile("Runtime storage", icon: .hardDrive)
-            tile("Docker socket", icon: .network)
-            tile("Docker bridge", icon: .container)
-            tile("Docker context", icon: .layers)
+    private var commandFigure: some View {
+        HStack(spacing: 10) {
+            terminalTile(
+                "Terminal",
+                lines: [
+                    "$ cstack doctor", "Docker bridge: ours", "Docker socket: healthy", "API version: 1.51",
+                    "Engine: 28.5.2",
+                ])
+            terminalTile(
+                "Codex or Claude Code",
+                lines: [
+                    "› Start the database", "docker compose up -d db", "runs in ContainerStack",
+                ])
         }
     }
 
-    private var commandFigure: some View {
-        HStack(spacing: 10) {
-            tile("Terminal", detail: "$ cstack doctor", icon: .scrollText)
-            tile("Codex or Claude Code", detail: "docker compose up -d db", icon: .sparkles)
+    private func terminalTile(_ title: String, lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).foregroundStyle(theme.textSecondary)
+            Text(lines.joined(separator: "\n")).font(.system(size: 11, design: .monospaced))
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+        .background(theme.cardBackground, in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.hairline) }
     }
 
     private var sharedFigure: some View {
@@ -189,31 +264,20 @@ struct WelcomeFigure: View {
         }
     }
 
-    private func tile(_ title: String, detail: String? = nil, icon: Lucide) -> some View {
-        VStack(spacing: 8) {
-            LucideIcon(icon).frame(width: 20, height: 20).foregroundStyle(theme.chartFill)
-            Text(title).fontWeight(.medium)
-            if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(theme.textSecondary) }
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, minHeight: 82)
-        .padding(.horizontal, 4)
-        .background(theme.cardBackground, in: .rect(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.hairline) }
-    }
 }
 
 extension WelcomeStep {
     var icon: Lucide {
         switch id {
-        case "socket": .network
+        case "socket": .plug
         case "dashboard": .activity
         case "resources": .container
         case "builder": .package
         case "stacks": .layers
         case "doctor": .stethoscope
-        case "cli": .scrollText
-        default: .layers
+        case "cli": .terminal
+        case "shared": .boxes
+        default: .info
         }
     }
 }

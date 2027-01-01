@@ -4,6 +4,9 @@ import SwiftUI
 
 enum Lucide: String, Equatable, Sendable, CaseIterable {
     case activity
+    case boxes
+    case plug
+    case terminal
     case arrowRight = "arrow-right"
     case chevronDown = "chevron-down"
     case chevronRight = "chevron-right"

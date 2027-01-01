@@ -16,12 +16,14 @@ struct WelcomeControls: View {
     var body: some View {
         Group {
             if step.id == "dashboard" {
-                WelcomeDashboardBlock(readout: .init(model: model))
+                WelcomeDashboardBlock(readout: .init(model: model), startRuntime: model.dashboardStartRuntime)
             } else {
                 let context = WelcomeDockerContextDisplay(active: model.activeDockerContext)
                 VStack(spacing: 0) {
-                    WelcomeFigure(step: step, context: context, idleMinutes: idleMinutes)
-                    Hairline()
+                    if step.id != "doctor" {
+                        WelcomeFigure(step: step, resources: resources, context: context, idleMinutes: idleMinutes)
+                        Hairline()
+                    }
                     controlRows(context: context)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
@@ -33,7 +35,7 @@ struct WelcomeControls: View {
     }
 
     private func controlRows(context: WelcomeDockerContextDisplay) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: step.id == "shared" ? 6 : 8) {
             switch step.id {
             case "socket":
                 Group {
@@ -59,7 +61,6 @@ struct WelcomeControls: View {
                 .labeledContentStyle(WelcomeControlRow())
             case "resources":
                 resourceFields(resources)
-                Text(resources.memoryAllocationNote).font(.caption).foregroundStyle(.secondary)
                 WelcomeBridgeRestart(
                     model: model, resources: resources, shared: shared, initialProblem: initialRestartProblem)
             case "builder":
@@ -78,7 +79,7 @@ struct WelcomeControls: View {
             case "cli":
                 CommandLineAndAgentsView(commandLine: commandLine, agentSkill: skill)
             case "shared":
-                SharedRuntimeSettingsSection(settings: shared).controls
+                SharedRuntimeSettingsSection(settings: shared, rowPadding: 6).controls
                     .disabled(shared.document == nil)
                 if let problem = shared.problem ?? shared.bridgeProblem {
                     Text(problem).font(.caption).foregroundStyle(.red)
@@ -95,23 +96,18 @@ struct WelcomeControls: View {
     }
 
     private func resourceFields(_ settings: ContainerResourceSettings) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ResourceLimitFields(
-                cpus: Binding(get: { settings.cpus }, set: { settings.setCPUs($0) }),
-                memoryGiB: Binding(get: { settings.memoryGiB }, set: { settings.setMemoryGiB($0) }),
-                memoryDescription: settings.memoryDescription,
-                maximumCPUs: settings.maximumCPUs,
-                maximumMemoryGiB: settings.maximumMemoryGiB
-            )
-            .disabled(settings.problem != nil)
-            if let problem = settings.problem { Text(problem).font(.caption).foregroundStyle(.red) }
-        }
+        WelcomeResourceFields(settings: settings)
     }
 
     @ViewBuilder private var stackControls: some View {
         if let stack = model.allStacks.first {
+            let services = model.stackStatuses[stack.id] ?? []
             HStack {
-                Text(stack.name).fontWeight(.semibold)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(stack.name).fontWeight(.semibold)
+                    Text("\(services.count) services, \(services.count(where: \.isRunning)) running")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 0)
                 HStack {
                     Button("Up") { Task { await model.upStack(stack) } }
@@ -120,12 +116,15 @@ struct WelcomeControls: View {
                 }
                 .disabled(!model.canMutate || model.busyStackID != nil)
             }
-            ForEach(model.stackStatuses[stack.id] ?? [], id: \.name) { service in
-                HStack {
-                    Circle().fill(service.isRunning ? .green : .secondary).frame(width: 7, height: 7)
-                    Text(service.name)
-                    Spacer()
-                    Text(service.isRunning ? "Running" : "Stopped").foregroundStyle(.secondary)
+            Hairline()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 5) {
+                ForEach(services, id: \.name) { service in
+                    HStack(spacing: 6) {
+                        Circle().fill(service.isRunning ? .green : .secondary).frame(width: 7, height: 7)
+                        Text(service.name).lineLimit(1).truncationMode(.middle)
+                    }
+                    .accessibilityLabel("\(service.name), \(service.isRunning ? "Running" : "Stopped")")
+                    .help(service.name)
                 }
             }
             if let message = model.stackMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
@@ -185,40 +184,62 @@ private struct WelcomeBridgeRestart: View {
     }
 }
 
-private struct WelcomeDoctorControls: View {
+struct WelcomeDoctorControls: View {
     let doctor: DoctorViewModel
-    private let checks: [CheckID] = [.appRoot, .socket, .foreignBridge, .dockerContext]
+    private static let checks: [CheckID] = [.appRoot, .socket, .foreignBridge, .dockerContext]
+
+    static func summary(_ report: DiagnosticReport) -> String {
+        let results = checks.compactMap { report.check($0) }
+        if results.count == checks.count, results.allSatisfy({ $0.verdict == .ok }) {
+            return "All checks passed"
+        }
+        let repairs = results.count { $0.remedy != nil && ($0.verdict == .warning || $0.verdict == .failure) }
+        if repairs == 0 { return "Checks incomplete" }
+        return repairs == 1 ? "1 check needs a repair" : "\(repairs) checks need a repair"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let repair = doctor.repairInProgress {
-                Text(repair.progressTitle)
-            } else {
-                ForEach(checks, id: \.self) { id in
-                    let check = doctor.report?.check(id)
-                    HStack {
-                        Circle().fill(check?.verdict.tint ?? .secondary).frame(width: 7, height: 7)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(id.title).fontWeight(.medium)
-                            Text(check?.summary ?? "Not checked yet").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        if let check, let action = DoctorAction(check.remedy) {
-                            Button(action.title) { Task { await doctor.perform(action) } }
-                                .disabled(!doctor.canPerform(action))
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 7) {
+            header
+            if let failure = doctor.repairFailure {
+                Text(failure).font(.caption).foregroundStyle(.red)
+            }
+            if doctor.repairInProgress == nil {
+                ForEach(Self.checks, id: \.self) { id in
+                    Hairline()
+                    checkRow(id)
                 }
             }
-            HStack {
-                Text(doctor.statusLine).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Check again") { doctor.checkAgain() }
-                    .disabled(doctor.isRunning || doctor.repairInProgress != nil)
-            }
-            if let failure = doctor.repairFailure { Text(failure).font(.caption).foregroundStyle(.red) }
         }
         .onAppear { doctor.appeared() }
         .onDisappear { doctor.disappeared() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            let report = doctor.isRunning || doctor.repairInProgress != nil ? nil : doctor.report
+            Text(report.map(Self.summary) ?? doctor.statusLine).fontWeight(.semibold)
+            Spacer(minLength: 0)
+            if report != nil { Text(doctor.statusLine).font(.caption).foregroundStyle(.secondary) }
+            Button("Check again") { doctor.checkAgain() }
+                .disabled(doctor.isRunning || doctor.repairInProgress != nil)
+        }
+    }
+
+    private func checkRow(_ id: CheckID) -> some View {
+        let check = doctor.report?.check(id)
+        return HStack {
+            Circle().fill(check?.verdict.tint ?? .secondary).frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(id.title).fontWeight(.medium)
+                Text(check?.summary ?? "Not checked yet").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let check, let action = DoctorAction(check.remedy) {
+                Button(action.title) { Task { await doctor.perform(action) } }
+                    .disabled(!doctor.canPerform(action))
+            }
+        }
+        .padding(.vertical, 3)
     }
 }

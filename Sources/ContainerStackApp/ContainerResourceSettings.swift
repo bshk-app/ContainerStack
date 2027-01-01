@@ -20,7 +20,7 @@ final class ContainerResourceSettings {
     private let appRootCopy: URL
     let maximumCPUs: Int
     let maximumMemoryGiB: Int
-    private let hostMemoryBytes: Int64
+    let hostMemoryBytes: Int64
     /// What a key the file does not set means. For `[container]` ContainerStack writes it: all CPUs,
     /// and a quarter of host memory with a minimum of 2 GiB. For `[build]` it is Apple's default.
     private let defaultCPUs: Int

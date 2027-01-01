@@ -20,7 +20,7 @@ struct WelcomeView<Controls: View>: View {
             Hairline()
             footer.frame(height: 51)
         }
-        .frame(width: 760, height: 520)
+        .frame(width: 780, height: 580)
         .background(theme.windowBackground)
         .foregroundStyle(theme.textPrimary)
         .environment(\.appTheme, theme)
@@ -29,10 +29,18 @@ struct WelcomeView<Controls: View>: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("EXPLORE CONTAINERSTACK")
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.textTertiary)
-                .padding(.horizontal, 12)
-            VStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Welcome to")
+                    .font(.system(size: 12)).foregroundStyle(theme.textSecondary)
+                Text(
+                    session.policy.mode == .first ? "ContainerStack" : "ContainerStack \(session.policy.currentVersion)"
+                )
+                .font(.system(size: 14, weight: .semibold))
+            }
+            .accessibilityElement(children: .combine)
+            .padding(.horizontal, 8)
+            .padding(.top, 30)
+            VStack(spacing: 2) {
                 ForEach(Array(session.policy.orderedSteps.enumerated()), id: \.element.id) { index, step in
                     stepButton(step, number: index + 1)
                 }
@@ -51,17 +59,18 @@ struct WelcomeView<Controls: View>: View {
             session.select(step.id)
         } label: {
             HStack(spacing: 8) {
-                ZStack {
-                    Circle().strokeBorder(theme.hairline, lineWidth: 1)
-                    if session.visited.contains(step.id), session.selectedID != step.id {
-                        Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
-                    } else {
-                        Text(number.formatted()).font(.system(size: 10, weight: .medium))
-                    }
-                }.frame(width: 18, height: 18)
+                LucideIcon(step.icon)
+                    .frame(width: 15, height: 15)
+                    .foregroundStyle(session.selectedID == step.id ? theme.chartFill : theme.textSecondary)
+                    .accessibilityHidden(true)
                 Text(step.short).font(.system(size: 12)).lineLimit(1)
                 Spacer(minLength: 0)
-                if newIDs.contains(step.id) { newBadge("New") }
+                if newIDs.contains(step.id) {
+                    newBadge("New")
+                } else if session.visited.contains(step.id), session.selectedID != step.id {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary).accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(session.selectedID == step.id ? theme.subtleFill : .clear, in: .rect(cornerRadius: 7))
@@ -73,36 +82,54 @@ struct WelcomeView<Controls: View>: View {
     }
 
     private var detail: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                controls(session.selected)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(theme.cardBackground, in: .rect(cornerRadius: 10))
-                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(theme.hairline, lineWidth: 1) }
-                    .id(session.selectedID)
-                if newIDs.contains(session.selectedID) {
-                    newBadge("New in \(session.selected.release)")
+        let step = session.selected
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(step.title).font(.system(size: 20, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    if newIDs.contains(step.id) { newBadge("New in \(step.release)") }
                 }
-                Text(session.selected.title).font(.system(size: 19, weight: .semibold))
-                Text(session.selected.body)
+                Text(step.body)
                     .font(.system(size: 13)).foregroundStyle(theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("Where").font(.system(size: 11)).foregroundStyle(theme.textTertiary)
-                        Text(session.selected.location).font(.system(size: 12, weight: .medium))
-                        Spacer(minLength: 0)
-                        Button(session.selected.action) { openLocation(session.selected) }
-                            .buttonStyle(.link).font(.system(size: 12))
-                    }
-                    Text(session.selected.alternative)
-                        .font(.system(size: 11.5)).foregroundStyle(theme.textTertiary)
+                    .lineLimit(2, reservesSpace: true)
+                    .accessibilityLabel(step.body)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 28)
+            .padding(.bottom, 16)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    controls(step)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(theme.cardBackground, in: .rect(cornerRadius: 10))
+                        .clipShape(.rect(cornerRadius: 10))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10).strokeBorder(theme.hairline)
+                                .allowsHitTesting(false)
+                        }
+                    Text(step.alternative)
+                        .font(.system(size: 12)).foregroundStyle(theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.bottom, 10)
             }
-            .padding(.horizontal, 26).padding(.vertical, 22)
+            .scrollBounceBehavior(.basedOnSize)
+            .id(step.id)
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Where").foregroundStyle(theme.textSecondary)
+                Text(step.location).fontWeight(.medium)
+                Spacer(minLength: 0)
+                Button(step.action) { openLocation(step) }
+                    .buttonStyle(.bordered)
+            }
+            .font(.system(size: 12))
+            .controlSize(.small)
+            .padding(.vertical, 12)
         }
+        .padding(.horizontal, 28)
     }
 
     private func newBadge(_ title: String) -> some View {
@@ -118,7 +145,6 @@ struct WelcomeView<Controls: View>: View {
             Spacer()
             Text("\(session.index + 1) of \(session.policy.orderedSteps.count)")
                 .font(.system(size: 11).monospacedDigit()).foregroundStyle(theme.textTertiary)
-            Spacer()
             Button("Back") { session.select(session.policy.orderedSteps[session.index - 1].id) }
                 .disabled(session.index == 0)
             Button(session.index == session.policy.orderedSteps.count - 1 ? "Done" : "Next") {

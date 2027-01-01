@@ -10,31 +10,64 @@ struct WelcomeControls: View {
     let commandLine: CommandLineSettings
     let skill: AgentSkillSettings
     let doctor: DoctorViewModel
+    var initialRestartProblem: String?
     @AppStorage(BuilderIdleStop.minutesKey) private var idleMinutes = BuilderIdleStop.defaultMinutes
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Group {
+            if step.id == "dashboard" {
+                WelcomeDashboardBlock(readout: .init(model: model))
+            } else {
+                let context = WelcomeDockerContextDisplay(active: model.activeDockerContext)
+                VStack(spacing: 0) {
+                    WelcomeFigure(step: step, context: context, idleMinutes: idleMinutes)
+                    Hairline()
+                    controlRows(context: context)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                }
+            }
+        }
+        .font(.system(size: 12))
+        .controlSize(.small)
+        .labeledContentStyle(WelcomeControlRow())
+    }
+
+    private func controlRows(context: WelcomeDockerContextDisplay) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             switch step.id {
             case "socket":
+                LabeledContent("Context in use") {
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(
+                                context == .unchecked ? Color.secondary : context.usesContainerStack ? .green : .orange
+                            )
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+                        Text(context.name).monospaced()
+                    }
+                }
+                Hairline()
                 LabeledContent("Socket") { Text("~/.containerstack/docker.sock").monospaced() }
                 LabeledContent("ContainerStack context") { Text("containerstack").monospaced() }
-                HStack {
-                    Circle().fill(model.isDockerContextActive ? .green : .orange).frame(width: 7, height: 7)
-                    LabeledContent("Context in use", value: model.activeDockerContext ?? "Not checked yet")
-                }
-            case "dashboard":
-                WelcomeDashboardCard(readout: .init(model: model))
+                LabeledContent("Or set") { Text("DOCKER_HOST=unix://$HOME/.containerstack/docker.sock").monospaced() }
             case "resources":
                 resourceFields(resources)
                 Text(resources.memoryAllocationNote).font(.caption).foregroundStyle(.secondary)
-                WelcomeBridgeRestart(model: model, resources: resources, shared: shared)
+                WelcomeBridgeRestart(
+                    model: model, resources: resources, shared: shared, initialProblem: initialRestartProblem)
             case "builder":
-                resourceFields(builder)
-                Picker("Stop when idle for", selection: $idleMinutes) {
-                    ForEach(BuilderIdleStop.choices, id: \.self) { minutes in
-                        Text(minutes == 0 ? "Never" : "\(minutes) minutes").tag(minutes)
+                LabeledContent("Stop when idle for") {
+                    Picker("Stop when idle for", selection: $idleMinutes) {
+                        ForEach(BuilderIdleStop.choices, id: \.self) { minutes in
+                            Text(minutes == 0 ? "Never" : "\(minutes) minutes").tag(minutes)
+                        }
                     }
+                    .labelsHidden()
+                    .fixedSize()
                 }
+                resourceFields(builder)
                 WelcomeBridgeRestart(model: model, resources: builder, shared: shared)
             case "cli":
                 CommandLineAndAgentsView(commandLine: commandLine, agentSkill: skill)
@@ -53,8 +86,6 @@ struct WelcomeControls: View {
                 EmptyView()
             }
         }
-        .font(.system(size: 12))
-        .controlSize(.small)
     }
 
     private func resourceFields(_ settings: ContainerResourceSettings) -> some View {
@@ -73,7 +104,16 @@ struct WelcomeControls: View {
 
     @ViewBuilder private var stackControls: some View {
         if let stack = model.allStacks.first {
-            Text(stack.name).fontWeight(.semibold)
+            HStack {
+                Text(stack.name).fontWeight(.semibold)
+                Spacer(minLength: 0)
+                HStack {
+                    Button("Up") { Task { await model.upStack(stack) } }
+                    Button("Down") { Task { await model.downStack(stack, removeVolumes: false) } }
+                    Button("Restart") { Task { await model.restartStack(stack) } }
+                }
+                .disabled(!model.canMutate || model.busyStackID != nil)
+            }
             ForEach(model.stackStatuses[stack.id] ?? [], id: \.name) { service in
                 HStack {
                     Circle().fill(service.isRunning ? .green : .secondary).frame(width: 7, height: 7)
@@ -82,17 +122,21 @@ struct WelcomeControls: View {
                     Text(service.isRunning ? "Running" : "Stopped").foregroundStyle(.secondary)
                 }
             }
-            HStack {
-                Button("Up") { Task { await model.upStack(stack) } }
-                Button("Down") { Task { await model.downStack(stack, removeVolumes: false) } }
-                Button("Restart") { Task { await model.restartStack(stack) } }
-            }
-            .disabled(!model.canMutate || model.busyStackID != nil)
             if let message = model.stackMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
         } else {
             Text("No stacks yet").fontWeight(.medium)
             Text("Add an existing compose file or create a stack from the sidebar.")
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct WelcomeControlRow: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            configuration.label
+            Spacer(minLength: 0)
+            configuration.content.multilineTextAlignment(.trailing)
         }
     }
 }
@@ -103,20 +147,33 @@ private struct WelcomeBridgeRestart: View {
     let shared: SharedRuntimeSettings
     @State private var problem: String?
 
+    init(
+        model: RuntimeViewModel, resources: ContainerResourceSettings, shared: SharedRuntimeSettings,
+        initialProblem: String? = nil
+    ) {
+        self.model = model
+        self.resources = resources
+        self.shared = shared
+        _problem = State(initialValue: initialProblem)
+    }
+
     var body: some View {
         if resources.awaitsBridgeRestart || shared.awaitsBridgeRestart {
-            Text("Saved. Restart Docker Bridge to apply changes. Running containers keep their size.")
-                .font(.caption).foregroundStyle(.secondary)
-            Button("Restart Docker Bridge") {
-                Task {
-                    shared.beginBridgeRestart()
-                    problem =
-                        await model.restartBridge() ? nil : model.runtimeFailure ?? "Docker bridge restart failed."
-                    resources.reload()
-                    shared.reload()
+            HStack(spacing: 12) {
+                Text("Saved. Restart Docker Bridge to apply changes. Running containers keep their size.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button("Restart Docker Bridge") {
+                    Task {
+                        shared.beginBridgeRestart()
+                        problem =
+                            await model.restartBridge() ? nil : model.runtimeFailure ?? "Docker bridge restart failed."
+                        resources.reload()
+                        shared.reload()
+                    }
                 }
+                .disabled(!model.canRestartRuntime || resources.problem != nil)
             }
-            .disabled(!model.canRestartRuntime || resources.problem != nil)
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
         }
     }

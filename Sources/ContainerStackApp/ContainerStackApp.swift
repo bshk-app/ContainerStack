@@ -49,7 +49,9 @@ struct ContainerStackApp: App {
                 session: welcome, model: model, resources: resourceSettings, builder: builderSettings,
                 shared: sharedRuntimeSettings, commandLine: commandLine, skill: agentSkill)
         }
-        .defaultSize(width: 760, height: 520)
+        .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
+        .defaultSize(width: 780, height: 580)
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
 

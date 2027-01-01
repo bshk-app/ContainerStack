@@ -64,37 +64,204 @@ struct WelcomeRenderTests {
             }
         }
 
-        if ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] != nil {
-            defaults.set("0.15.0", forKey: WelcomeSession.lastVersionKey)
-            let session = WelcomeSession(defaults: defaults, version: "0.16.0")
-            for frame in [ResourceDashboardFixture.busy, .idle] {
-                let view = WelcomeView(session: session) { _ in
-                    WelcomeDashboardCard(readout: .init(state: frame.state, visible: true))
-                } openLocation: { _ in
-                } close: {
-                }
-                try await capture(
-                    view, defaults: defaults, scheme: .light, name: "update-light-dashboard-\(frame.rawValue)")
-            }
-        }
     }
 
     private func capture(_ view: some View, defaults: UserDefaults, scheme: ColorScheme, name: String) async throws {
         await nextOffscreenRenderTurn()
         let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).defaultAppStorage(defaults))
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: 760, height: 520)
+        host.frame = NSRect(x: 0, y: 0, width: 780, height: 580)
         host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(bitmap.pixelsWide >= 760)
-        #expect(bitmap.pixelsHigh >= 520)
+        #expect(bitmap.pixelsWide >= 780)
+        #expect(bitmap.pixelsHigh >= 580)
         #expect(data.count > 5_000)
         if let output = ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] {
             let directory = URL(filePath: output, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: directory.appending(path: "\(name).png"))
         }
+    }
+}
+
+extension WelcomeRenderTests {
+    @Test(.timeLimit(.minutes(3))) func rendersEveryWelcomeStateInBothThemes() async throws {
+        guard ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] != nil else { return }
+        _ = NSApplication.shared
+        let variants = [
+            ("socket", ["unchecked", "selected", "other"]),
+            ("dashboard", ["measuring", "busy", "idle", "hidden", "offline"]),
+            ("resources", ["default", "changed", "error"]),
+            ("builder", ["default", "changed"]),
+            ("stacks", ["registered", "empty"]),
+            ("doctor", ["healthy", "repair", "failed"]),
+            ("cli", ["missing", "installed", "other"]),
+            ("shared", ["off", "enabled", "error"]),
+        ]
+        for (step, states) in variants {
+            for state in states {
+                try await renderVariant(step: step, state: state)
+            }
+        }
+    }
+
+    private func renderVariant(step: String, state: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "welcome-state-\(UUID())")
+        let suite = "WelcomeState-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        defaults.set("0.15.0", forKey: WelcomeSession.lastVersionKey)
+        let session = WelcomeSession(defaults: defaults, version: "0.16.0")
+        session.select(step)
+        let fixtures = try await WelcomeRenderState(step: step, state: state, root: root, defaults: defaults)
+        for scheme in [ColorScheme.light, .dark] {
+            let view = WelcomeView(session: session) { selected in
+                if let dashboard = fixtures.dashboard {
+                    WelcomeDashboardBlock(readout: dashboard)
+                } else {
+                    WelcomeControls(
+                        step: selected, model: fixtures.model, resources: fixtures.resources, builder: fixtures.builder,
+                        shared: fixtures.shared, commandLine: fixtures.cli, skill: fixtures.skill,
+                        doctor: fixtures.doctor, initialRestartProblem: fixtures.restartProblem)
+                }
+            } openLocation: { _ in
+            } close: {
+            }
+            try await capture(view, defaults: defaults, scheme: scheme, name: "state-\(step)-\(state)-\(scheme)")
+        }
+    }
+}
+
+@MainActor private struct WelcomeRenderState {
+    let model = RuntimeViewModel(startsRuntime: false)
+    let resources: ContainerResourceSettings
+    let builder: ContainerResourceSettings
+    let shared: SharedRuntimeSettings
+    let cli: CommandLineSettings
+    let skill: AgentSkillSettings
+    let doctor: DoctorViewModel
+    let dashboard: WelcomeDashboardReadout?
+    let restartProblem: String?
+
+    init(step: String, state: String, root: URL, defaults: UserDefaults) async throws {
+        let config = root.appending(path: "config.toml")
+        let applied = root.appending(path: "applied.toml")
+        resources = ContainerResourceSettings(
+            defaults: defaults, userFile: config, appRootCopy: applied, processorCount: 10,
+            physicalMemory: 32 << 30)
+        builder = ContainerResourceSettings(
+            table: .build, defaults: defaults, userFile: config, appRootCopy: applied, processorCount: 10,
+            physicalMemory: 32 << 30)
+        shared = SharedRuntimeSettings(home: root)
+        cli = try Self.command(step == "cli" ? state : "missing", root: root)
+        defaults.set(step == "cli" && state == "installed", forKey: AgentSkillSettings.key)
+        skill = AgentSkillSettings(defaults: defaults, links: .init(source: root.appending(path: "skill"), home: root))
+        doctor = Self.doctor(state: state)
+        dashboard = step == "dashboard" ? Self.dashboard(state: state) : nil
+        restartProblem = step == "resources" && state == "error" ? "Docker bridge restart failed." : nil
+        switch (step, state) {
+        case ("socket", "selected"): model.activeDockerContext = "containerstack"
+        case ("socket", "other"): model.activeDockerContext = "desktop-linux"
+        case ("resources", "changed"), ("resources", "error"):
+            model.applyState(socketResponds: true)
+            resources.setCPUs(8)
+            #expect(resources.awaitsBridgeRestart)
+        case ("builder", "changed"):
+            model.applyState(socketResponds: true)
+            defaults.set(30, forKey: BuilderIdleStop.minutesKey)
+            builder.setCPUs(3)
+        case ("stacks", "registered"):
+            model.applyState(socketResponds: true)
+            let stack = ComposeStack(name: "shop", fileURL: root.appending(path: "compose.yaml"))
+            model.stacks = [stack]
+            model.stackStatuses[stack.id] = ["database", "redis", "web", "worker"].enumerated().map { index, name in
+                .init(
+                    name: name, state: index < 2 ? "running" : "exited", health: nil,
+                    publishedPorts: [], isRunning: index < 2)
+            }
+        case ("doctor", _):
+            doctor.appeared()
+            await awaitDashboardValue { doctor.report != nil && !doctor.isRunning }
+            if state == "failed" {
+                await doctor.perform(.repairDockerContext)
+                await awaitDashboardValue { doctor.report != nil && !doctor.isRunning }
+                #expect(doctor.repairFailure != nil)
+            }
+        case ("shared", "enabled"):
+            shared.bridgeStatus = .notRunning
+            shared.setEnabled(true, group: "mcp-catalog")
+        case ("shared", "error"):
+            try FileManager.default.createDirectory(
+                at: shared.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "{".write(to: shared.fileURL, atomically: true, encoding: .utf8)
+            shared.reload()
+        default: break
+        }
+    }
+
+    private static func dashboard(state: String) -> WelcomeDashboardReadout {
+        let fixture: ResourceDashboardFixture =
+            switch state {
+            case "offline": .offline
+            case "idle": .idle
+            case "measuring": .first
+            default: .busy
+            }
+        return .init(state: fixture.state, visible: state != "hidden")
+    }
+
+    private static func command(_ state: String, root: URL) throws -> CommandLineSettings {
+        let link = root.appending(path: "local/cstack")
+        let executable = root.appending(path: "ContainerStack.app/Contents/MacOS/cstack")
+        let competing = root.appending(path: "homebrew/cstack")
+        let target = state == "installed" ? executable : competing
+        if state != "missing" {
+            try FileManager.default.createDirectory(
+                at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: target)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
+        }
+        if state == "installed" {
+            try FileManager.default.createDirectory(
+                at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        }
+        let settings = CommandLineSettings(
+            command: .init(executable: executable, link: link),
+            path: { competing.deletingLastPathComponent().path + ":" + link.deletingLastPathComponent().path },
+            runAdministratorScript: { _ in
+                Issue.record("The render fixture must not run an administrator script")
+                return nil
+            })
+        if state == "other" {
+            settings.perform(.replace)
+            #expect(settings.problem != nil)
+        }
+        return settings
+    }
+
+    private static func doctor(state: String) -> DoctorViewModel {
+        let checks: [(CheckID, String)] = [
+            (.appRoot, "Container data directory is available"),
+            (.socket, "Healthy"),
+            (.foreignBridge, "Started by this app"),
+            (.dockerContext, "containerstack is in use"),
+        ]
+        let report = DiagnosticReport(
+            checks: checks.map { id, summary in
+                let failed = id == .dockerContext && state != "healthy"
+                return .init(
+                    id: id, verdict: failed ? .warning : .ok,
+                    summary: failed ? "The context points to another socket" : summary,
+                    detail: nil, remedy: failed ? .repairDockerContext : nil, duration: .zero)
+            },
+            ranAt: Date(timeIntervalSince1970: 0))
+        return DoctorViewModel(run: { report })
     }
 }

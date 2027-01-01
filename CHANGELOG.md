@@ -14,24 +14,23 @@ releases belong in that section — move them there while reviewing.
 
 ## [0.17.0](https://github.com/bshk-app/ContainerStack/compare/v0.16.0...v0.17.0) (2027-01-01)
 
+The **Welcome** window has a new design, and the **Dashboard** keeps its panels when no VM runs.
 
-### Added
+### Welcome
 
-* **dashboard:** keep resource panels when no VMs run ([9f2d4d0](https://github.com/bshk-app/ContainerStack/commit/9f2d4d023943d599d9b5b15e63a829c4ec029e80))
-* **dashboard:** keep the resource panels when no VMs run ([28b7567](https://github.com/bshk-app/ContainerStack/commit/28b75676a52ba92d00c91b12368c30e5eaeec048))
-* **welcome:** redesign the onboarding window ([5abcbb9](https://github.com/bshk-app/ContainerStack/commit/5abcbb9950b222043158e22010f94f95a8718098))
-* **welcome:** redesign the onboarding window ([72508b7](https://github.com/bshk-app/ContainerStack/commit/72508b70461d85b217c7a890514d86601c031e3f))
+- Each step has a figure with the controls below it, a note, and the location in the app.
+- **Doctor** uses all eight checks. Each check that does not pass has its own row with its repair or its cause.
+- **Docker context** shows which context `docker` uses.
+- To open the window, select **Help › Welcome to ContainerStack**. It does not open by itself after an update from 0.16.0.
 
+### Dashboard
+
+- When no VM runs, the CPU and memory panels show zero, and the disk panel shows the measured value. Before, a status line replaced the three panels.
 
 ### Fixed
 
-* **dashboard:** align confirmed idle with the spec ([019c282](https://github.com/bshk-app/ContainerStack/commit/019c28278b4fa0bc02fe209fda532fab1e00b9b0))
-* **dashboard:** align idle meters in the Welcome card ([e7cd762](https://github.com/bshk-app/ContainerStack/commit/e7cd762391915776c0ba3304f632794eda0767e9))
-* **dashboard:** keep the unused image count when idle ([d1bd733](https://github.com/bshk-app/ContainerStack/commit/d1bd7330f5aa117db5399f77406888317211402d))
-* **welcome:** keep stack targets and show diagnostic details ([9ee0b35](https://github.com/bshk-app/ContainerStack/commit/9ee0b35ffdea9ac85f358e440762c2f89af65a84))
-* **welcome:** keep stepper values beside their controls ([f9a7242](https://github.com/bshk-app/ContainerStack/commit/f9a7242b170c41e61bfeb3e809996be83ad3f3fa))
-* **welcome:** match the figures and controls to the mockup ([005b433](https://github.com/bshk-app/ContainerStack/commit/005b4336eb53c4984a381d0cde9a50af8b3fca80))
-* **welcome:** show Doctor checks that need attention ([46bb69a](https://github.com/bshk-app/ContainerStack/commit/46bb69ac2b02d3ba053075c53ef9c30d01882600))
+- In the **Stacks** step of the Welcome window, **Up**, **Down** and **Restart** always apply to the stack that the step names. Before, the buttons could change to a different project after **Down**.
+- The top of the Welcome window does not change color when the pointer is on it.
 
 ## [0.16.0](https://github.com/bshk-app/ContainerStack/compare/v0.15.0...v0.16.0) (2026-12-31)
 

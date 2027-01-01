@@ -30,28 +30,33 @@ struct WelcomeControls: View {
         }
         .font(.system(size: 12))
         .controlSize(.small)
-        .labeledContentStyle(WelcomeControlRow())
     }
 
     private func controlRows(context: WelcomeDockerContextDisplay) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             switch step.id {
             case "socket":
-                LabeledContent("Context in use") {
-                    HStack(spacing: 7) {
-                        Circle()
-                            .fill(
-                                context == .unchecked ? Color.secondary : context.usesContainerStack ? .green : .orange
-                            )
-                            .frame(width: 7, height: 7)
-                            .accessibilityHidden(true)
-                        Text(context.name).monospaced()
+                Group {
+                    LabeledContent("Context in use") {
+                        HStack(spacing: 7) {
+                            Circle()
+                                .fill(
+                                    context == .unchecked
+                                        ? Color.secondary : context.usesContainerStack ? .green : .orange
+                                )
+                                .frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                            Text(context.name).monospaced()
+                        }
+                    }
+                    Hairline()
+                    LabeledContent("Socket") { Text("~/.containerstack/docker.sock").monospaced() }
+                    LabeledContent("ContainerStack context") { Text("containerstack").monospaced() }
+                    LabeledContent("Or set") {
+                        Text("DOCKER_HOST=unix://$HOME/.containerstack/docker.sock").monospaced()
                     }
                 }
-                Hairline()
-                LabeledContent("Socket") { Text("~/.containerstack/docker.sock").monospaced() }
-                LabeledContent("ContainerStack context") { Text("containerstack").monospaced() }
-                LabeledContent("Or set") { Text("DOCKER_HOST=unix://$HOME/.containerstack/docker.sock").monospaced() }
+                .labeledContentStyle(WelcomeControlRow())
             case "resources":
                 resourceFields(resources)
                 Text(resources.memoryAllocationNote).font(.caption).foregroundStyle(.secondary)
@@ -67,6 +72,7 @@ struct WelcomeControls: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                .labeledContentStyle(WelcomeControlRow())
                 resourceFields(builder)
                 WelcomeBridgeRestart(model: model, resources: builder, shared: shared)
             case "cli":

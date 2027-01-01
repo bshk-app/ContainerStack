@@ -94,11 +94,12 @@ struct DashboardDiskItems: View {
     let items: [ResourceDashboardDisk.Item]
     let nameWidth: CGFloat
     let activate: (ResourceDashboardTarget) -> Void
+    var showsNotes = true
     @Environment(\.appTheme) private var theme
 
     var body: some View {
         let largest = Self.largestSize(in: items)
-        let showsNotes = items.contains { $0.note != nil }
+        let showsNotes = showsNotes && items.contains { $0.note != nil }
         VStack(spacing: 7) {
             ForEach(items) { item in
                 let help = [item.name, item.sizeText, item.note]

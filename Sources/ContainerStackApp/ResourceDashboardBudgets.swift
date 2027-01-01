@@ -155,8 +155,11 @@ struct ResourceDashboardBudgetBand: View {
             DashboardBudgetLabel(text: ResourceDashboardDisk.headlineTitle)
             DashboardBudgetNumber(readout: disk.headline)
             DashboardBudgetLabel(text: disk.coverage)
-            DashboardDiskItems(items: disk.kinds, nameWidth: 62, activate: activate)
+            DashboardDiskItems(items: disk.kinds, nameWidth: 62, activate: activate, showsNotes: !idle)
                 .padding(.top, 10)
+            if idle, let note = disk.kinds.first(where: { $0.target == .diskKind(.images) })?.note {
+                DashboardBudgetLabel(text: "Images: " + note)
+            }
             Spacer(minLength: 8)
             if let free = disk.freeText { DashboardBudgetLabel(text: free) }
         }

@@ -575,7 +575,8 @@ supply the measured values.
   last row leaves. If a new scan or builder list finds a VM, return to the busy layout.
   At launch and after a runtime change, wait for the first scan and builder list.
   Keep the CPU, memory and disk panels. Show zero CPU and zero held, used and configured
-  memory. Draw only the CPU samples already in the history. Put “No VMs are running” under
+  memory. Draw only the CPU samples already in the history. Keep the unused image count in
+  the disk panel. Put “No VMs are running” under
   Running, then show Disk with the unused and largest lists and the Reclaim Space action,
   followed by Stopped. If an unmatched VM exists, retain the normal Running layout with
   Other VMs.

@@ -11,6 +11,8 @@ extension DashboardMetricsModel {
         case .busy, .idle: showsBudget = true
         case .helpers, .offline: showsBudget = false
         }
+        let idle: Bool
+        if case .idle = layout { idle = true } else { idle = false }
         let canReclaim: Bool
         switch layout {
         case .idle, .helpers: canReclaim = runtime.allowsMutations
@@ -36,7 +38,7 @@ extension DashboardMetricsModel {
             showsBudget
             ? kinds.map { item in
                 var budget = item
-                budget.note = nil
+                if !idle || item.target != .diskKind(.images) { budget.note = nil }
                 return budget
             } : kinds
         result.breakdown = showsBudget ? unusedItems(accounting) : kinds

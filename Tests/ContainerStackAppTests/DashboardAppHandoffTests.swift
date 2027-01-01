@@ -262,7 +262,7 @@ struct DashboardAppHandoffTests {
         let inventory = metrics.inventory.forDiskCoverage
         let references = inventory.references(builders: metrics.builders, host: metrics.host)
         #expect(references.unusedImages(inventory.images) == nil)
-
+        #expect(metrics.presentation(runtime: .running).budgets != nil)
     }
 
     @Test func dashboardWarningOutlivesOlderSuccessfulContainerList() async {

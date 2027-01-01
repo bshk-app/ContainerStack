@@ -415,7 +415,7 @@ struct DashboardWiringTests {
         var imageNote: String? {
             switch self {
             case .busy, .legacyBusy: nil
-            case .idle: nil
+            case .idle: "1 of 1 unused"
             case .helpers: "1 of 2 unused"
             case .offline: "Unused unknown"
             }

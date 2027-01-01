@@ -3,6 +3,8 @@ import SwiftUI
 
 struct SharedRuntimeSettingsSection: View {
     let settings: SharedRuntimeSettings
+    var rowPadding: CGFloat = 12
+    var showsLastDivider = true
     @State private var confirmingReset = false
 
     var body: some View {
@@ -37,7 +39,7 @@ struct SharedRuntimeSettingsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             groupToggle("mcp-catalog", subtitle: "Images mcp/*")
             groupToggle("stdio-sessions", subtitle: "Plain docker run -i --rm sessions")
-            SettingsRow {
+            SettingsRow(verticalPadding: rowPadding, showsDivider: showsLastDivider) {
                 HStack {
                     Text("Stop when idle for")
                     Spacer()
@@ -61,7 +63,7 @@ struct SharedRuntimeSettingsSection: View {
     }
 
     private func groupToggle(_ name: String, subtitle: String) -> some View {
-        SettingsRow {
+        SettingsRow(verticalPadding: rowPadding) {
             HStack {
                 VStack(alignment: .leading) {
                     Text(name)

@@ -47,9 +47,14 @@ struct ContainerStackApp: App {
         Window("Welcome to ContainerStack", id: "welcome") {
             WelcomeWindowContent(
                 session: welcome, model: model, resources: resourceSettings, builder: builderSettings,
-                shared: sharedRuntimeSettings, commandLine: commandLine, skill: agentSkill)
+                shared: sharedRuntimeSettings, commandLine: commandLine, skill: agentSkill
+            )
+            .ignoresSafeArea(.container, edges: .top)
+            .frame(width: WelcomeWindowSize.width, height: WelcomeWindowSize.contentHeight)
         }
-        .defaultSize(width: 760, height: 520)
+        .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
+        .defaultSize(width: WelcomeWindowSize.width, height: WelcomeWindowSize.contentHeight)
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
 

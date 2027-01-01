@@ -6,6 +6,88 @@ import Testing
 struct WelcomePolicyTests {
     private let steps = WelcomeCatalog.steps
 
+    @Test func checkedContextWithoutANameIsUnknown() {
+        #expect(WelcomeDockerContextDisplay(active: nil, checked: false).name == "Not checked yet")
+        let unknown = WelcomeDockerContextDisplay(active: nil, checked: true)
+        #expect(unknown.name == "Unknown")
+        #expect(!unknown.usesContainerStack)
+    }
+
+    @Test(arguments: [
+        (nil as String?, "Not checked yet", false),
+        ("containerstack", "containerstack", true),
+        ("remote-dev", "remote-dev", false),
+    ])
+    func socketFigureUsesTheCheckedContext(active: String?, name: String, usesContainerStack: Bool) {
+        let context = WelcomeDockerContextDisplay(active: active)
+        #expect(context.name == name)
+        #expect(context.usesContainerStack == usesContainerStack)
+        #expect((context == .unchecked) == (active == nil))
+    }
+
+    private static let approvedCopy: [(String, String, String)] = [
+        (
+            "socket",
+            "Select the containerstack context, and docker and docker compose use ContainerStack. The DOCKER_HOST "
+                + "variable does the same for one terminal.",
+            "Use as Docker Context is off by default. When you turn it on, ContainerStack creates and selects the "
+                + "context. If you select another context later, ContainerStack keeps your choice. It does not replace "
+                + "/var/run/docker.sock, so other Docker apps keep working."
+        ),
+        (
+            "dashboard",
+            "It opens when the app starts and shows the CPU and the memory that the VMs use, and the disk space "
+                + "that ContainerStack uses.",
+            "The Dashboard starts measurements only while it is on screen. The first CPU value shows after about "
+                + "10 seconds."
+        ),
+        (
+            "resources",
+            "By default, Apple Container starts one VM per container. A container started with no CPU or memory limit "
+                + "gets the default size.",
+            "The default is all CPUs and a quarter of this Mac’s memory, minimum 2 GiB. Running containers keep "
+                + "their size."
+        ),
+        (
+            "builder",
+            "A builder VM keeps the memory it has used until it stops. ContainerStack stops idle builders, and "
+                + "the next build starts them again.",
+            "Idle stop applies to the image builder and buildx. New sizes apply the next time the image builder starts."
+        ),
+        (
+            "stacks",
+            "Add a compose file you have, or make a new one. The stack editor changes ports and volumes and runs "
+                + "Up, Down and Restart.",
+            "Containers groups its list by stack. Down removes containers and managed networks. Named volumes stay."
+        ),
+        (
+            "doctor",
+            "Doctor checks the runtime, the Docker socket and bridge, and the Docker context. A failed check "
+                + "shows its repair.",
+            "The runtime status and its actions are at the bottom of the sidebar."
+        ),
+        (
+            "cli",
+            "cstack checks and controls ContainerStack from Terminal. The skill tells Codex and Claude Code to "
+                + "use docker and cstack through ContainerStack.",
+            "Install asks for an administrator password. The skill has its own copy of cstack, so agents work "
+                + "without the command."
+        ),
+        (
+            "shared",
+            "Turn on a group, and each matching docker run -i --rm runs in one shared VM, not in a VM of its own.",
+            "Sessions of one group share one container, so they are one trust domain. A run with a TTY, mounts, "
+                + "ports or limits still gets its own VM."
+        ),
+    ]
+
+    @Test(arguments: approvedCopy)
+    func welcomeStepsUseApprovedLeadAndNote(id: String, lead: String, note: String) throws {
+        let step = try #require(steps.first { $0.id == id })
+        #expect(step.body == lead)
+        #expect(step.alternative == note)
+    }
+
     @Test(arguments: [
         ("dashboard", DashboardDestination.overview), ("doctor", .doctor), ("stacks", .stacks), ("socket", .overview),
     ])
@@ -21,6 +103,16 @@ struct WelcomePolicyTests {
         #expect(policy.orderedSteps.count == steps.count)
         #expect(WelcomePolicy(currentVersion: "0.16.0", lastVersion: "0.16.0").mode == nil)
         #expect(WelcomePolicy(currentVersion: "0.16.1", lastVersion: "0.16.0").mode == nil)
+    }
+
+    @MainActor @Test func dashboardUpdateSelectsTheNewStepInTheSession() throws {
+        let suite = "WelcomeDashboardUpdate-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("0.15.0", forKey: WelcomeSession.lastVersionKey)
+        let session = WelcomeSession(defaults: defaults, version: "0.16.0")
+        #expect(session.policy.newSteps.map(\.id) == ["dashboard"])
+        #expect(session.selected.id == "dashboard")
     }
 
     @Test func firstLaunchPlacesDashboardAfterSocketWithNoNewTag() {

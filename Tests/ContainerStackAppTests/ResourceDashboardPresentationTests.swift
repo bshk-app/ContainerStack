@@ -13,6 +13,9 @@ struct ResourceDashboardPresentationTests {
         #expect(ResourceDashboardFixture.helpers.state.sections == [.status, .helpers, .disk, .stopped])
         #expect(ResourceDashboardFixture.busy.state.disk.breakdownTitle == "Not in use")
         #expect(ResourceDashboardFixture.idle.state.disk.breakdownTitle == "Not in use")
+        #expect(
+            ResourceDashboardFixture.idle.state.disk.kinds.first { $0.target == .diskKind(.images) }?.note
+                == "8 of 17 unused")
         #expect(ResourceDashboardFixture.other.state.sections.contains(.running))
     }
 

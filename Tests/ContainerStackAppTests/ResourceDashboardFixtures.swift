@@ -387,7 +387,7 @@ enum ResourceDashboardFixture: String, CaseIterable {
                 target: .diskKind(.builders)),
             .init(
                 name: "Images", bytes: gb(14.5),
-                note: showsBudget ? nil : (stale ? "Unused unknown" : "8 of 17 unused"),
+                note: busy ? nil : (stale ? "Unused unknown" : "8 of 17 unused"),
                 target: .diskKind(.images)),
             .init(
                 name: "Containers", bytes: gb(busy ? 6.4 : 5.65),

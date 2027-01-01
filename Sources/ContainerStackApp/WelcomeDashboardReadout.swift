@@ -13,6 +13,7 @@ struct WelcomeDashboardReadout {
     private(set) var memoryFraction: Double?
     private(set) var diskFraction: Double?
     private(set) var isOffline = false
+    private(set) var isConfirmedIdle = false
 
     var cpu: String? { cpuNumber?.text }
     var memory: String? { memoryNumber?.text }
@@ -34,6 +35,7 @@ struct WelcomeDashboardReadout {
         case (.offline, _), (.helpers, true):
             status = state.strip?.title
         case (.idle(let budgets), true):
+            isConfirmedIdle = true
             status = state.strip?.title
             cpuBudget = budgets.cpu
             cpuNumber = .init(value: "0", suffix: budgets.cpu.headline.suffix)
@@ -69,6 +71,7 @@ struct WelcomeDashboardReadout {
 
 struct WelcomeDashboardCard: View {
     let readout: WelcomeDashboardReadout
+    private let idleMeterAreaHeight: CGFloat = 40
     @Environment(\.appTheme) private var theme
 
     var body: some View {
@@ -110,8 +113,11 @@ struct WelcomeDashboardCard: View {
                 numberLine(values, size: 19, annotationSize: 10, shortenSuffix: shortenSuffix)
             }
             Spacer(minLength: 4)
-            graphic()
-            if let detail { Text(detail).font(.caption).foregroundStyle(theme.textSecondary) }
+            VStack(alignment: .leading, spacing: 5) {
+                graphic()
+                if let detail { Text(detail).font(.caption).foregroundStyle(theme.textSecondary) }
+            }
+            .frame(minHeight: readout.isConfirmedIdle ? idleMeterAreaHeight : nil, alignment: .topLeading)
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

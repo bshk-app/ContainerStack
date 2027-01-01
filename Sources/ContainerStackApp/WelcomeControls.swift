@@ -166,17 +166,24 @@ struct WelcomeDoctorControls: View {
     }
 
     static func advice(for check: DiagnosticCheck) -> String? {
-        check.manualAdvice(excluding: nil)
+        if check.remedy == nil, needsAttention(check) { return check.detail }
+        return check.manualAdvice(excluding: nil)
     }
 
     static func summary(_ report: DiagnosticReport) -> String {
         let nonPassing = report.nonPassingUIChecks
         if nonPassing.isEmpty { return "All checks passed" }
-        let repairs = nonPassing.compactMap { report.check($0) }.count {
-            $0.remedy != nil && ($0.verdict == .warning || $0.verdict == .failure)
+        let attention = nonPassing.compactMap { report.check($0) }.filter(needsAttention)
+        let count = attention.count
+        if count == 0 { return "Checks incomplete" }
+        if attention.contains(where: { $0.remedy == nil }) {
+            return count == 1 ? "1 check needs attention" : "\(count) checks need attention"
         }
-        if repairs == 0 { return "Checks incomplete" }
-        return repairs == 1 ? "1 check needs a repair" : "\(repairs) checks need a repair"
+        return count == 1 ? "1 check needs a repair" : "\(count) checks need a repair"
+    }
+
+    private static func needsAttention(_ check: DiagnosticCheck) -> Bool {
+        check.verdict == .warning || check.verdict == .failure
     }
 
     var body: some View {

@@ -32,6 +32,24 @@ struct WelcomeDoctorSummaryTests {
         #expect(WelcomeDoctorControls.advice(for: check) == advice)
     }
 
+    @Test func unrepairableWarningShowsAttentionAndItsDetail() {
+        let detail = "The Kubernetes inventory could not be read."
+        let cluster = DiagnosticCheck(
+            id: .clusters, verdict: .warning, summary: "Clusters unavailable", detail: detail,
+            remedy: nil, duration: .zero)
+        let checks = CheckID.uiSet.filter { $0 != .clusters }.map { check($0) } + [cluster]
+        #expect(WelcomeDoctorControls.summary(report(checks)) == "1 check needs attention")
+        #expect(WelcomeDoctorControls.advice(for: cluster) == detail)
+
+        let mixed = checks.filter { $0.id != .routes } + [check(.routes, verdict: .failure, remedy: .restartRuntime)]
+        #expect(WelcomeDoctorControls.summary(report(mixed)) == "2 checks need attention")
+
+        let indeterminate = DiagnosticCheck(
+            id: .clusters, verdict: .indeterminate, summary: "Clusters unavailable", detail: detail,
+            remedy: nil, duration: .zero)
+        #expect(WelcomeDoctorControls.advice(for: indeterminate) == nil)
+    }
+
     private func report(_ checks: [DiagnosticCheck]) -> DiagnosticReport {
         .init(checks: checks, ranAt: .distantPast)
     }

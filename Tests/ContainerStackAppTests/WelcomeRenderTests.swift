@@ -96,7 +96,7 @@ extension WelcomeRenderTests {
             ("resources", ["default", "changed", "error", "settings-problem"]),
             ("builder", ["default", "changed"]),
             ("stacks", ["registered", "replicas", "not-inspected", "empty"]),
-            ("doctor", ["not-checked", "healthy", "repair", "failed", "routes", "manual", "many-rows"]),
+            ("doctor", ["not-checked", "healthy", "repair", "failed", "routes", "manual", "attention", "many-rows"]),
             ("cli", ["missing", "installed", "other"]),
             ("shared", ["off", "enabled", "error"]),
         ]
@@ -330,15 +330,19 @@ extension WelcomeRenderTests {
                         "Another Docker bridge holds the socket."
                     case ("repair", .dockerContext), ("failed", .dockerContext): "The context points to another socket."
                     case ("many-rows", .versions): "The Docker engine version could not be read."
+                    case ("attention", .clusters): "Clusters: unavailable"
                     case (_, .appRoot): "Container data directory is available"
                     case (_, .socket): "Healthy"
                     case (_, .foreignBridge): "Started by this app"
                     case (_, .dockerContext): "containerstack is in use"
                     default: id.title
                     }
+                let detail =
+                    (state, id) == ("attention", .clusters)
+                    ? "The Kubernetes inventory could not be read.\nThe runtime returned an incomplete response." : nil
                 return .init(
-                    id: id, verdict: remedy == nil ? .ok : .warning, summary: summary,
-                    detail: nil, remedy: remedy, duration: .zero)
+                    id: id, verdict: remedy == nil && detail == nil ? .ok : .warning, summary: summary,
+                    detail: detail, remedy: remedy, duration: .zero)
             },
             ranAt: Date(timeIntervalSince1970: 0))
         return DoctorViewModel(run: { report })

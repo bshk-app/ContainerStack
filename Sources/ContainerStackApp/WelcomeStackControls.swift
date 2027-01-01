@@ -79,9 +79,11 @@ struct WelcomeStackControls: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .onAppear { selection.capture(model.allStacks.first) }
+        .onAppear {
+            selection = WelcomeStackSelection()
+            selection.capture(model.allStacks.first)
+        }
         .onChange(of: model.allStacks.first) { _, first in selection.capture(first) }
-        .onDisappear { selection = WelcomeStackSelection() }
     }
 
     private var buttons: some View {

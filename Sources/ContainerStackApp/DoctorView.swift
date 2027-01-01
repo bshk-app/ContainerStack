@@ -83,14 +83,6 @@ private struct DoctorCheckRow: View {
     let check: DiagnosticCheck
     let doctor: DoctorViewModel
 
-    /// The CLI's rule (`DoctorTextRenderer`): advice already quoted in the detail is not repeated.
-    private var advice: String? {
-        guard case .manual(let advice) = check.remedy, check.detail?.contains(advice) != true else {
-            return nil
-        }
-        return advice
-    }
-
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
@@ -107,7 +99,7 @@ private struct DoctorCheckRow: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
-                    if let advice {
+                    if let advice = check.manualAdvice(excluding: check.detail) {
                         Text(advice)
                             .font(.callout)
                             .foregroundStyle(.secondary)
@@ -127,6 +119,13 @@ private struct DoctorCheckRow: View {
             }
         }
         .padding(.vertical, 12)
+    }
+}
+
+extension DiagnosticCheck {
+    func manualAdvice(excluding displayedDetail: String?) -> String? {
+        guard case .manual(let advice) = remedy, displayedDetail?.contains(advice) != true else { return nil }
+        return advice
     }
 }
 

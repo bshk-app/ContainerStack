@@ -497,8 +497,8 @@ supply the measured values.
   `presentation(runtime:inventoryError:)` and the Dashboard visibility. It starts no measurement
   and does not change visibility. Show CPU, memory and disk headline text only while the Dashboard
   is on screen. On screen with no budgets, show the strip title and show the disk row when a disk
-  total exists. When hidden, show “Open the Dashboard to see the values.”, or show the strip title
-  when the runtime is offline.
+  total exists. When hidden, show “Open the Dashboard to see the values.” Keep the offline strip
+  title and its detail visible, including the reason if the runtime failed to start.
 - **Acceptance.** Assert the default is `.overview`. Seed hidden items with
   `overview,images` and verify Dashboard stays visible and the stored value becomes `images`.
   Test target selection and search.

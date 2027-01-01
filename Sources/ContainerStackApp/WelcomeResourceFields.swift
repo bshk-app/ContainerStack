@@ -57,6 +57,7 @@ struct WelcomeResourceFields: View {
             Text("\(value)\(Text(" of \(capacity)").foregroundStyle(theme.textSecondary))")
         }
         .monospacedDigit()
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue("\(value) of \(capacity)")
     }

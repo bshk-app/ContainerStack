@@ -33,6 +33,14 @@ struct OnboardingCommands: Commands {
     }
 }
 
+enum WelcomeWindowSize {
+    static let width: CGFloat = 780
+    static let height: CGFloat = 580
+    // macOS adds this height for the hidden title bar.
+    static let titleBarAllowance: CGFloat = 32
+    static let contentHeight = height - titleBarAllowance
+}
+
 struct WelcomeWindowContent: View {
     let session: WelcomeSession
     let model: RuntimeViewModel

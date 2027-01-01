@@ -5,7 +5,6 @@ struct WelcomeView<Controls: View>: View {
     @ViewBuilder let controls: (WelcomeStep) -> Controls
     let openLocation: (WelcomeStep) -> Void
     let close: () -> Void
-    var scrollOverflow: ((CGFloat) -> Void)?
     @Environment(\.colorScheme) private var scheme
 
     private var theme: AppTheme { .resolve(scheme) }
@@ -21,7 +20,6 @@ struct WelcomeView<Controls: View>: View {
             Hairline()
             footer.frame(height: 51)
         }
-        .frame(width: 780, height: 580)
         .background(theme.windowBackground)
         .foregroundStyle(theme.textPrimary)
         .environment(\.appTheme, theme)
@@ -117,11 +115,6 @@ struct WelcomeView<Controls: View>: View {
                 .padding(.bottom, 10)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentSize.height - geometry.containerSize.height
-            } action: { _, overflow in
-                scrollOverflow?(overflow)
-            }
             .id(step.id)
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {

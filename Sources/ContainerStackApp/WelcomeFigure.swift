@@ -3,12 +3,13 @@ import SwiftUI
 
 enum WelcomeDockerContextDisplay: Equatable {
     case unchecked
+    case unknown
     case containerStack
     case other(String)
 
-    init(active: String?) {
+    init(active: String?, checked: Bool = false) {
         switch active {
-        case nil: self = .unchecked
+        case nil: self = checked ? .unknown : .unchecked
         case DockerContext.name: self = .containerStack
         case let name?: self = .other(name)
         }
@@ -17,12 +18,14 @@ enum WelcomeDockerContextDisplay: Equatable {
     var name: String {
         switch self {
         case .unchecked: "Not checked yet"
+        case .unknown: "Unknown"
         case .containerStack: DockerContext.name
         case .other(let name): name
         }
     }
 
     var usesContainerStack: Bool { self == .containerStack }
+    var hasKnownSelection: Bool { self != .unchecked && self != .unknown }
 }
 
 struct WelcomeFigure: View {
@@ -40,36 +43,39 @@ struct WelcomeFigure: View {
             case "builder": builderFigure
             case "stacks": stackFigure
             case "cli": commandFigure
-            default: sharedFigure
+            default:
+                sharedFigure
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("1490 MB in three VMs, 560 MB in one shared VM")
             }
         }
         .font(.system(size: 12))
         .frame(maxWidth: .infinity, minHeight: step.id == "shared" ? 76 : 116)
         .padding(14)
         .background(theme.windowBackground)
-        .accessibilityHidden(true)
+        .accessibilityHidden(step.id != "shared")
         .allowsHitTesting(false)
     }
 
     private var socket: some View {
         HStack(spacing: 0) {
             socketTile("docker", detail: "docker compose", active: true, command: true)
-            Rectangle().fill(context == .unchecked ? theme.textTertiary : theme.chartFill)
+            Rectangle().fill(context.hasKnownSelection ? theme.chartFill : theme.textTertiary)
                 .frame(width: 30, height: 2)
-            socketTile("Docker context", detail: context.name, active: context != .unchecked)
+            socketTile("Docker context", detail: context.name, active: context.hasKnownSelection)
             contextBranches
             VStack(spacing: 18) {
                 socketTile(
                     "ContainerStack", detail: contextDetail(for: .containerStack), active: context.usesContainerStack)
                 socketTile(
                     "Other Docker context", detail: contextDetail(for: context, other: true),
-                    active: context != .unchecked && !context.usesContainerStack)
+                    active: context.hasKnownSelection && !context.usesContainerStack)
             }
         }
     }
 
     private func contextDetail(for selection: WelcomeDockerContextDisplay, other: Bool = false) -> String {
-        if context == .unchecked { return "Not checked yet" }
+        if !context.hasKnownSelection { return context.name }
         let current = other ? !context.usesContainerStack : context == selection
         return current ? "Selected" : "Not selected"
     }
@@ -77,7 +83,7 @@ struct WelcomeFigure: View {
     private var contextBranches: some View {
         Canvas { canvas, size in
             for top in [true, false] {
-                let active = context != .unchecked && top == context.usesContainerStack
+                let active = context.hasKnownSelection && top == context.usesContainerStack
                 let start = size.height / 2 + (top ? -7 : 7)
                 let end = top ? 22.0 : size.height - 22
                 let path = Path { line in

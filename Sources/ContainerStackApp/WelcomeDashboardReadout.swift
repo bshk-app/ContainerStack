@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WelcomeDashboardReadout {
     private(set) var status: String?
+    private(set) var statusDetail: String?
     private(set) var cpuNumber: ResourceDashboardNumber?
     private(set) var memoryNumber: ResourceDashboardNumber?
     private(set) var diskNumber: ResourceDashboardNumber?
@@ -25,7 +26,10 @@ struct WelcomeDashboardReadout {
     }
 
     init(state: ResourceDashboardState, visible: Bool) {
-        if case .offline = state.layout { isOffline = true }
+        if case .offline = state.layout {
+            isOffline = true
+            statusDetail = state.strip?.detail
+        }
         switch (state.layout, visible) {
         case (.offline, _), (.idle, true), (.helpers, true):
             status = state.strip?.title
@@ -63,26 +67,23 @@ struct WelcomeDashboardCard: View {
     var body: some View {
         HStack(spacing: 0) {
             metric("CPU used by VMs", label: ResourceDashboardBudgets.CPU.headlineTitle, number: readout.cpuNumber) {
-                if let cpu = readout.cpuBudget { cpuChart(cpu) }
+                if let cpu = readout.cpuBudget { cpuChart(cpu).accessibilityHidden(true) }
             }
             Hairline(axis: .vertical)
             let configured = readout.memoryTitle == "Memory configured for running VMs"
             metric(
                 configured ? "Memory configured" : "Memory held by VMs",
                 label: readout.memoryTitle ?? "Memory held on this Mac by VMs", number: readout.memoryNumber,
-                shortenSuffix: true
+                shortenSuffix: true, detail: readout.memoryDetail
             ) {
-                if let fraction = readout.memoryFraction { DashboardMeter(used: fraction) }
-                if let detail = readout.memoryDetail {
-                    Text(detail).font(.caption).foregroundStyle(theme.textSecondary)
-                }
+                if let fraction = readout.memoryFraction { DashboardMeter(used: fraction).accessibilityHidden(true) }
             }
             Hairline(axis: .vertical)
-            metric("Disk used", label: ResourceDashboardDisk.headlineTitle, number: readout.diskNumber) {
-                if let fraction = readout.diskFraction { DashboardMeter(used: fraction) }
-                if let detail = readout.diskMeasurement {
-                    Text(detail).font(.caption).foregroundStyle(theme.textSecondary)
-                }
+            metric(
+                "Disk used", label: ResourceDashboardDisk.headlineTitle, number: readout.diskNumber,
+                detail: readout.diskMeasurement
+            ) {
+                if let fraction = readout.diskFraction { DashboardMeter(used: fraction).accessibilityHidden(true) }
             }
         }
         .frame(height: 140)
@@ -91,22 +92,25 @@ struct WelcomeDashboardCard: View {
 
     private func metric<Graphic: View>(
         _ title: String, label: String, number: ResourceDashboardNumber?, shortenSuffix: Bool = false,
+        detail: String? = nil,
         @ViewBuilder graphic: () -> Graphic
     ) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let values = number ?? .init(value: "—")
+        return VStack(alignment: .leading, spacing: 5) {
             Text(title).foregroundStyle(theme.textSecondary).fixedSize()
-                .accessibilityLabel(label)
-            let values = number ?? .init(value: "—")
             ViewThatFits(in: .horizontal) {
                 numberLine(values, size: 23, annotationSize: 11, shortenSuffix: shortenSuffix)
                 numberLine(values, size: 19, annotationSize: 10, shortenSuffix: shortenSuffix)
             }
-            .accessibilityLabel(values.text)
             Spacer(minLength: 4)
-            graphic().accessibilityHidden(true)
+            graphic()
+            if let detail { Text(detail).font(.caption).foregroundStyle(theme.textSecondary) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue([values.text, detail].compactMap { $0 }.joined(separator: ", "))
     }
 
     private func numberLine(
@@ -164,7 +168,12 @@ struct WelcomeDashboardBlock: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let status = readout.status {
                     HStack {
-                        LucideLabel(title: status, icon: .info).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            LucideLabel(title: status, icon: .info).foregroundStyle(.secondary)
+                            if let detail = readout.statusDetail {
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer(minLength: 0)
                         if readout.isOffline, let startRuntime {
                             Button("Start Runtime", action: startRuntime).buttonStyle(.borderedProminent)

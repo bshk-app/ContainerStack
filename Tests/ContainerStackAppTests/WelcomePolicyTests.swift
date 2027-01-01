@@ -6,6 +6,13 @@ import Testing
 struct WelcomePolicyTests {
     private let steps = WelcomeCatalog.steps
 
+    @Test func checkedContextWithoutANameIsUnknown() {
+        #expect(WelcomeDockerContextDisplay(active: nil, checked: false).name == "Not checked yet")
+        let unknown = WelcomeDockerContextDisplay(active: nil, checked: true)
+        #expect(unknown.name == "Unknown")
+        #expect(!unknown.usesContainerStack)
+    }
+
     @Test(arguments: [
         (nil as String?, "Not checked yet", false),
         ("containerstack", "containerstack", true),
@@ -96,6 +103,16 @@ struct WelcomePolicyTests {
         #expect(policy.orderedSteps.count == steps.count)
         #expect(WelcomePolicy(currentVersion: "0.16.0", lastVersion: "0.16.0").mode == nil)
         #expect(WelcomePolicy(currentVersion: "0.16.1", lastVersion: "0.16.0").mode == nil)
+    }
+
+    @MainActor @Test func dashboardUpdateSelectsTheNewStepInTheSession() throws {
+        let suite = "WelcomeDashboardUpdate-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("0.15.0", forKey: WelcomeSession.lastVersionKey)
+        let session = WelcomeSession(defaults: defaults, version: "0.16.0")
+        #expect(session.policy.newSteps.map(\.id) == ["dashboard"])
+        #expect(session.selected.id == "dashboard")
     }
 
     @Test func firstLaunchPlacesDashboardAfterSocketWithNoNewTag() {

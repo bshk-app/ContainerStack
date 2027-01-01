@@ -6,28 +6,34 @@ import Testing
 
 @MainActor
 struct WelcomeDoctorSummaryTests {
-    @Test func summaryCountsOnlyTheFourVisibleChecks() {
-        let healthy = [CheckID.appRoot, .socket, .foreignBridge, .dockerContext].map { check($0) }
-        #expect(
-            summary(healthy + [check(.versions, verdict: .failure, remedy: .restartRuntime)]) == "All checks passed")
-        #expect(summary(Array(healthy.dropLast())) == "Checks incomplete")
-        #expect(
-            summary(Array(healthy.dropLast()) + [check(.dockerContext, verdict: .indeterminate)]) == "Checks incomplete"
-        )
-        #expect(
-            summary(
-                Array(healthy.dropLast()) + [check(.dockerContext, verdict: .warning, remedy: .repairDockerContext)])
-                == "1 check needs a repair")
-        #expect(
-            summary([
-                check(.appRoot), check(.foreignBridge),
-                check(.socket, verdict: .failure, remedy: .restartRuntime),
-                check(.dockerContext, verdict: .warning, remedy: .repairDockerContext),
-            ]) == "2 checks need a repair")
+    @Test func summaryAndRowsUseTheFullDoctorPassRule() {
+        let healthy = CheckID.uiSet.map { id in
+            check(id, verdict: id == .clusters ? .skipped : id == .sharedRuntimes ? .indeterminate : .ok)
+        }
+        let passing = report(healthy)
+        #expect(WelcomeDoctorControls.summary(passing) == "All checks passed")
+        #expect(WelcomeDoctorControls.checks(in: passing).count == 4)
+
+        let routes = check(.routes, verdict: .failure, remedy: .restartRuntime)
+        let failed = report(healthy.filter { $0.id != .routes } + [routes])
+        #expect(WelcomeDoctorControls.summary(failed) == "1 check needs a repair")
+        #expect(WelcomeDoctorControls.checks(in: failed).last == .routes)
+
+        let incomplete = report(healthy.filter { $0.id != .routes })
+        #expect(WelcomeDoctorControls.summary(incomplete) == "Checks incomplete")
+        #expect(WelcomeDoctorControls.checks(in: incomplete).contains(.routes))
     }
 
-    private func summary(_ checks: [DiagnosticCheck]) -> String {
-        WelcomeDoctorControls.summary(.init(checks: checks, ranAt: .distantPast))
+    @Test func manualAdviceStaysVisibleWhenWelcomeOmitsTheDetail() {
+        let advice = "Stop the other Docker bridge."
+        let check = DiagnosticCheck(
+            id: .foreignBridge, verdict: .warning, summary: "Another bridge holds the socket.",
+            detail: advice, remedy: .manual(advice), duration: .zero)
+        #expect(WelcomeDoctorControls.advice(for: check) == advice)
+    }
+
+    private func report(_ checks: [DiagnosticCheck]) -> DiagnosticReport {
+        .init(checks: checks, ranAt: .distantPast)
     }
 
     private func check(_ id: CheckID, verdict: Verdict = .ok, remedy: Remedy? = nil) -> DiagnosticCheck {

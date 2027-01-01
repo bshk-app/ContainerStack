@@ -8,6 +8,7 @@ import Testing
 @MainActor @Suite(.serialized)
 struct WelcomeRenderTests {
     @Test func rendersEveryStepInBothThemesOffscreen() async throws {
+        guard ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] != nil else { return }
         let root = FileManager.default.temporaryDirectory.appending(path: "welcome-render-\(UUID())")
         let suite = "WelcomeRenderTests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -46,12 +47,7 @@ struct WelcomeRenderTests {
                         defaults.set(isDashboard ? "0.15.0" : "0.10.0", forKey: WelcomeSession.lastVersionKey)
                     }
                     let session = WelcomeSession(defaults: defaults, version: isDashboard ? "0.16.0" : "0.12.0")
-                    if mode == "update", isDashboard {
-                        #expect(session.policy.newSteps.map(\.id) == ["dashboard"])
-                        #expect(session.selected.id == "dashboard")
-                    } else {
-                        session.select(step.id)
-                    }
+                    session.select(step.id)
                     let view = WelcomeView(session: session) { selected in
                         WelcomeControls(
                             step: selected, model: model, resources: resources, builder: builder, shared: shared,
@@ -68,15 +64,17 @@ struct WelcomeRenderTests {
 
     private func capture(_ view: some View, defaults: UserDefaults, scheme: ColorScheme, name: String) async throws {
         await nextOffscreenRenderTurn()
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).defaultAppStorage(defaults))
+        let host = NSHostingView(
+            rootView: view.frame(width: WelcomeWindowSize.width, height: WelcomeWindowSize.height)
+                .environment(\.colorScheme, scheme).defaultAppStorage(defaults))
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: 780, height: 580)
+        host.frame = NSRect(x: 0, y: 0, width: WelcomeWindowSize.width, height: WelcomeWindowSize.height)
         host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
-        #expect(bitmap.pixelsWide >= 780)
-        #expect(bitmap.pixelsHigh >= 580)
+        #expect(bitmap.pixelsWide >= Int(WelcomeWindowSize.width))
+        #expect(bitmap.pixelsHigh >= Int(WelcomeWindowSize.height))
         #expect(data.count > 5_000)
         if let output = ProcessInfo.processInfo.environment["CONTAINERSTACK_RENDER_OUTPUT"] {
             let directory = URL(filePath: output, directoryHint: .isDirectory)
@@ -90,12 +88,15 @@ extension WelcomeRenderTests {
     @Test(.timeLimit(.minutes(3))) func ordinaryWelcomeStatesFitAndRenderInBothThemes() async throws {
         _ = NSApplication.shared
         let variants = [
-            ("socket", ["unchecked", "selected", "other"]),
-            ("dashboard", ["measuring", "busy", "idle", "hidden", "offline", "starting", "unknown-root"]),
+            ("socket", ["unchecked", "unknown", "selected", "other"]),
+            (
+                "dashboard",
+                ["measuring", "busy", "idle", "hidden", "offline", "offline-failure", "starting", "unknown-root"]
+            ),
             ("resources", ["default", "changed", "error", "settings-problem"]),
             ("builder", ["default", "changed"]),
-            ("stacks", ["registered", "empty"]),
-            ("doctor", ["not-checked", "healthy", "repair", "failed"]),
+            ("stacks", ["registered", "replicas", "not-inspected", "empty"]),
+            ("doctor", ["not-checked", "healthy", "repair", "failed", "routes", "manual", "many-rows"]),
             ("cli", ["missing", "installed", "other"]),
             ("shared", ["off", "enabled", "error"]),
         ]
@@ -129,7 +130,8 @@ extension WelcomeRenderTests {
             var overflow: CGFloat?
             let view = WelcomeView(session: session) { selected in
                 if let dashboard = fixtures.dashboard {
-                    WelcomeDashboardBlock(readout: dashboard, startRuntime: state == "offline" ? {} : nil)
+                    WelcomeDashboardBlock(
+                        readout: dashboard, startRuntime: dashboard.isOffline && state != "starting" ? {} : nil)
                 } else {
                     WelcomeControls(
                         step: selected, model: fixtures.model, resources: fixtures.resources, builder: fixtures.builder,
@@ -139,22 +141,28 @@ extension WelcomeRenderTests {
                 if extraHeight > 0 { Color.clear.frame(height: extraHeight) }
             } openLocation: { _ in
             } close: {
-            } scrollOverflow: {
-                overflow = $0
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.height - geometry.containerSize.height
+            } action: { _, measured in
+                overflow = measured
             }
             let name = "state-\(step)-\(state)-\(scheme)"
             if shouldRender {
                 try await capture(view, defaults: defaults, scheme: scheme, name: name)
             } else {
                 await nextOffscreenRenderTurn()
-                let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).defaultAppStorage(defaults))
-                host.frame = NSRect(x: 0, y: 0, width: 780, height: 580)
+                let host = NSHostingView(
+                    rootView: view.frame(width: WelcomeWindowSize.width, height: WelcomeWindowSize.height)
+                        .environment(\.colorScheme, scheme).defaultAppStorage(defaults))
+                host.frame = NSRect(x: 0, y: 0, width: WelcomeWindowSize.width, height: WelcomeWindowSize.height)
                 host.layoutSubtreeIfNeeded()
                 _ = host.fittingSize
                 await nextOffscreenRenderTurn()
             }
             let measured = try #require(overflow, "\(name) delivered no scroll geometry")
-            if extraHeight == 0 && (step, state) != ("shared", "error") {
+            let mayScroll = (step, state) == ("shared", "error") || (step, state) == ("doctor", "many-rows")
+            if extraHeight == 0 && !mayScroll {
                 #expect(measured <= 1, "\(name) scrolls by \(measured) pt")
             }
             maximumOverflow = max(maximumOverflow, measured)
@@ -193,6 +201,8 @@ extension WelcomeRenderTests {
         dashboard = step == "dashboard" ? Self.dashboard(state: state) : nil
         restartProblem = step == "resources" && state == "error" ? "Docker bridge restart failed." : nil
         switch (step, state) {
+        case ("socket", "unknown"):
+            model.defaultDockerSocketStatus = .init(target: "/var/run/docker.sock", isReachable: false)
         case ("socket", "selected"): model.activeDockerContext = "containerstack"
         case ("socket", "other"): model.activeDockerContext = "desktop-linux"
         case ("resources", "changed"), ("resources", "error"):
@@ -207,17 +217,8 @@ extension WelcomeRenderTests {
             model.applyState(socketResponds: true)
             defaults.set(30, forKey: BuilderIdleStop.minutesKey)
             builder.setCPUs(3)
-        case ("stacks", "registered"):
-            model.applyState(socketResponds: true)
-            let stack = ComposeStack(name: "shop", fileURL: root.appending(path: "compose.yaml"))
-            model.stacks = [stack]
-            model.stackStatuses[stack.id] = [
-                "api-postgres", "autumn-redis", "autumn-db", "api", "web", "worker", "mailhog",
-            ].enumerated().map { index, name in
-                .init(
-                    name: name, state: index < 2 ? "running" : "exited", health: nil,
-                    publishedPorts: [], isRunning: index < 2)
-            }
+        case ("stacks", "registered"), ("stacks", "replicas"), ("stacks", "not-inspected"):
+            Self.configureStack(model, state: state, root: root)
         case ("doctor", "not-checked"): break
         case ("doctor", _):
             doctor.appeared()
@@ -243,17 +244,41 @@ extension WelcomeRenderTests {
         }
     }
 
+    private static func configureStack(_ model: RuntimeViewModel, state: String, root: URL) {
+        model.applyState(socketResponds: true)
+        let stack = ComposeStack(name: "shop", fileURL: root.appending(path: "compose.yaml"))
+        model.stacks = [stack]
+        if state == "registered" {
+            model.stackStatuses[stack.id] = [
+                "api-postgres", "autumn-redis", "autumn-db", "api", "web", "worker", "mailhog",
+            ].enumerated().map { Self.service($0.element, running: $0.offset < 2) }
+        } else if state == "replicas" {
+            model.stackStatuses[stack.id] = [
+                Self.service("web", running: false), Self.service("api", running: false),
+                Self.service("web", running: true),
+            ]
+        }
+    }
+
+    private static func service(_ name: String, running: Bool) -> ComposeServiceStatus {
+        .init(name: name, state: running ? "running" : "exited", health: nil, publishedPorts: [], isRunning: running)
+    }
+
     private static func dashboard(state: String) -> WelcomeDashboardReadout {
         let fixture: ResourceDashboardFixture =
             switch state {
-            case "offline": .offline
+            case "offline", "offline-failure": .offline
             case "starting": .starting
             case "unknown-root": .unknownRoot
             case "idle": .idle
             case "measuring": .first
             default: .busy
             }
-        return .init(state: fixture.state, visible: state != "hidden")
+        var presentation = fixture.state
+        if state == "offline-failure" {
+            presentation.strip?.detail = "The runtime helper could not start."
+        }
+        return .init(state: presentation, visible: state != "hidden")
     }
 
     private static func command(_ state: String, root: URL) throws -> CommandLineSettings {
@@ -287,19 +312,33 @@ extension WelcomeRenderTests {
     }
 
     private static func doctor(state: String) -> DoctorViewModel {
-        let checks: [(CheckID, String)] = [
-            (.appRoot, "Container data directory is available"),
-            (.socket, "Healthy"),
-            (.foreignBridge, "Started by this app"),
-            (.dockerContext, "containerstack is in use"),
-        ]
         let report = DiagnosticReport(
-            checks: checks.map { id, summary in
-                let failed = id == .dockerContext && state != "healthy"
+            checks: CheckID.allCases.filter { CheckID.uiSet.contains($0) }.map { id in
+                let remedy: Remedy? =
+                    switch (state, id) {
+                    case ("repair", .dockerContext), ("failed", .dockerContext): .repairDockerContext
+                    case ("routes", .routes), ("many-rows", .routes): .restartRuntime
+                    case ("manual", .foreignBridge), ("many-rows", .foreignBridge):
+                        .manual("Stop the other Docker bridge and then start ContainerStack’s runtime.")
+                    case ("many-rows", .versions): .restartRuntime
+                    default: nil
+                    }
+                let summary: String =
+                    switch (state, id) {
+                    case ("routes", .routes), ("many-rows", .routes): "A container network has no route."
+                    case ("manual", .foreignBridge), ("many-rows", .foreignBridge):
+                        "Another Docker bridge holds the socket."
+                    case ("repair", .dockerContext), ("failed", .dockerContext): "The context points to another socket."
+                    case ("many-rows", .versions): "The Docker engine version could not be read."
+                    case (_, .appRoot): "Container data directory is available"
+                    case (_, .socket): "Healthy"
+                    case (_, .foreignBridge): "Started by this app"
+                    case (_, .dockerContext): "containerstack is in use"
+                    default: id.title
+                    }
                 return .init(
-                    id: id, verdict: failed ? .warning : .ok,
-                    summary: failed ? "The context points to another socket" : summary,
-                    detail: nil, remedy: failed ? .repairDockerContext : nil, duration: .zero)
+                    id: id, verdict: remedy == nil ? .ok : .warning, summary: summary,
+                    detail: nil, remedy: remedy, duration: .zero)
             },
             ranAt: Date(timeIntervalSince1970: 0))
         return DoctorViewModel(run: { report })

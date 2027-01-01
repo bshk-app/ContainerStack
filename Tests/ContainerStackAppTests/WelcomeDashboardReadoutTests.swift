@@ -11,6 +11,17 @@ struct WelcomeDashboardReadoutTests {
                 memory: .init(host: 16 << 30, held: .init(bytes: 1 << 30, partial: true)))),
         disk: .init(measured: "Measured at 9:41 · Stale", total: 2_500_000_000, hasCompleteTotal: false))
 
+    @Test func runtimeFailureDetailAppearsOnlyWithTheOfflineLayout() throws {
+        var offline = ResourceDashboardFixture.offline.state
+        let reason = "The runtime helper could not start."
+        offline.strip?.detail = reason
+        #expect(WelcomeDashboardReadout(state: offline, visible: false).statusDetail == reason)
+
+        var helpers = ResourceDashboardFixture.helpers.state
+        helpers.strip?.detail = reason
+        #expect(WelcomeDashboardReadout(state: helpers, visible: true).statusDetail == nil)
+    }
+
     @Test func visibleBusyReadoutUsesDashboardHeaderText() {
         let readout = WelcomeDashboardReadout(state: busy, visible: true)
         #expect(readout.status == nil)

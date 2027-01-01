@@ -18,7 +18,8 @@ struct WelcomeControls: View {
             if step.id == "dashboard" {
                 WelcomeDashboardBlock(readout: .init(model: model), startRuntime: model.dashboardStartRuntime)
             } else {
-                let context = WelcomeDockerContextDisplay(active: model.activeDockerContext)
+                let context = WelcomeDockerContextDisplay(
+                    active: model.activeDockerContext, checked: model.defaultDockerSocketStatus != nil)
                 VStack(spacing: 0) {
                     if step.id != "doctor" {
                         WelcomeFigure(step: step, resources: resources, context: context, idleMinutes: idleMinutes)
@@ -43,7 +44,7 @@ struct WelcomeControls: View {
                         HStack(spacing: 7) {
                             Circle()
                                 .fill(
-                                    context == .unchecked
+                                    !context.hasKnownSelection
                                         ? Color.secondary : context.usesContainerStack ? .green : .orange
                                 )
                                 .frame(width: 7, height: 7)
@@ -74,19 +75,24 @@ struct WelcomeControls: View {
                     .fixedSize()
                 }
                 .labeledContentStyle(WelcomeControlRow())
+                Hairline()
                 resourceFields(builder)
                 WelcomeBridgeRestart(model: model, resources: builder, shared: shared)
             case "cli":
                 CommandLineAndAgentsView(commandLine: commandLine, agentSkill: skill)
             case "shared":
-                SharedRuntimeSettingsSection(settings: shared, rowPadding: 6).controls
+                let problem = shared.problem ?? shared.bridgeProblem
+                let hasRestart = resources.awaitsBridgeRestart || shared.awaitsBridgeRestart
+                SharedRuntimeSettingsSection(
+                    settings: shared, rowPadding: 6, showsLastDivider: problem != nil || hasRestart
+                ).controls
                     .disabled(shared.document == nil)
-                if let problem = shared.problem ?? shared.bridgeProblem {
+                if let problem {
                     Text(problem).font(.caption).foregroundStyle(.red)
                 }
                 WelcomeBridgeRestart(model: model, resources: resources, shared: shared)
             case "stacks":
-                stackControls
+                WelcomeStackControls(model: model)
             case "doctor":
                 WelcomeDoctorControls(doctor: doctor)
             default:
@@ -99,41 +105,6 @@ struct WelcomeControls: View {
         WelcomeResourceFields(settings: settings)
     }
 
-    @ViewBuilder private var stackControls: some View {
-        if let stack = model.allStacks.first {
-            let services = model.stackStatuses[stack.id] ?? []
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(stack.name).fontWeight(.semibold)
-                    Text("\(services.count) services, \(services.count(where: \.isRunning)) running")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                HStack {
-                    Button("Up") { Task { await model.upStack(stack) } }
-                    Button("Down") { Task { await model.downStack(stack, removeVolumes: false) } }
-                    Button("Restart") { Task { await model.restartStack(stack) } }
-                }
-                .disabled(!model.canMutate || model.busyStackID != nil)
-            }
-            Hairline()
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 5) {
-                ForEach(services, id: \.name) { service in
-                    HStack(spacing: 6) {
-                        Circle().fill(service.isRunning ? .green : .secondary).frame(width: 7, height: 7)
-                        Text(service.name).lineLimit(1).truncationMode(.middle)
-                    }
-                    .accessibilityLabel("\(service.name), \(service.isRunning ? "Running" : "Stopped")")
-                    .help(service.name)
-                }
-            }
-            if let message = model.stackMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
-        } else {
-            Text("No stacks yet").fontWeight(.medium)
-            Text("Add an existing compose file or create a stack from the sidebar.")
-                .foregroundStyle(.secondary)
-        }
-    }
 }
 
 private struct WelcomeControlRow: LabeledContentStyle {
@@ -188,12 +159,22 @@ struct WelcomeDoctorControls: View {
     let doctor: DoctorViewModel
     private static let checks: [CheckID] = [.appRoot, .socket, .foreignBridge, .dockerContext]
 
+    static func checks(in report: DiagnosticReport?) -> [CheckID] {
+        guard let report else { return checks }
+        let otherChecks = report.nonPassingUIChecks.subtracting(checks)
+        return checks + CheckID.allCases.filter { otherChecks.contains($0) }
+    }
+
+    static func advice(for check: DiagnosticCheck) -> String? {
+        check.manualAdvice(excluding: nil)
+    }
+
     static func summary(_ report: DiagnosticReport) -> String {
-        let results = checks.compactMap { report.check($0) }
-        if results.count == checks.count, results.allSatisfy({ $0.verdict == .ok }) {
-            return "All checks passed"
+        let nonPassing = report.nonPassingUIChecks
+        if nonPassing.isEmpty { return "All checks passed" }
+        let repairs = nonPassing.compactMap { report.check($0) }.count {
+            $0.remedy != nil && ($0.verdict == .warning || $0.verdict == .failure)
         }
-        let repairs = results.count { $0.remedy != nil && ($0.verdict == .warning || $0.verdict == .failure) }
         if repairs == 0 { return "Checks incomplete" }
         return repairs == 1 ? "1 check needs a repair" : "\(repairs) checks need a repair"
     }
@@ -205,7 +186,7 @@ struct WelcomeDoctorControls: View {
                 Text(failure).font(.caption).foregroundStyle(.red)
             }
             if doctor.repairInProgress == nil {
-                ForEach(Self.checks, id: \.self) { id in
+                ForEach(Self.checks(in: doctor.report), id: \.self) { id in
                     Hairline()
                     checkRow(id)
                 }
@@ -233,6 +214,9 @@ struct WelcomeDoctorControls: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(id.title).fontWeight(.medium)
                 Text(check?.summary ?? "Not checked yet").font(.caption).foregroundStyle(.secondary)
+                if let check, let advice = Self.advice(for: check) {
+                    Text(advice).font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
             if let check, let action = DoctorAction(check.remedy) {

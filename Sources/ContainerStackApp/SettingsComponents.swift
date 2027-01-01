@@ -4,13 +4,16 @@ import SwiftUI
 struct SettingsRow<Content: View>: View {
     @Environment(\.appTheme) private var theme
     var verticalPadding: CGFloat = 12
+    var showsDivider = true
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, verticalPadding)
-            .overlay(alignment: .bottom) { theme.hairline.frame(height: 1) }
+            .overlay(alignment: .bottom) {
+                if showsDivider { theme.hairline.frame(height: 1) }
+            }
     }
 }
 

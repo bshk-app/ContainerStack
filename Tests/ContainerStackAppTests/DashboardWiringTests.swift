@@ -246,6 +246,12 @@ struct DashboardWiringTests {
             #expect(state.disk.freeText == (frame.isBusy ? "112 GB free of 994 GB" : "31 GB free of 994 GB"))
             let imageNote = state.disk.kinds.first { $0.name == "Images" }?.note
             #expect(imageNote == frame.imageNote)
+            if frame == .idle {
+                #expect(state.strip?.title == "No VMs are running")
+                #expect(!state.disk.showSummary)
+                #expect(state.disk.breakdownTitle == "Not in use")
+                #expect(state.disk.canReclaim)
+            }
             if frame == .offline { #expect(state.disk.measured?.hasSuffix(" · Stale") == true) }
             if frame.isBusy {
                 #expect(state.disk.kinds.allSatisfy { $0.note == nil })
@@ -409,7 +415,7 @@ struct DashboardWiringTests {
         var imageNote: String? {
             switch self {
             case .busy, .legacyBusy: nil
-            case .idle: "1 of 1 unused"
+            case .idle: nil
             case .helpers: "1 of 2 unused"
             case .offline: "Unused unknown"
             }
@@ -418,7 +424,7 @@ struct DashboardWiringTests {
         var sections: [ResourceDashboardState.Section] {
             switch self {
             case .busy, .legacyBusy: [.budgets, .running, .disk]
-            case .idle: [.status, .disk]
+            case .idle: [.budgets, .running, .disk, .stopped]
             case .helpers: [.status, .helpers, .disk]
             case .offline: [.status, .disk]
             }

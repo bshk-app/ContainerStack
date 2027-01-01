@@ -18,7 +18,8 @@ struct DashboardRenderedTextTests {
         #expect(long.help(columns: ResourceDashboardColumns.stopped).contains(image))
         #expect(try await dashboardDrawsText("registry", in: measured, fontSize: 13))
         #expect(try await dashboardDrawsText("extensions:18", in: measured, fontSize: 13))
-        let state = ResourceDashboardState(layout: .idle, stopped: [long], disk: .init())
+        let state = ResourceDashboardState(
+            layout: .idle(.idle(hostCores: 10, hostMemory: 32 << 30)), stopped: [long], disk: .init())
         try await captureDashboardReviewRender(
             ResourceDashboardView(state: state, search: "", activate: { _ in }),
             named: "long-stopped-contents", width: 792)

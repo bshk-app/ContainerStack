@@ -9,10 +9,10 @@ struct ResourceDashboardPresentationTests {
     @Test func busyAndIdleSectionOrder() {
         #expect(ResourceDashboardFixture.busy.state.sections == [.budgets, .running, .disk])
         #expect(ResourceDashboardBudgetBand.Pane.allCases.map(\.rawValue) == ["CPU", "Memory", "Disk"])
-        #expect(ResourceDashboardFixture.idle.state.sections == [.status, .disk, .stopped])
+        #expect(ResourceDashboardFixture.idle.state.sections == [.budgets, .running, .disk, .stopped])
         #expect(ResourceDashboardFixture.helpers.state.sections == [.status, .helpers, .disk, .stopped])
         #expect(ResourceDashboardFixture.busy.state.disk.breakdownTitle == "Not in use")
-        #expect(ResourceDashboardFixture.idle.state.disk.breakdownTitle == "By kind")
+        #expect(ResourceDashboardFixture.idle.state.disk.breakdownTitle == "Not in use")
         #expect(ResourceDashboardFixture.other.state.sections.contains(.running))
     }
 

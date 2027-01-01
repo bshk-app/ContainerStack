@@ -43,7 +43,7 @@ struct DashboardTextFitTests {
         #expect(long > short + 10)
         try await capture(
             .init(
-                layout: .idle, disk: .init(),
+                layout: .idle(.idle(hostCores: 10, hostMemory: 32 << 30)), disk: .init(),
                 inventoryError: String(
                     repeating:
                         "Could not read all Kubernetes cluster records from the current runtime. ", count: 8)),
@@ -61,7 +61,7 @@ struct DashboardTextFitTests {
             containers: [], clusterNodes: nodes, appleBuilders: [], helpers: nil)
         let usage = try JSONDecoder().decode(DashboardDiskUsage.self, from: Data(#"{"LayersSize":0}"#.utf8))
         let accounting = DashboardDiskAccounting(snapshot: usage, containers: [], references: references)
-        let state = model.diskPresentation(accounting, unusedImages: nil, runtime: .running, layout: .idle)
+        let state = model.diskPresentation(accounting, unusedImages: nil, runtime: .running, layout: .helpers)
         let lines = state.coverage.split(separator: "\n")
         #expect(lines.count == 3)
         #expect(lines.contains { $0.contains("Cluster disks are not counted") })

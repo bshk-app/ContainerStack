@@ -52,7 +52,9 @@ enum ResourceDashboardFixture: String, CaseIterable {
     }
 
     private var idleState: ResourceDashboardState {
-        var state = ResourceDashboardState(layout: .idle, disk: Self.disk(busy: false))
+        var state = ResourceDashboardState(
+            layout: .idle(.idle(hostCores: 10, hostMemory: 32 << 30)), disk: Self.disk(busy: false, idle: self == .idle)
+        )
         state.stopped = Self.stopped(helpers: self == .helpers || self == .unavailableHelper)
         state.stoppedSummary = DashboardCopy.stoppedSummary(containers: 11, builders: 2, clusters: 1)
         switch self {
@@ -377,24 +379,28 @@ enum ResourceDashboardFixture: String, CaseIterable {
         ]
     }
 
-    private static func disk(busy: Bool, stale: Bool = false) -> ResourceDashboardDisk {
+    private static func disk(busy: Bool, stale: Bool = false, idle: Bool = false) -> ResourceDashboardDisk {
+        let showsBudget = busy || idle
         let kinds: [ResourceDashboardDisk.Item] = [
             .init(
-                name: "Builder", bytes: gb(busy ? 16 : 15.99), note: busy ? nil : "Stopped",
+                name: "Builder", bytes: gb(busy ? 16 : 15.99), note: showsBudget ? nil : "Stopped",
                 target: .diskKind(.builders)),
             .init(
-                name: "Images", bytes: gb(14.5), note: busy ? nil : (stale ? "Unused unknown" : "8 of 17 unused"),
+                name: "Images", bytes: gb(14.5),
+                note: showsBudget ? nil : (stale ? "Unused unknown" : "8 of 17 unused"),
                 target: .diskKind(.images)),
             .init(
                 name: "Containers", bytes: gb(busy ? 6.4 : 5.65),
-                note: busy ? nil : (stale ? "Stopped unknown" : "5.7 GB stopped"), target: .diskKind(.containers)),
+                note: showsBudget ? nil : (stale ? "Stopped unknown" : "5.7 GB stopped"), target: .diskKind(.containers)
+            ),
             .init(
                 name: "Volumes", bytes: gb(busy ? 4.3 : 3.51),
-                note: busy ? nil : (stale ? "Unused unknown" : "\(ResourceDashboardFormat.compactDisk(gb(1))) unused"),
+                note: showsBudget
+                    ? nil : (stale ? "Unused unknown" : "\(ResourceDashboardFormat.compactDisk(gb(1))) unused"),
                 target: .diskKind(.volumes)),
         ]
         let unused: [ResourceDashboardDisk.Item] = [
-            .init(name: "Stopped containers", bytes: gb(2.6), target: .unused(.containers)),
+            .init(name: "Stopped containers", bytes: gb(idle ? 5.65 : 2.6), target: .unused(.containers)),
             .init(name: "Unused volumes", bytes: gb(1), target: .unused(.volumes)),
         ]
         let volumes =
@@ -411,9 +417,9 @@ enum ResourceDashboardFixture: String, CaseIterable {
         return ResourceDashboardDisk(
             measured: DashboardCopy.diskMeasurement(time: "14:32", status: stale ? DashboardCopy.stale : nil),
             total: kinds.compactMap(\.bytes).reduce(0, +), capacity: gb(994), free: gb(busy ? 112 : 31),
-            kinds: kinds, breakdown: busy ? unused : kinds,
+            kinds: kinds, breakdown: showsBudget ? unused : kinds,
             largest: [volume("Builder cache", 15.51)] + volumes + containers,
-            showSummary: !busy, canReclaim: !busy && !stale)
+            showSummary: !showsBudget, canReclaim: !busy && !stale)
     }
 
     private static func volume(_ name: String, _ size: Double) -> ResourceDashboardDisk.Item {

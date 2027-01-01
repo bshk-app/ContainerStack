@@ -7,7 +7,9 @@ enum DashboardCopy {
 
     static var idle: ResourceDashboardStrip {
         .init(
-            title: "No VMs are running", detail: "No CPU is used, and no memory is held on this Mac.",
+            title: "No VMs are running",
+            detail:
+                "Start a container, a stack or a cluster, and its row shows here with CPU, memory, network and disk use.",
             icon: .circleCheck)
     }
 

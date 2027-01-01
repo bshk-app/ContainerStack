@@ -13,6 +13,7 @@ struct ResourceDashboardBudgetBand: View {
     let budgets: ResourceDashboardBudgets
     let disk: ResourceDashboardDisk
     let activate: (ResourceDashboardTarget) -> Void
+    var idle = false
     @Environment(\.appTheme) private var theme
 
     var body: some View {
@@ -58,7 +59,7 @@ struct ResourceDashboardBudgetBand: View {
         let cpu = budgets.cpu
         return VStack(alignment: .leading, spacing: 4) {
             DashboardBudgetLabel(text: ResourceDashboardBudgets.CPU.headlineTitle)
-            DashboardBudgetNumber(readout: cpu.headline)
+            DashboardBudgetNumber(readout: idle ? .init(value: "0", suffix: cpu.headline.suffix) : cpu.headline)
             if !cpu.uncountedVMs.isEmpty { DashboardUncountedVMs(names: cpu.uncountedVMs) }
             Spacer(minLength: 8)
             ResourceDashboardCPUChart(cpu: cpu)
@@ -69,7 +70,7 @@ struct ResourceDashboardBudgetBand: View {
         let memory = budgets.memory
         return VStack(alignment: .leading, spacing: 5) {
             DashboardBudgetLabel(text: memory.headlineTitle)
-            DashboardBudgetNumber(readout: memory.headline)
+            DashboardBudgetNumber(readout: idle ? .init(value: "0", suffix: memory.headline.suffix) : memory.headline)
             if let unavailable = memory.heldUnavailable { DashboardBudgetLabel(text: unavailable) }
             if !memory.missing.isEmpty { DashboardUncountedVMs(names: memory.missing) }
             if let helperCoverage = memory.helperCoverage { DashboardBudgetLabel(text: helperCoverage) }
@@ -91,7 +92,7 @@ struct ResourceDashboardBudgetBand: View {
                 memory.cache == nil && !memory.measuring
                     ? DashboardMemory.CacheBasis.withFileCache.header
                     : "Used inside the VMs",
-                memory.measuring ? "Measuring" : memory.used?.memory ?? "—")
+                memory.measuring ? "Measuring" : idle ? "0" : memory.used?.memory ?? "—")
             meter(memory.used, host: memory.host, cache: memory.cache)
             if let cache = memory.cache {
                 HStack(spacing: 10) {
@@ -114,21 +115,23 @@ struct ResourceDashboardBudgetBand: View {
             ? "VM sizes"
             : DashboardCopy.helperSizeNote
         return VStack(alignment: .leading, spacing: 4) {
-            valueLabel("VM sizes", memory.configuredLabel)
+            valueLabel("VM sizes", idle ? "0" : memory.configuredLabel)
                 .help(sizeHelp)
                 .accessibilityHint(sizeHelp)
             if let note = memory.withoutLimitNote { DashboardBudgetLabel(text: note) }
-            meter(memory.configured, host: memory.host, thresholds: true)
-            GeometryReader { geometry in
-                ForEach([0.5, 0.8], id: \.self) { mark in
-                    Text("\(Int(mark * 100))%")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(theme.textSecondary)
-                        .position(x: geometry.size.width * mark, y: 7)
+            meter(memory.configured, host: memory.host, thresholds: !idle)
+            if !idle {
+                GeometryReader { geometry in
+                    ForEach([0.5, 0.8], id: \.self) { mark in
+                        Text("\(Int(mark * 100))%")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(theme.textSecondary)
+                            .position(x: geometry.size.width * mark, y: 7)
+                    }
                 }
+                .frame(height: 15)
+                .accessibilityHidden(true)
             }
-            .frame(height: 15)
-            .accessibilityHidden(true)
         }
         .padding(.top, 6)
     }

@@ -574,8 +574,11 @@ supply the measured values.
   builder results and the current lists in the first frame. Use the same evidence when the
   last row leaves. If a new scan or builder list finds a VM, return to the busy layout.
   At launch and after a runtime change, wait for the first scan and builder list.
-  Show Disk next, then Stopped. If an unmatched VM exists, retain the normal Running layout
-  with Other VMs.
+  Keep the CPU, memory and disk panels. Show zero CPU and zero held, used and configured
+  memory. Draw only the CPU samples already in the history. Put “No VMs are running” under
+  Running, then show Disk with the unused and largest lists and the Reclaim Space action,
+  followed by Stopped. If an unmatched VM exists, retain the normal Running layout with
+  Other VMs.
 - State 2b applies when a complete inventory and a host scan confirm that only DNS helpers
   run. The retained scan is sufficient for the first frame after return in the same runtime.
   Use the info strip “No containers are running. N DNS helper VMs still hold X on this

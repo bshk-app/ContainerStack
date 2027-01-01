@@ -22,12 +22,20 @@ struct ResourceDashboardView: View {
                         case .status:
                             DashboardStatusArea(state: state, startRuntime: startRuntime, revealLog: revealLog)
                         case .budgets:
-                            if let budgets = state.budgets {
+                            if let budgets = state.dashboardBudgets {
                                 ResourceDashboardBudgetBand(
                                     width: max(0, geometry.size.width - 48), budgets: budgets,
-                                    disk: state.disk, activate: activate)
+                                    disk: state.disk, activate: activate, idle: state.budgets == nil)
                             }
-                        case .running: running(width: max(0, geometry.size.width - 48))
+                        case .running:
+                            if case .idle = state.layout {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    DashboardSectionHeading(title: "Running")
+                                    DashboardStatusArea(state: state)
+                                }
+                            } else {
+                                running(width: max(0, geometry.size.width - 48))
+                            }
                         case .helpers:
                             table(
                                 "Running", summary: state.runningSummary,

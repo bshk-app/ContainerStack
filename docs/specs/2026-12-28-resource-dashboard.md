@@ -496,9 +496,11 @@ supply the measured values.
   the Dashboard through `DashboardDestination.welcomeRoute(for:)`. The card reads
   `presentation(runtime:inventoryError:)` and the Dashboard visibility. It starts no measurement
   and does not change visibility. Show CPU, memory and disk headline text only while the Dashboard
-  is on screen. On screen with no budgets, show the strip title and show the disk row when a disk
-  total exists. When hidden, show “Open the Dashboard to see the values.” Keep the offline strip
-  title and its detail visible, including the reason if the runtime failed to start.
+  is on screen. In each layout other than busy, show the strip title when the Dashboard is on
+  screen and show the disk headline when a disk total exists. In confirmed idle, also show zero CPU
+  and memory. When hidden, show “Open the Dashboard to see the values.” Keep the offline strip
+  title and its detail visible, including the reason if the runtime failed to start. Show Start
+  Runtime when the Dashboard offers the same action.
 - **Acceptance.** Assert the default is `.overview`. Seed hidden items with
   `overview,images` and verify Dashboard stays visible and the stored value becomes `images`.
   Test target selection and search.
@@ -514,9 +516,9 @@ supply the measured values.
   commitment warning below sizes with icon and text. Use binary memory units consistently in
   Dashboard and `cstack doctor` with macOS-style GB labels. Change the CLI commitment output
   and its goldens in part 1e. Use decimal disk and transfer units.
-  Busy disk detail shows space for stopped containers, unused volumes and the largest items.
-  Idle disk detail shows the breakdown by kind with unused and stopped values. Scale each
-  breakdown's bars to its largest entry.
+  Busy and idle disk detail show “Not in use” with stopped container and unused volume sizes,
+  alongside the largest items. Helpers and offline show the breakdown by kind with unused and
+  stopped values. Scale each breakdown's bars to its largest entry.
 - Show CPU chart points only while the app can read stats. The first frame after a return
   with running targets shows the CPU chart points from before the hide, aged against the
   current time. Show “Measuring” for current CPU until a new measurement is available.
@@ -574,8 +576,11 @@ supply the measured values.
   builder results and the current lists in the first frame. Use the same evidence when the
   last row leaves. If a new scan or builder list finds a VM, return to the busy layout.
   At launch and after a runtime change, wait for the first scan and builder list.
-  Show Disk next, then Stopped. If an unmatched VM exists, retain the normal Running layout
-  with Other VMs.
+  Keep the CPU, memory and disk panels. Show zero CPU and zero held, used and configured
+  memory. Draw only the CPU samples already in the history. Keep the unused image count in
+  the disk panel. Put “No VMs are running” under Running, then show Disk with the unused
+  and largest lists and the Reclaim Space action. Show Stopped when there is a stopped row.
+  If an unmatched VM exists, retain the normal Running layout with Other VMs.
 - State 2b applies when a complete inventory and a host scan confirm that only DNS helpers
   run. The retained scan is sufficient for the first frame after return in the same runtime.
   Use the info strip “No containers are running. N DNS helper VMs still hold X on this

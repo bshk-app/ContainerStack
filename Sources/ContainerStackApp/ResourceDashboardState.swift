@@ -24,7 +24,8 @@ struct ResourceDashboardState: Sendable {
 
     enum Layout: Sendable {
         case busy(ResourceDashboardBudgets)
-        case idle, helpers, offline
+        case idle(ResourceDashboardBudgets)
+        case helpers, offline
     }
 
     var layout: Layout
@@ -56,11 +57,17 @@ struct ResourceDashboardState: Sendable {
         return budgets
     }
 
+    var dashboardBudgets: ResourceDashboardBudgets? {
+        if case .idle(let budgets) = layout { return budgets }
+        return budgets
+    }
+
     var sections: [Section] {
         let content: [Section]
         switch layout {
         case .busy: content = [.budgets, .running, .disk]
-        case .idle: content = stopped.isEmpty ? [.disk] : [.disk, .stopped]
+        case .idle:
+            return stopped.isEmpty ? [.budgets, .running, .disk] : [.budgets, .running, .disk, .stopped]
         case .helpers: content = stopped.isEmpty ? [.helpers, .disk] : [.helpers, .disk, .stopped]
         case .offline: content = [.disk]
         }
@@ -222,6 +229,13 @@ struct ResourceDashboardBudgets: Sendable {
         var heldUnavailable: String? {
             rootKnown ? nil : DashboardCopy.heldUnavailable
         }
+    }
+
+    static func idle(hostCores: Int, hostMemory: Int64, points: [ChartPoint] = []) -> Self {
+        let zero = ResourceDashboardValue(bytes: 0)
+        return .init(
+            cpu: .init(hostCores: hostCores, used: 0, points: points, expectsStats: false),
+            memory: .init(host: hostMemory, held: zero, used: zero, configured: zero))
     }
 
     var cpu: CPU

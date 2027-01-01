@@ -104,7 +104,7 @@ struct DashboardWiringReviewTests {
         }
     }
 
-    @Test func busyKindsOmitNotesAndPartialIdleSubtotalsAreQualified() throws {
+    @Test func budgetKindsOmitNotesAndPartialHelperSubtotalsAreQualified() throws {
         let model = makeModel()
         let worker = try container(state: "exited")
         let second = try container(id: "second", state: "exited")
@@ -120,8 +120,11 @@ struct DashboardWiringReviewTests {
             layout: .busy(.init(cpu: .init(hostCores: 8, used: 0), memory: .init(host: 8))))
         #expect(busy.kinds.count == 4)
         #expect(busy.kinds.allSatisfy { $0.note == nil })
-        let idle = model.diskPresentation(accounting, unusedImages: nil, runtime: .running, layout: .idle)
-        #expect(idle.breakdown.first { $0.name == "Containers" }?.note?.hasPrefix("≥ 2") == true)
+        let idle = model.diskPresentation(
+            accounting, unusedImages: nil, runtime: .running, layout: .idle(.idle(hostCores: 8, hostMemory: 0)))
+        #expect(idle.kinds.first { $0.target == .diskKind(.images) }?.note == "Unused unknown")
+        let helpers = model.diskPresentation(accounting, unusedImages: nil, runtime: .running, layout: .helpers)
+        #expect(helpers.breakdown.first { $0.name == "Containers" }?.note?.hasPrefix("≥ 2") == true)
     }
 
     @Test func discoveredProjectWinsOverARegisteredStackUsingAnotherFile() {
@@ -246,7 +249,9 @@ struct DashboardWiringReviewTests {
         #expect(stopped["dev"]?.contents == "1 node · v1.35.5")
 
         model.setInventory(.init(containers: [], networks: [], clusters: [], nodes: []))
-        #expect(!model.presentation(runtime: .running).sections.contains(.stopped))
+        let empty = model.presentation(runtime: .running)
+        #expect(!empty.sections.contains(.stopped))
+        #expect(empty.stoppedRowsForTable(search: "") == nil)
     }
 
     @Test func runningRowsDescribeClusterSharedBuildersAndOtherVMs() throws {

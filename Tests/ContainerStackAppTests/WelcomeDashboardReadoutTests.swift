@@ -67,11 +67,28 @@ struct WelcomeDashboardReadoutTests {
             case (_, false): "Open the Dashboard to see the values."
             }
         #expect(readout.status == expectedStatus)
-        #expect(readout.cpu == (layout == .busy && visible ? state.budgets?.cpu.headline.text : nil))
-        #expect(readout.memory == (layout == .busy && visible ? state.budgets?.memory.headline.text : nil))
+        if visible && layout == .idle {
+            #expect(readout.cpu == "0 of 10 cores")
+            #expect(readout.memory == "0 of 32 GB host memory")
+        } else {
+            #expect(readout.cpu == (layout == .busy && visible ? state.budgets?.cpu.headline.text : nil))
+            #expect(readout.memory == (layout == .busy && visible ? state.budgets?.memory.headline.text : nil))
+        }
         #expect(readout.disk == (visible ? state.disk.headline.text : nil))
         #expect(readout.diskMeasurement == (visible ? state.disk.measured : nil))
         #expect(readout.status != nil || readout.cpu != nil)
+    }
+
+    @Test func onlyVisibleIdleShowsZeroCPUAndMemoryWithTheStrip() {
+        let state = ResourceDashboardFixture.idle.state
+        let visible = WelcomeDashboardReadout(state: state, visible: true)
+        #expect(visible.status == "No VMs are running")
+        #expect(visible.cpuNumber?.value == "0")
+        #expect(visible.memoryNumber?.value == "0")
+        #expect(visible.memoryFraction == 0)
+        let hidden = WelcomeDashboardReadout(state: state, visible: false)
+        #expect(hidden.cpu == nil)
+        #expect(hidden.memory == nil)
     }
 
     @Test func visibleBusyReadoutWithNoDiskTotalShowsDashboardStatus() {
@@ -88,7 +105,7 @@ struct WelcomeDashboardReadoutTests {
         ResourceDashboardFixture.idle.state,
         ResourceDashboardFixture.helpers.state,
     ])
-    func visibleReadoutWithoutBudgetsOrDiskTotalShowsOnlyStrip(_ fixture: ResourceDashboardState) throws {
+    func visibleNonBusyReadoutWithNoDiskTotalOmitsDisk(_ fixture: ResourceDashboardState) throws {
         var state = fixture
         let strip = try #require(state.strip)
         state.disk.total = nil

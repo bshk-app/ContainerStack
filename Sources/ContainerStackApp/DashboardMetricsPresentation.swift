@@ -28,7 +28,8 @@ extension DashboardMetricsModel {
         if !runtime.isHealthy {
             layout = .offline
         } else if quietConfirmed && count == 0 {
-            layout = .idle
+            layout = .idle(
+                .idle(hostCores: sources.hostCores, hostMemory: sources.hostMemory() ?? 0, points: cpuChartPoints))
         } else if quietConfirmed && count == helperCount {
             layout = .helpers
         } else {
@@ -74,15 +75,18 @@ extension DashboardMetricsModel {
             })
     }
 
+    private var cpuChartPoints: [ResourceDashboardBudgets.ChartPoint] {
+        let now = chartTime ?? sources.now()
+        return ResourceDashboardBudgets.CPU.chartPoints(chartHistory.map { (now - $0.time, $0.cores) })
+    }
+
     private func budgets(
         _ consumers: DashboardConsumers, rootKnown: Bool, canReadStats: Bool
     ) -> ResourceDashboardBudgets {
         let metrics = consumers.metrics
         let rows = consumers.running(sortedBy: .cpu)
         let missing = rows.flatMap(missingCPU)
-        let now = chartTime ?? sources.now()
-        let history = canReadStats ? chartHistory : []
-        let points = ResourceDashboardBudgets.CPU.chartPoints(history.map { (now - $0.time, $0.cores) })
+        let points = canReadStats ? cpuChartPoints : []
         let hostMemory = sources.hostMemory()
         let guest = metrics.guest
         let members = canReadStats ? Array(targets) : []

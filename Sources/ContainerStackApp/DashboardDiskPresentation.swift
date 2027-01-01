@@ -6,7 +6,13 @@ extension DashboardMetricsModel {
         _ accounting: DashboardDiskAccounting?, unusedImages: DashboardReferenceInventory.ImageCount?,
         runtime: RuntimeState, layout: ResourceDashboardState.Layout
     ) -> ResourceDashboardDisk {
-        let busy = if case .busy = layout { true } else { false }
+        let showsBudget: Bool
+        switch layout {
+        case .busy, .idle: showsBudget = true
+        case .helpers, .offline: showsBudget = false
+        }
+        let idle: Bool
+        if case .idle = layout { idle = true } else { idle = false }
         let canReclaim: Bool
         switch layout {
         case .idle, .helpers: canReclaim = runtime.allowsMutations
@@ -23,19 +29,19 @@ extension DashboardMetricsModel {
         let measured = DashboardCopy.diskMeasurement(time: time, status: status)
         var result = ResourceDashboardDisk(
             measured: measured, total: accounting?.reportedBytes,
-            capacity: capacity?.total, free: capacity?.available, showSummary: !busy,
+            capacity: capacity?.total, free: capacity?.available, showSummary: !showsBudget,
             canReclaim: canReclaim, coverage: coverage(accounting))
         guard let accounting else { return result }
         result.hasCompleteTotal = accounting.total != nil
         let kinds = kindItems(accounting, unusedImages: unusedImages)
         result.kinds =
-            busy
+            showsBudget
             ? kinds.map { item in
                 var budget = item
-                budget.note = nil
+                if !idle || item.target != .diskKind(.images) { budget.note = nil }
                 return budget
             } : kinds
-        result.breakdown = busy ? unusedItems(accounting) : kinds
+        result.breakdown = showsBudget ? unusedItems(accounting) : kinds
         result.largest = accounting.largest.map { item in
             let target: ResourceDashboardTarget =
                 switch item.kind {

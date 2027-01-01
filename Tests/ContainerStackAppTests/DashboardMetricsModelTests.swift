@@ -13,10 +13,15 @@ struct DashboardMetricsModelTests {
         let root = URL(fileURLWithPath: "/test/runtime")
         model.setInventory(empty)
         model.setBuilders([])
-        #expect(model.presentation(runtime: .running).sections == [.budgets, .running, .disk])
+        let busy = model.presentation(runtime: .running)
+        #expect(busy.sections == [.budgets, .running, .disk])
+        #expect(busy.budgets != nil)
 
         model.setHost(.init(root: root, held: [:], helpers: [], complete: true, missing: []))
-        #expect(model.presentation(runtime: .running).sections == [.status, .disk])
+        let idle = model.presentation(runtime: .running)
+        #expect(idle.sections == [.budgets, .running, .disk])
+        #expect(idle.budgets == nil)
+        #expect(idle.strip?.title == "No VMs are running")
     }
 
     @Test func unknownInventoryPreventsIdleEvenWithAnEmptyHostScan() {
@@ -24,7 +29,9 @@ struct DashboardMetricsModelTests {
         model.setBuilders([])
         model.setHost(
             .init(root: URL(fileURLWithPath: "/test/runtime"), held: [:], helpers: [], complete: true, missing: []))
-        #expect(model.presentation(runtime: .running).sections == [.budgets, .running, .disk])
+        let busy = model.presentation(runtime: .running)
+        #expect(busy.sections == [.budgets, .running, .disk])
+        #expect(busy.budgets != nil)
     }
 
     @Test func reclaimButtonBelongsOnlyToIdleLayouts() {

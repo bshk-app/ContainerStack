@@ -49,7 +49,8 @@ struct DashboardRenderRegressionTests {
 
     @Test func idleCPUDoesNotFillTheOnlyRowAndLargestBusyRowSetsTheScale() {
         func fraction(_ value: Double, rows: [ResourceDashboardRow]) -> Double {
-            let state = ResourceDashboardState(layout: .idle, running: rows, disk: .init())
+            let state = ResourceDashboardState(
+                layout: .idle(.idle(hostCores: 10, hostMemory: 32 << 30)), running: rows, disk: .init())
             return ResourceDashboardTable.cpuFraction(value, largest: state.runningCPUScale)
         }
         func row(_ value: Double) -> ResourceDashboardRow {
@@ -116,11 +117,12 @@ struct DashboardRenderRegressionTests {
 
     @Test func emptyStoppedSectionHasNoColumnHeaders() {
         var state = ResourceDashboardState(
-            layout: .idle, disk: .init())
+            layout: .idle(.idle(hostCores: 10, hostMemory: 32 << 30)), disk: .init())
         #expect(state.stoppedRowsForTable(search: "") == nil)
         #expect(!state.sections.contains(.stopped))
 
         state.stopped = [.init(id: "worker", name: "worker")]
+        #expect(state.sections.contains(.stopped))
         #expect(state.stoppedRowsForTable(search: "")?.map(\.id) == ["worker"])
         #expect(state.stoppedRowsForTable(search: "missing")?.isEmpty == true)
     }

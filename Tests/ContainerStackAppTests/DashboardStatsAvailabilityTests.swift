@@ -7,6 +7,45 @@ import Testing
 
 @MainActor @Suite(.timeLimit(.minutes(2)))
 struct DashboardStatsAvailabilityTests {
+    @Test func confirmedIdleKeepsMeasuredCPUHistoryWithoutFillingTheGap() async throws {
+        let clock = DashboardIntegrationClock()
+        let transport = DashboardIntegrationTransport()
+        let model = DashboardAppHandoffTests().makeModel(
+            clock: clock, transport: transport, gate: StepGates(), held: [:])
+        await transport.setContainerReplies([
+            #"[{"Id":"worker","Names":["/worker"],"State":"running"}]"#, "[]",
+        ])
+        await model.refreshContainers()
+        await model.refreshNetworks()
+        await model.clusters.refresh()
+        model.setResourceDashboardVisible(true)
+        defer { model.setResourceDashboardVisible(false) }
+        let metrics = model.dashboardMetrics
+        await awaitDashboardValue {
+            metrics.hasCurrentHost && metrics.hasCurrentBuilders
+                && metrics.round?.measurements.values.first?.stats != nil
+        }
+        await clock.waitForSleeper(at: clock.now + .seconds(5), count: 2)
+        await clock.advance(5)
+        await awaitDashboardValue { metrics.round?.cpuIsComplete == true }
+        let measured = try #require(metrics.presentation(runtime: .running).budgets).cpu.points.compactMap(\.cores)
+        #expect(!measured.isEmpty)
+        await clock.advance(1)
+        await model.refreshContainers()
+        await awaitDashboardValue { metrics.round?.measurements.isEmpty == true }
+        let idle = metrics.presentation(runtime: .running)
+        #expect(idle.strip?.title == "No VMs are running")
+        #expect(idle.sections == [.budgets, .running, .disk])
+        let budgets = try #require(idle.dashboardBudgets)
+        #expect(budgets.cpu.used == 0)
+        #expect(budgets.cpu.points.compactMap(\.cores) == measured)
+        #expect(budgets.cpu.points.last?.cores == nil)
+        #expect(budgets.memory.held?.bytes == 0)
+        #expect(budgets.memory.used?.bytes == 0)
+        #expect(budgets.memory.configured?.bytes == 0)
+        #expect(idle.budgets == nil)
+    }
+
     @Test func firstContainerListFailureEndsMeasuringWithoutConfirmingIdle() async throws {
         let clock = DashboardIntegrationClock()
         let transport = DashboardIntegrationTransport()

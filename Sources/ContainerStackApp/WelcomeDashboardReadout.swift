@@ -31,8 +31,15 @@ struct WelcomeDashboardReadout {
             statusDetail = state.strip?.detail
         }
         switch (state.layout, visible) {
-        case (.offline, _), (.idle, true), (.helpers, true):
+        case (.offline, _), (.helpers, true):
             status = state.strip?.title
+        case (.idle(let budgets), true):
+            status = state.strip?.title
+            cpuBudget = budgets.cpu
+            cpuNumber = .init(value: "0", suffix: budgets.cpu.headline.suffix)
+            memoryNumber = .init(value: "0", suffix: budgets.memory.headline.suffix)
+            memoryTitle = budgets.memory.headlineTitle
+            memoryFraction = 0
         case (.busy(let budgets), true):
             cpuBudget = budgets.cpu
             cpuNumber = budgets.cpu.headline

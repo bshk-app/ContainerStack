@@ -250,7 +250,7 @@ struct DashboardWiringReviewTests {
 
         model.setInventory(.init(containers: [], networks: [], clusters: [], nodes: []))
         let empty = model.presentation(runtime: .running)
-        #expect(empty.sections.contains(.stopped))
+        #expect(!empty.sections.contains(.stopped))
         #expect(empty.stoppedRowsForTable(search: "") == nil)
     }
 

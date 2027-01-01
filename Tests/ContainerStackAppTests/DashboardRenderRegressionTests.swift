@@ -119,9 +119,10 @@ struct DashboardRenderRegressionTests {
         var state = ResourceDashboardState(
             layout: .idle(.idle(hostCores: 10, hostMemory: 32 << 30)), disk: .init())
         #expect(state.stoppedRowsForTable(search: "") == nil)
-        #expect(state.sections.contains(.stopped))
+        #expect(!state.sections.contains(.stopped))
 
         state.stopped = [.init(id: "worker", name: "worker")]
+        #expect(state.sections.contains(.stopped))
         #expect(state.stoppedRowsForTable(search: "")?.map(\.id) == ["worker"])
         #expect(state.stoppedRowsForTable(search: "missing")?.isEmpty == true)
     }

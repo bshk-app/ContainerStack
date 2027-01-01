@@ -35,7 +35,7 @@ struct DashboardStatsAvailabilityTests {
         await awaitDashboardValue { metrics.round?.measurements.isEmpty == true }
         let idle = metrics.presentation(runtime: .running)
         #expect(idle.strip?.title == "No VMs are running")
-        #expect(idle.sections == [.budgets, .running, .disk, .stopped])
+        #expect(idle.sections == [.budgets, .running, .disk])
         let budgets = try #require(idle.dashboardBudgets)
         #expect(budgets.cpu.used == 0)
         #expect(budgets.cpu.points.compactMap(\.cores) == measured)

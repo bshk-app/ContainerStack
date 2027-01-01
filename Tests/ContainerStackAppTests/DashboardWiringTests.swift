@@ -423,8 +423,7 @@ struct DashboardWiringTests {
 
         var sections: [ResourceDashboardState.Section] {
             switch self {
-            case .busy, .legacyBusy: [.budgets, .running, .disk]
-            case .idle: [.budgets, .running, .disk, .stopped]
+            case .busy, .legacyBusy, .idle: [.budgets, .running, .disk]
             case .helpers: [.status, .helpers, .disk]
             case .offline: [.status, .disk]
             }

@@ -66,7 +66,8 @@ struct ResourceDashboardState: Sendable {
         let content: [Section]
         switch layout {
         case .busy: content = [.budgets, .running, .disk]
-        case .idle: return [.budgets, .running, .disk, .stopped]
+        case .idle:
+            return stopped.isEmpty ? [.budgets, .running, .disk] : [.budgets, .running, .disk, .stopped]
         case .helpers: content = stopped.isEmpty ? [.helpers, .disk] : [.helpers, .disk, .stopped]
         case .offline: content = [.disk]
         }
